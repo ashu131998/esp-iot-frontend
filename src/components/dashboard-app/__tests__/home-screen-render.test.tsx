@@ -36,9 +36,9 @@ describe('the home screen for our staff, on the factory they picked', () => {
     <AppHomeScreen factoryId="shree-mills" factoryName="Shree Mills" logoSrc={null} tiles={['alerts', 'dashboard', 'stock']} staff />,
   );
 
-  it('its apps open the factory\'s own: its Alerts page, its dashboard, its Stock app; and the way back to the factories', () => {
+  it('its apps open the factory\'s own: its Alerts app, its dashboard, its Stock app; and the way back to the factories', () => {
     const html = staff();
-    expect(hrefs(html)).toEqual(['/', '/factories/shree-mills/alerts', '/factories/shree-mills', '/factories/shree-mills/ims/stock']);
+    expect(hrefs(html)).toEqual(['/', '/factories/shree-mills/inbox', '/factories/shree-mills', '/factories/shree-mills/ims/stock']);
     expect(html).toContain('All factories');
     expect(html).toContain('Shree Mills');
     for (const name of ['Alerts', 'Dashboard', 'Stock']) expect(html).toContain(`>${name}</span>`);

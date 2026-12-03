@@ -64,10 +64,19 @@ export function staffTiles(display: Display | null | undefined): AppTile[] {
   return appTiles(display).filter((tile) => tile !== 'alerts' || pageOn(display, 'alerts'));
 }
 
-/** Where a tile opens for our staff: the factory's Alerts page, its dashboard, its Stock (the Stock app, as its people have it). */
+/**
+ * The Alerts app for our staff, for one factory (the owner, 2026-11-28: a separate app, not the dashboard's page):
+ * the factory's alerts at /factories/<id>/inbox, their settings at …/inbox/settings.
+ */
+export function staffAlertsHref(factoryId: string, page: 'alerts' | 'settings' = 'alerts'): string {
+  const base = `/factories/${encodeURIComponent(factoryId)}/inbox`;
+  return page === 'settings' ? `${base}/settings` : base;
+}
+
+/** Where a tile opens for our staff: the factory's Alerts app, its dashboard, its Stock app (as its people have them). */
 export function staffTileHref(tile: AppTile, factoryId: string): string {
   const base = `/factories/${encodeURIComponent(factoryId)}`;
-  if (tile === 'alerts') return `${base}/alerts`;
+  if (tile === 'alerts') return staffAlertsHref(factoryId);
   if (tile === 'stock') return `${base}/ims/stock`;
   return base;
 }

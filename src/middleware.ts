@@ -282,6 +282,17 @@ export async function middleware(req: NextRequest) {
           requestHeaders.set(STAFF_FACTORY_HEADER, decodeSegment(long[2]));
           return securedRewrite(`/ims-app${page}`);
         }
+        // its alerts: the Alerts app of its own too (the owner, 2026-11-28), the factory's alerts and their
+        // settings; the dashboard's Alerts page leads there (in the staff console it stays the dashboard's)
+        const alerts = rest.match(/^\/inbox(\/.*)?$/);
+        if (alerts) {
+          const page = alerts[1] && alerts[1] !== '/' ? alerts[1] : '';
+          const settings = /^\/settings\/?$/.test(page);
+          if (page && !settings) return redirectTo(`/factories/${long[2]}/inbox`);
+          requestHeaders.set(STAFF_FACTORY_HEADER, decodeSegment(long[2]));
+          return securedRewrite(`/dashboard-app/alerts/${long[2]}${settings ? '/settings' : ''}`);
+        }
+        if (/^\/alerts\/?$/.test(rest)) return redirectTo(`/factories/${long[2]}/inbox`);
         return secured();
       }
       return pathname === '/' ? securedRewrite('/dashboard-app/factories') : redirectTo('/');

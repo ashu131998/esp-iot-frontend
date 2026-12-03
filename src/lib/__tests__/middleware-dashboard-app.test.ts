@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PLAIN_LINKS_HEADER } from '@/lib/factory-links';
+import { APP_HOME, TILE_HREF, staffAlertsHref, staffAppsHref, staffTileHref } from '@/lib/dashboard-app';
 import { STAFF_FACTORY_HEADER } from '@/lib/staff-factory';
 import { middleware } from '@/middleware';
 
@@ -151,7 +152,8 @@ describe('our staff', () => {
     expect(await visit(`${APP}/`, staff)).toMatchObject({ status: 200, served: '/dashboard-app/factories', plain: null });
     expect((await visit(`${APP}/inbox`, staff)).to).toBe('/');
     expect((await visit(`${APP}/home`, staff)).to).toBe('/');
-    expect(await visit(`${APP}/factories/shree-mills/alerts`, staff)).toMatchObject({ status: 200, to: null, served: null, plain: null });
+    // a factory's long address: its dashboard's pages, links not plain
+    expect(await visit(`${APP}/factories/shree-mills/energy`, staff)).toMatchObject({ status: 200, to: null, served: null, plain: null });
     expect((await visit(`${APP}/alerts`, staff)).to).toBe('/');
     expect((await visit(`${APP}/internal/boards`, staff)).to).toBe('/');
     expect((await visit(`${APP}/f/shree-mills/login`, staff)).to).toBe('/');
@@ -174,6 +176,21 @@ describe('our staff, a factory picked (2026-11-27: its list of apps next, on a c
     expect((await visit(`${APP}/factories/shree-mills/ims`, staff)).to).toBe('/factories/shree-mills/ims/stock');
     expect((await visit(`${APP}/factories/shree-mills/ims/login`, staff)).to).toBe('/factories/shree-mills/apps');
     expect(await visit(`${APP}/factories/shree-mills/energy`, staff)).toMatchObject({ status: 200, served: null, staffFactory: null });
+  });
+
+  it('its Alerts is the Alerts app of its own, for that factory (2026-11-28): its alerts, its settings; the dashboard\'s page leads there', async () => {
+    expect(await visit(`${APP}/factories/shree-mills/inbox`, staff)).toMatchObject({
+      status: 200, to: null, served: '/dashboard-app/alerts/shree-mills', staffFactory: 'shree-mills',
+    });
+    expect((await visit(`${APP}/factories/shree-mills/inbox/settings`, staff)).served).toBe('/dashboard-app/alerts/shree-mills/settings');
+    expect((await visit(`${APP}/factories/shree-mills/inbox/`, staff)).served).toMatch(/^\/dashboard-app\/alerts\/shree-mills\/?$/);
+    // anything else under it: its first tab
+    expect((await visit(`${APP}/factories/shree-mills/inbox/alerts/ntf-1`, staff)).to).toBe('/factories/shree-mills/inbox');
+    // the dashboard's Alerts page (its sidebar tab, an old link): the Alerts app here
+    expect((await visit(`${APP}/factories/shree-mills/alerts`, staff)).to).toBe('/factories/shree-mills/inbox');
+    expect((await visit(`${APP}/factories/shree-mills/alerts/`, staff)).to).toMatch(/^\/factories\/shree-mills\/inbox\/?$/);   // the request's slash kept
+    // a factory's people: a long /inbox address of theirs is their own Alerts app
+    expect((await visit(`${APP}/factories/shree-mills/inbox`, worker)).to).toBe('/inbox');
   });
 
   it('the factory is named only by the middleware: never the browser\'s header, never for a factory\'s people', async () => {
@@ -207,7 +224,7 @@ describe('the app\'s address', () => {
     expect(atFactory.served).toBe('/factories/shree-mills/alerts');
     expect(atFactory.plain).toBeNull();
     expect(atFactory.passed).not.toContain(PLAIN_LINKS_HEADER);
-    const asStaff = await visit(`${APP}/factories/shree-mills/alerts`, { ...staff, ...sent });
+    const asStaff = await visit(`${APP}/factories/shree-mills/energy`, { ...staff, ...sent });
     expect(asStaff.plain).toBeNull();
     expect(asStaff.passed).not.toContain(PLAIN_LINKS_HEADER);
     expect((await visit(`${APP}/alerts`, worker)).passed).toContain(PLAIN_LINKS_HEADER);
@@ -216,5 +233,28 @@ describe('the app\'s address', () => {
   it('a factory\'s own address and the alerts app are as they were', async () => {
     expect((await visit('https://shree-mills.floorbeat.in/alerts', worker)).served).toBe('/factories/shree-mills/alerts');
     expect((await visit('https://alerts.floorbeat.in/', worker)).served).toBe('/alerts-app');
+  });
+});
+
+/**
+ * The whole way through, from the links the screens themselves build (lib/dashboard-app.ts): every app opens as an
+ * app of its own (the owner, 2026-11-27/28: Stock and Alerts "separate looking app, not inside dashboard"), for our
+ * staff on the factory they picked and for a factory's own people alike.
+ */
+describe('every app opens as an app of its own, from the tiles\' own links', () => {
+  it('our staff: the factories, then a factory\'s apps; Alerts, Stock and the dashboard each their own', async () => {
+    expect((await visit(`${APP}/`, staff)).served).toBe('/dashboard-app/factories');
+    expect((await visit(`${APP}${staffAppsHref('shree-mills')}`, staff)).served).toBe('/dashboard-app/home/shree-mills');
+    expect((await visit(`${APP}${staffTileHref('alerts', 'shree-mills')}`, staff)).served).toBe('/dashboard-app/alerts/shree-mills');
+    expect((await visit(`${APP}${staffAlertsHref('shree-mills', 'settings')}`, staff)).served).toBe('/dashboard-app/alerts/shree-mills/settings');
+    expect((await visit(`${APP}${staffTileHref('stock', 'shree-mills')}`, staff)).served).toBe('/ims-app/stock');
+    expect(await visit(`${APP}${staffTileHref('dashboard', 'shree-mills')}`, staff)).toMatchObject({ status: 200, to: null, served: null });
+  });
+
+  it('a factory\'s people: their home screen; Alerts, Stock and the dashboard each their own', async () => {
+    expect((await visit(`${APP}${APP_HOME}`, worker)).served).toBe('/dashboard-app/home/shree-mills');
+    expect((await visit(`${APP}${TILE_HREF.alerts}`, worker)).served).toBe('/alerts-app');
+    expect((await visit(`${APP}${TILE_HREF.stock}`, worker)).served).toBe('/ims-app/stock');
+    expect((await visit(`${APP}${TILE_HREF.dashboard}`, worker)).served).toBe('/factories/shree-mills');
   });
 });

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   afterDashboardSignIn, alertsSettingsUrl, APP_HOME, APP_OVERVIEW, appTiles, DASHBOARD_ANDROID_APP_ID, DASHBOARD_APK_URL, DASHBOARD_APP_NAME, homeTarget,
-  INBOX_BASE, INBOX_SETTINGS, inboxHref, staffAppsHref, staffTileHref, staffTiles, TILE_HREF,
+  INBOX_BASE, INBOX_SETTINGS, inboxHref, staffAlertsHref, staffAppsHref, staffTileHref, staffTiles, TILE_HREF,
 } from '@/lib/dashboard-app';
 import { imsFactoryOf } from '@/lib/staff-factory';
 import { RESERVED_SUBDOMAINS, dashboardAppHost, isAlertsAppHost, isDashboardAppHost, isFactorySubdomain } from '@/lib/hosts';
@@ -141,10 +141,15 @@ describe('our staff: the factories, then a factory\'s list of apps (2026-11-27)'
     expect(staffTiles({ alerts_app: false })).toEqual(['dashboard']);   // as the factory's people see it
   });
 
-  it('each tile opens the factory\'s own: its Alerts page, its dashboard, its Stock app', () => {
-    expect(staffTileHref('alerts', 'shree-mills')).toBe('/factories/shree-mills/alerts');
+  it('each tile opens the factory\'s own: its Alerts app, its dashboard, its Stock app', () => {
+    expect(staffTileHref('alerts', 'shree-mills')).toBe('/factories/shree-mills/inbox');   // an app, not the dashboard's page (2026-11-28)
     expect(staffTileHref('dashboard', 'shree-mills')).toBe('/factories/shree-mills');
     expect(staffTileHref('stock', 'shree-mills')).toBe('/factories/shree-mills/ims/stock');
+  });
+
+  it('the Alerts app\'s two pages for our staff: the factory\'s alerts, their settings', () => {
+    expect(staffAlertsHref('shree-mills')).toBe('/factories/shree-mills/inbox');
+    expect(staffAlertsHref('shree-mills', 'settings')).toBe('/factories/shree-mills/inbox/settings');
   });
 });
 

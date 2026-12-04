@@ -34,7 +34,8 @@ describe('the page\'s image policy lets the live view play', () => {
   const cspOf = async () => {
     const token = await new SignJWT({ typ: 'access', role: 'employee', factory_id: 'mill', username: 'u' })
       .setProtectedHeader({ alg: 'HS256' }).setSubject('u1').setExpirationTime('1h').sign(new TextEncoder().encode(SECRET));
-    const res = await middleware(new NextRequest(new URL('https://mill.floorbeat.in/cameras'), { headers: { cookie: `esp_access=${token}` } }));
+    // the cameras page in the FloorBeat app (a factory's own address leads there since 2026-12-04)
+    const res = await middleware(new NextRequest(new URL('https://dashboard.floorbeat.in/cameras'), { headers: { cookie: `esp_access=${token}` } }));
     return res.headers.get('content-security-policy') ?? '';
   };
 

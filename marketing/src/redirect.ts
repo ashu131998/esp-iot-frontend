@@ -49,53 +49,41 @@ export function readCookie(header: string | null, name: string): string | null {
 }
 
 /**
- * Dashboard URL for a signed-in visitor, from the hint cookie the app sets on
- * the parent domain. Only whitelisted path shapes are accepted, so the cookie
- * can never turn this site into an open redirect.
+ * The FloorBeat app's address (dashboard.<suffix>: dashboard.floorbeat.in, dashboard.stage.floorbeat.in), where
+ * everyone signs in now (an email and a password; the factory is asked only when the email fits more than one) and
+ * lands on the list of their apps (the owner, 2026-12-04). Without factory addresses (a laptop), the app.
+ */
+export function appHome(origins: Origins): string {
+  const suffix = origins.FACTORY_HOST_SUFFIX?.trim();
+  if (!suffix) return `${origins.APP_ORIGIN}/`;
+  return `https://dashboard${suffix.startsWith('.') ? '' : '.'}${suffix}/`;
+}
+
+/**
+ * Where the website's sign-in addresses lead (the owner, 2026-12-04: "it is still asking factory id", "taken to
+ * dashboard directly, not even the option of selecting apps"): /login (an old /login?factory=… link too) opens the
+ * app's sign-in, an email and a password, which then shows the person's apps; /login/staff the staff console's.
+ * Null for every other address (a factory's sign-in that lost its subdomain, /f/<id>/login: forwardTarget, to the
+ * factory's address, which leads into the app at that factory, the page asked for kept).
+ */
+export function signInTarget(pathname: string, origins: Origins): string | null {
+  const path = pathname.replace(/\.html$/, '').replace(/\/+$/, '') || '/';
+  if (path === '/login/staff') return `${origins.STAFF_ORIGIN}/internal/login`;
+  if (path === '/login') return appHome(origins);
+  return null;
+}
+
+/**
+ * Where a signed-in visitor goes, from the hint cookie the app sets on the parent domain: to the app, to the list
+ * of their apps (our staff: of the factories), for every kind of account (the owner, 2026-12-04: "for all type of
+ * accounts"; until then a factory's dashboard, and our staff their console, which they open at its own address).
+ * Only whitelisted values are accepted, so the cookie can never turn this site into an open redirect.
  */
 export function signedInHome(cookieHeader: string | null, origins: Origins): string | null {
   const home = readCookie(cookieHeader, SESSION_HINT_COOKIE);
   if (!home) return null;
-  if (home === STAFF_HOME) return `${origins.STAFF_ORIGIN}${STAFF_HOME}`;
-  if (FACTORY_HOME_RE.test(home)) return factoryPage(home.split('/')[2], '', origins);
+  if (home === STAFF_HOME || FACTORY_HOME_RE.test(home)) return appHome(origins);
   return null;
-}
-
-const NOT_FOUND_ERROR = 'Factory not found';
-
-/**
- * The factory's real ID, from the API's public lookup, which also finds an ID typed in other
- * letters ("Factory-01" for "factory-01"). False only for a definite "not found"; null when the API
- * can't answer, so an API outage still lets visitors through to the sign-in page.
- */
-export async function lookupFactoryId(
-  factoryId: string,
-  apiOrigin: string,
-  fetchImpl: typeof fetch = fetch,
-): Promise<string | false | null> {
-  try {
-    const res = await fetchImpl(`${apiOrigin}/v1/public/factories/${encodeURIComponent(factoryId)}`, {
-      signal: AbortSignal.timeout(3000),
-    });
-    if (res.ok) {
-      const found = (await res.json().catch(() => null)) as { factory_id?: unknown } | null;
-      const id = typeof found?.factory_id === 'string' ? found.factory_id : '';
-      return FACTORY_ID_RE.test(id) ? id : factoryId;
-    }
-    const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
-    // An older API answers 404 for the unknown route itself, with a different body.
-    if (res.status === 404 && body?.error === NOT_FOUND_ERROR) return false;
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-/** Factory login URL for the `/login?factory=<id>` form, or null if the id is invalid. */
-export function factoryLoginUrl(factory: string | null, origins: Origins): string | null {
-  const id = factory?.trim() ?? '';
-  if (!FACTORY_ID_RE.test(id)) return null;
-  return factoryPage(id, '/login', origins, 'f');
 }
 
 /**

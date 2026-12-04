@@ -1,40 +1,39 @@
 import { describe, expect, it } from 'vitest';
 
-import { alwaysShown, factoryLoginUrl, factoryOrigin, forwardTarget, lookupFactoryId, readCookie, shortLink, signedInHome } from './redirect';
-
-function respond(status: number, body: unknown): typeof fetch {
-  return (async () => new Response(JSON.stringify(body), { status })) as typeof fetch;
-}
-
-describe('lookupFactoryId', () => {
-  const api = 'https://api.floorbeat.in';
-
-  it('gives the real ID of an existing factory, also for one typed in other letters', async () => {
-    expect(await lookupFactoryId('factory-01', api, respond(200, { factory_id: 'factory-01', name: 'Mill' }))).toBe('factory-01');
-    expect(await lookupFactoryId('Factory-01', api, respond(200, { factory_id: 'factory-01', name: 'Mill' }))).toBe('factory-01');
-  });
-
-  it('keeps the typed ID when an older API sends no usable ID', async () => {
-    expect(await lookupFactoryId('factory-01', api, respond(200, { name: 'Mill' }))).toBe('factory-01');
-    expect(await lookupFactoryId('factory-01', api, respond(200, { factory_id: '../x' }))).toBe('factory-01');
-  });
-
-  it('is false only for the API\'s factory-not-found answer', async () => {
-    expect(await lookupFactoryId('nope', api, respond(404, { error: 'Factory not found' }))).toBe(false);
-  });
-
-  it('is null when the API cannot answer, so visitors still reach sign-in', async () => {
-    expect(await lookupFactoryId('factory-01', api, respond(404, { error: 'Not Found', statusCode: 404 }))).toBeNull();
-    expect(await lookupFactoryId('factory-01', api, respond(502, {}))).toBeNull();
-    const failing = (async () => { throw new Error('offline'); }) as typeof fetch;
-    expect(await lookupFactoryId('factory-01', api, failing)).toBeNull();
-  });
-});
+import { alwaysShown, appHome, factoryOrigin, forwardTarget, readCookie, shortLink, signedInHome, signInTarget } from './redirect';
 
 const origins = {
   APP_ORIGIN: 'https://app.floorbeat.in',
   STAFF_ORIGIN: 'https://ops.floorbeat.in',
 };
+const prod = { ...origins, FACTORY_HOST_SUFFIX: '.floorbeat.in' };
+const stage = { APP_ORIGIN: 'https://stage-app.floorbeat.in', STAFF_ORIGIN: 'https://stage-ops.floorbeat.in', FACTORY_HOST_SUFFIX: '.stage.floorbeat.in' };
+
+describe('the app everyone signs in at (the owner, 2026-12-04)', () => {
+  it('is dashboard.<suffix> in production, on stage and dev; the app without factory addresses (a laptop)', () => {
+    expect(appHome(prod)).toBe('https://dashboard.floorbeat.in/');
+    expect(appHome(stage)).toBe('https://dashboard.stage.floorbeat.in/');
+    expect(appHome({ ...origins, FACTORY_HOST_SUFFIX: 'dev.floorbeat.in' })).toBe('https://dashboard.dev.floorbeat.in/');
+    expect(appHome(origins)).toBe('https://app.floorbeat.in/');
+    expect(appHome({ ...origins, FACTORY_HOST_SUFFIX: '  ' })).toBe('https://app.floorbeat.in/');
+  });
+
+  it('"Log in" opens the app\'s sign-in: no factory ID asked, the person\'s apps after it ("it is still asking factory id")', () => {
+    for (const p of ['/login', '/login/', '/login.html']) expect(signInTarget(p, prod), p).toBe('https://dashboard.floorbeat.in/');
+    expect(signInTarget('/login', stage)).toBe('https://dashboard.stage.floorbeat.in/');
+  });
+
+  it('"Staff sign in" still opens the staff console\'s own sign-in (ops is not changed)', () => {
+    for (const p of ['/login/staff', '/login/staff/', '/login/staff.html']) expect(signInTarget(p, prod), p).toBe('https://ops.floorbeat.in/internal/login');
+    expect(signInTarget('/login/staff', stage)).toBe('https://stage-ops.floorbeat.in/internal/login');
+  });
+
+  it('every other address is left to the rest (a factory\'s sign-in without its subdomain: forwardTarget)', () => {
+    for (const p of ['/', '/roi', '/loginx', '/login/other', '/f/factory-01/login', '/f/factory-01', '/internal/login']) {
+      expect(signInTarget(p, prod), p).toBeNull();
+    }
+  });
+});
 
 describe('signedInHome', () => {
   it('returns null for visitors without the hint cookie', () => {
@@ -42,17 +41,15 @@ describe('signedInHome', () => {
     expect(signedInHome('other=1', origins)).toBeNull();
   });
 
-  it('sends factory users to their dashboard on the app host', () => {
-    expect(signedInHome('a=1; fb_home=%2Ffactories%2Ffactory-a', origins)).toBe(
-      'https://app.floorbeat.in/factories/factory-a',
-    );
-    expect(signedInHome('fb_home=/factories/f_2', origins)).toBe(
-      'https://app.floorbeat.in/factories/f_2',
-    );
+  it('sends a factory\'s people to the app, to the list of their apps (not straight to a dashboard)', () => {
+    expect(signedInHome('a=1; fb_home=%2Ffactories%2Ffactory-a', prod)).toBe('https://dashboard.floorbeat.in/');
+    expect(signedInHome('fb_home=/factories/f_2', prod)).toBe('https://dashboard.floorbeat.in/');
+    expect(signedInHome('fb_home=/factories/factory-a', origins)).toBe('https://app.floorbeat.in/');   // a laptop
   });
 
-  it('sends staff to the ops host', () => {
-    expect(signedInHome('fb_home=/internal', origins)).toBe('https://ops.floorbeat.in/internal');
+  it('sends our staff to the app too, to the factories and then a factory\'s apps ("for all type of accounts")', () => {
+    expect(signedInHome('fb_home=/internal', prod)).toBe('https://dashboard.floorbeat.in/');
+    expect(signedInHome('fb_home=/internal', stage)).toBe('https://dashboard.stage.floorbeat.in/');
   });
 
   it('ignores values that could redirect elsewhere', () => {
@@ -65,20 +62,6 @@ describe('signedInHome', () => {
       '%E0%A4%A',
     ]) {
       expect(signedInHome(`fb_home=${bad}`, origins)).toBeNull();
-    }
-  });
-});
-
-describe('factoryLoginUrl', () => {
-  it('builds the factory login URL on the app host', () => {
-    expect(factoryLoginUrl(' factory-a ', origins)).toBe(
-      'https://app.floorbeat.in/f/factory-a/login',
-    );
-  });
-
-  it('rejects empty or unsafe ids', () => {
-    for (const bad of [null, '', '../x', 'a/b', 'a b', '//evil.com']) {
-      expect(factoryLoginUrl(bad, origins)).toBeNull();
     }
   });
 });
@@ -135,8 +118,6 @@ describe('forwardTarget (addresses that lost their subdomain)', () => {
 });
 
 describe('production: each factory has its own address (<id>.floorbeat.in)', () => {
-  const prod = { APP_ORIGIN: 'https://app.floorbeat.in', STAFF_ORIGIN: 'https://ops.floorbeat.in', FACTORY_HOST_SUFFIX: '.floorbeat.in' };
-
   it('a factory\'s origin; an ID that cannot be an address keeps the app', () => {
     expect(factoryOrigin('factory-01', prod)).toBe('https://factory-01.floorbeat.in');
     expect(factoryOrigin('Factory-01', prod)).toBe('https://factory-01.floorbeat.in');
@@ -144,10 +125,9 @@ describe('production: each factory has its own address (<id>.floorbeat.in)', () 
     expect(factoryOrigin('factory-01', origins)).toBe('https://app.floorbeat.in');   // stage, dev: as before
   });
 
-  it('the login form, the signed-in visitor and lost-subdomain links go to the factory\'s plain address', () => {
-    expect(factoryLoginUrl('factory-01', prod)).toBe('https://factory-01.floorbeat.in/login');
-    expect(signedInHome('fb_home=/factories/factory-01', prod)).toBe('https://factory-01.floorbeat.in/');
+  it('lost-subdomain links go to the factory\'s plain address (which leads into the app, at that factory)', () => {
     expect(forwardTarget('/f/factory-01/login', '', prod)).toBe('https://factory-01.floorbeat.in/login');
+    expect(forwardTarget('/f/factory-01/login', '?next=%2Fenergy', prod)).toBe('https://factory-01.floorbeat.in/login?next=%2Fenergy');
     expect(forwardTarget('/f/factory-01', '?next=%2Fenergy', prod)).toBe('https://factory-01.floorbeat.in/?next=%2Fenergy');
     expect(forwardTarget('/factories/factory-01/results', '?month=2026-10', prod)).toBe('https://factory-01.floorbeat.in/results?month=2026-10');
   });
@@ -160,10 +140,7 @@ describe('production: each factory has its own address (<id>.floorbeat.in)', () 
 });
 
 describe('stage and dev: their factories have addresses too (<id>.stage.floorbeat.in, <id>.dev.floorbeat.in)', () => {
-  const stage = { APP_ORIGIN: 'https://stage-app.floorbeat.in', STAFF_ORIGIN: 'https://stage-ops.floorbeat.in', FACTORY_HOST_SUFFIX: '.stage.floorbeat.in' };
-
-  it('the login form and lost-subdomain links go to the stage factory; a staff reset to stage-ops', () => {
-    expect(factoryLoginUrl('factory-01', stage)).toBe('https://factory-01.stage.floorbeat.in/login');
+  it('lost-subdomain links go to the stage factory; a staff reset to stage-ops', () => {
     expect(forwardTarget('/f/factory-01/login', '', stage)).toBe('https://factory-01.stage.floorbeat.in/login');
     expect(forwardTarget('/reset-password', '?token=t', stage)).toBe('https://stage-ops.floorbeat.in/reset-password?token=t');
   });

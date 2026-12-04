@@ -1,8 +1,7 @@
-import { alwaysShown, factoryLoginUrl, forwardTarget, lookupFactoryId, shortLink, signedInHome, type Origins } from './redirect';
+import { alwaysShown, forwardTarget, shortLink, signInTarget, signedInHome, type Origins } from './redirect';
 
 interface Env extends Origins {
   ASSETS: Fetcher;
-  API_ORIGIN: string;
   /** "true" on stage/dev: not indexed, and production's hint cookie is ignored. */
   NON_PRODUCTION?: string;
 }
@@ -30,13 +29,11 @@ function withPageHeaders(res: Response, env: Env): Response {
   out.headers.set('X-Content-Type-Options', 'nosniff');
   out.headers.set('X-Frame-Options', 'DENY');
   out.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-  // form-action also governs where a submitted form may be redirected, and the
-  // factory login form is answered with a redirect to the factory's own address (production) or the app.
-  const suffix = env.FACTORY_HOST_SUFFIX?.trim();
-  const factories = suffix ? ` https://*${suffix.startsWith('.') ? '' : '.'}${suffix}` : '';
+  // No form here is sent anywhere (the ROI calculator's stays on the page; the factory-ID sign-in form is gone since
+  // 2026-12-04, everyone signs in at the app).
   out.headers.set(
     'Content-Security-Policy',
-    `default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' ${env.APP_ORIGIN}${factories} mailto:`,
+    `default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' mailto:`,
   );
   return out;
 }
@@ -45,9 +42,13 @@ export default {
   async fetch(req, env): Promise<Response> {
     const url = new URL(req.url);
 
-    // A dashboard or staff address without its subdomain (copied badly out of a mail app):
-    // straight to the right host, in one hop from www too.
     if (req.method === 'GET' || req.method === 'HEAD') {
+      // Signing in (/login, an old /login?factory=… link too): the app's sign-in, which shows the person's apps
+      // after; /login/staff the staff console's. One hop, from www too.
+      const signIn = signInTarget(url.pathname, env);
+      if (signIn) return redirect(signIn);
+      // Any other dashboard or staff address without its subdomain (copied badly out of a mail app):
+      // straight to the right host.
       const forward = forwardTarget(url.pathname, url.search, env);
       if (forward) return redirect(forward);
     }
@@ -69,17 +70,6 @@ export default {
       ? null
       : signedInHome(req.headers.get('cookie'), env);
     if (home) return redirect(home);
-
-    if (url.pathname === '/login' && url.searchParams.has('factory')) {
-      const typed = url.searchParams.get('factory')?.trim() ?? '';
-      if (!factoryLoginUrl(typed, env)) return redirect('/login#invalid');
-      // Any letter case finds the factory; the sign-in page gets its real ID.
-      const found = await lookupFactoryId(typed, env.API_ORIGIN);
-      if (found === false) return redirect('/login#not-found');
-      return redirect(factoryLoginUrl(found ?? typed, env) ?? factoryLoginUrl(typed, env)!);
-    }
-
-    if (url.pathname === '/login/staff') return redirect(`${env.STAFF_ORIGIN}/internal/login`);
 
     return withPageHeaders(await env.ASSETS.fetch(req), env);
   },

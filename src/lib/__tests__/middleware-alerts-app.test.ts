@@ -110,14 +110,17 @@ describe('the address', () => {
     expect(res.headers.get('x-middleware-rewrite')).toMatch(/\/alerts-app\/settings$/);
   });
 
-  it('a factory\'s own address is untouched', async () => {
-    expect((await visit('https://shree-mills.floorbeat.in/alerts', worker)).served).toBe('/factories/shree-mills/alerts');
+  it('a factory\'s own address is not the alerts app: it leads into the FloorBeat app (2026-12-04)', async () => {
+    const r = await visit('https://shree-mills.floorbeat.in/alerts', worker);
+    expect(r.served).toBeNull();
+    expect(r.location).toBe('https://dashboard.floorbeat.in/factories/shree-mills/alerts');
   });
 });
 
 describe('the service worker', () => {
   it('is allowed by the content security policy (worker-src) on every page', async () => {
     expect((await visit(`${APP}/`)).csp).toContain("worker-src 'self'");
-    expect((await visit('https://shree-mills.floorbeat.in/login')).csp).toContain("worker-src 'self'");
+    expect((await visit('https://dashboard.floorbeat.in/')).csp).toContain("worker-src 'self'");
+    expect((await visit('https://shree-mills.floorbeat.in/signup')).csp).toContain("worker-src 'self'");
   });
 });

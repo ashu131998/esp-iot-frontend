@@ -2,12 +2,14 @@ import { SignJWT } from 'jose';
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { factoryAddressTarget, imsAddressTarget } from '@/lib/one-app';
 import { middleware } from '@/middleware';
 
 /**
- * The addresses (middleware.ts + lib/hosts.ts): <factory>.floorbeat.in serves that factory alone at
- * plain addresses (/login, / its dashboard, /energy …); superadmin.floorbeat.in takes the super admin
- * only and admin.floorbeat.in FloorBeat's staff, each sent to their own otherwise.
+ * The addresses (middleware.ts + lib/hosts.ts + lib/one-app.ts): <factory>.floorbeat.in leads into the one FloorBeat
+ * app at that factory (its sign-in and pages are the app's since 2026-12-04, for every kind of account), keeping only
+ * its sign-up, "forgot password" and reset pages; superadmin.floorbeat.in takes the super admin only and
+ * admin.floorbeat.in FloorBeat's staff, each sent to their own otherwise; ops is as it was.
  */
 const SECRET = 'middleware-hosts-test-secret-32-characters';
 
@@ -41,69 +43,107 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 const MILL = 'https://shree-mills.floorbeat.in';
+const APP = 'https://dashboard.floorbeat.in';
+const APPS = `${APP}/factories/shree-mills/apps`;
 
-describe('a factory\'s own address: plain addresses', () => {
-  const own = { role: 'admin', factoryId: 'shree-mills' };
-
-  it('signed out: / goes to /login (renewing a session first when there is one); /login is its sign-in', async () => {
-    expect(await visit(`${MILL}/`)).toMatchObject({ status: 307, to: '/login' });
-    expect((await visit(`${MILL}/`, { refresh: true })).to).toBe('/api/auth/session-restore?next=%2F');
-    expect(await visit(`${MILL}/login`)).toMatchObject({ status: 200, to: null, served: '/f/shree-mills/login' });
-    expect((await visit(`${MILL}/energy`)).to).toBe('/login?next=%2Fenergy');   // back there once signed in
+describe('where a factory\'s own address leads in the app (lib/one-app.ts)', () => {
+  it('its root and its sign-in: the factory\'s apps (the app\'s sign-in first, when signed out)', () => {
+    for (const path of ['/', '', '/login', '/login/', '/f/shree-mills', '/f/shree-mills/login', '/factories/shree-mills', '/factories/Shree-Mills/']) {
+      expect(factoryAddressTarget('shree-mills', path, ''), path).toBe('/factories/shree-mills/apps');
+    }
+    expect(factoryAddressTarget('Shree-Mills', '/', '')).toBe('/factories/shree-mills/apps');
   });
 
-  it('signed in: / is its dashboard, its pages at plain addresses; /login goes home', async () => {
-    expect(await visit(`${MILL}/`, own)).toMatchObject({ status: 200, to: null, served: '/factories/shree-mills' });
-    expect((await visit(`${MILL}/energy`, own)).served).toBe('/factories/shree-mills/energy');
-    expect((await visit(`${MILL}/machines/m-07?from=2026-11-01`, own)).served).toBe('/factories/shree-mills/machines/m-07?from=2026-11-01');
-    expect((await visit(`${MILL}/alerts`, own)).served).toBe('/factories/shree-mills/alerts');   // its page, not the old platform redirect
-    expect((await visit(`${MILL}/login`, own)).to).toBe('/');
+  it('its sign-in with the page asked for: that page, once signed in', () => {
+    expect(factoryAddressTarget('shree-mills', '/login', '?next=%2Fenergy')).toBe('/factories/shree-mills/energy');
+    expect(factoryAddressTarget('shree-mills', '/login', '?next=%2Fenergy%3Ffrom%3D1')).toBe('/factories/shree-mills/energy?from=1');
+    expect(factoryAddressTarget('shree-mills', '/f/shree-mills/login', '?next=%2Fmachines%2Floom-3')).toBe('/factories/shree-mills/machines/loom-3');
+    // an older long address as the page: the same page
+    expect(factoryAddressTarget('shree-mills', '/login', '?next=%2Ffactories%2Fshree-mills%2Fenergy')).toBe('/factories/shree-mills/energy');
+    // nothing usable: the factory's apps
+    for (const next of ['', '?next=', '?next=%2F', '?next=%2Flogin', '?next=%2F%2Fevil.com', '?next=https%3A%2F%2Fevil.com', '?next=%2Fsignup']) {
+      expect(factoryAddressTarget('shree-mills', '/login', next), next).toBe('/factories/shree-mills/apps');
+    }
   });
 
-  it('/signup and /forgot-password are its own too; the reset page is the same everywhere', async () => {
+  it('its pages: the same page at the factory\'s long address, query kept', () => {
+    expect(factoryAddressTarget('shree-mills', '/energy', '?from=2026-11-01')).toBe('/factories/shree-mills/energy?from=2026-11-01');
+    expect(factoryAddressTarget('shree-mills', '/machines/m-07', '')).toBe('/factories/shree-mills/machines/m-07');
+    expect(factoryAddressTarget('shree-mills', '/factories/shree-mills/energy', '?from=1')).toBe('/factories/shree-mills/energy?from=1');
+    expect(factoryAddressTarget('shree-mills', '/alerts', '')).toBe('/factories/shree-mills/alerts');
+  });
+
+  it('another factory\'s long address here: this factory\'s apps', () => {
+    expect(factoryAddressTarget('shree-mills', '/factories/other-mill/energy', '')).toBe('/factories/shree-mills/apps');
+    expect(factoryAddressTarget('shree-mills', '/f/other-mill/login', '')).toBe('/factories/shree-mills/apps');
+    expect(factoryAddressTarget('shree-mills', '/factories/%E0%A4%A/x', '')).toBe('/factories/shree-mills/apps');   // a broken escape
+  });
+
+  it('what stays on the factory\'s address: sign-up, "forgot password", reset; the console is refused there', () => {
+    for (const path of ['/signup', '/forgot-password/', '/reset-password', '/f/shree-mills/signup', '/factories/shree-mills/forgot-password', '/internal', '/internal/boards']) {
+      expect(factoryAddressTarget('shree-mills', path, ''), path).toBeNull();
+    }
+  });
+
+  it('never an ID no factory can have', () => {
+    for (const id of ['', '//evil.com', 'a/b', 'a b', 'x'.repeat(65), '..']) expect(factoryAddressTarget(id, '/', ''), id).toBeNull();
+  });
+});
+
+describe('where the stock app\'s address leads in the app (lib/one-app.ts)', () => {
+  it('its screens: Stock\'s', () => {
+    expect(imsAddressTarget('/stock', '?row=R03')).toBe('/ims/stock?row=R03');
+    expect(imsAddressTarget('/add', '')).toBe('/ims/add');
+    expect(imsAddressTarget('/ims-app/stock', '')).toBe('/ims/stock');
+    expect(imsAddressTarget('/reset-password', '?token=t')).toBe('/reset-password?token=t');
+  });
+
+  it('the rest: Stock', () => {
+    for (const path of ['/', '/ims-app', '/login', '/signup', '/internal', '/f/x/login', '/factories/x', '/scan']) {
+      expect(imsAddressTarget(path, '?a=1'), path).toBe('/ims/stock');
+    }
+  });
+});
+
+describe('a factory\'s own address leads into the app, for every kind of account (2026-12-04)', () => {
+  it('the same for everyone: the address no longer looks at who is signed in', async () => {
+    for (const who of [{}, { role: 'admin', factoryId: 'shree-mills' }, { role: 'employee', factoryId: 'shree-mills' }, { role: 'super_admin' }, { role: 'admin', factoryId: 'other-mill', refresh: true }]) {
+      expect(await visit(`${MILL}/`, who), JSON.stringify(who)).toMatchObject({ status: 307, location: APPS });
+      expect((await visit(`${MILL}/energy?from=2026-11-01`, who)).location).toBe(`${APP}/factories/shree-mills/energy?from=2026-11-01`);
+    }
+  });
+
+  it('its sign-in is the app\'s: no factory ID asked, the page asked for kept', async () => {
+    expect((await visit(`${MILL}/login`)).location).toBe(APPS);
+    expect((await visit(`${MILL}/login?next=%2Fenergy`)).location).toBe(`${APP}/factories/shree-mills/energy`);
+    expect((await visit(`${MILL}/f/shree-mills/login?next=%2Fenergy`)).location).toBe(`${APP}/factories/shree-mills/energy`);
+  });
+
+  it('its sign-up, "forgot password" and reset pages stay; the staff console is not here', async () => {
     expect((await visit(`${MILL}/signup`)).served).toBe('/f/shree-mills/signup');
     expect((await visit(`${MILL}/forgot-password/`)).served).toMatch(/^\/f\/shree-mills\/forgot-password\/?$/);   // Next keeps the slash, then drops it
     expect(await visit(`${MILL}/reset-password?token=t`)).toMatchObject({ status: 200, to: null, served: null });
-  });
-
-  it('the app\'s long forms jump to the plain address', async () => {
-    expect((await visit(`${MILL}/factories/shree-mills/energy?from=1`, own)).to).toBe('/energy?from=1');
-    expect((await visit(`${MILL}/factories/shree-mills`, own)).to).toBe('/');
-    expect((await visit(`${MILL}/f/shree-mills/login?next=%2Fenergy`)).to).toBe('/login?next=%2Fenergy');
-    expect((await visit(`${MILL}/f/shree-mills`)).to).toBe('/');
-  });
-
-  it('another factory\'s pages are not served here', async () => {
-    expect((await visit(`${MILL}/factories/other-mill/energy`, own)).to).toBe('/');
-    expect((await visit(`${MILL}/f/other-mill/login`)).to).toBe('/');
-    expect((await visit(`${MILL}/factories/%E0%A4%A/x`, own)).to).toBe('/');   // a broken escape, no crash
-  });
-
-  it('signed in for another factory counts as signed out here, never renewed into a loop', async () => {
-    const other = { role: 'admin', factoryId: 'other-mill', refresh: true };
-    expect((await visit(`${MILL}/`, other)).to).toBe('/login');
-    expect((await visit(`${MILL}/energy`, other)).to).toBe('/login?next=%2Fenergy');
-    expect((await visit(`${MILL}/login`, other)).served).toBe('/f/shree-mills/login');   // the form, to sign in
-  });
-
-  it('the team page is for its admins; our staff see the factory; the staff console is not here', async () => {
-    expect((await visit(`${MILL}/team`, { role: 'viewer', factoryId: 'shree-mills' })).to).toBe('/');
-    expect((await visit(`${MILL}/team`, own)).served).toBe('/factories/shree-mills/team');
-    expect((await visit(`${MILL}/`, { role: 'super_admin' })).served).toBe('/factories/shree-mills');
+    expect((await visit(`${MILL}/f/shree-mills/signup`)).to).toBe('/signup');   // its long form: the plain one
     expect((await visit(`${MILL}/internal`, { role: 'super_admin' })).status).toBe(404);
   });
 
-  it('the address is the Host header when nextUrl says otherwise (next dev puts localhost there)', async () => {
+  it('the address is the Host header when nextUrl says otherwise (next dev puts localhost there); a port is kept', async () => {
     const res = await middleware(new NextRequest(new URL('http://localhost:3005/'), { headers: { host: 'shree-mills.floorbeat.in' } }));
-    expect(new URL(res.headers.get('location')!).pathname).toBe('/login');
+    expect(res.headers.get('location')).toBe('http://dashboard.floorbeat.in/factories/shree-mills/apps');
+    const local = await middleware(new NextRequest(new URL('http://localhost:3005/energy'), { headers: { host: 'shree-mills.floorbeat.in:3005' } }));
+    expect(local.headers.get('location')).toBe('http://dashboard.floorbeat.in:3005/factories/shree-mills/energy');
+    // a local run that names the app's address: that one, its port as named
+    vi.stubEnv('DASHBOARD_APP_HOST', 'dashboard.localhost:3105');
+    const named = await middleware(new NextRequest(new URL('http://localhost:3005/'), { headers: { host: 'shree-mills.floorbeat.in:3005' } }));
+    expect(named.headers.get('location')).toBe('http://dashboard.localhost:3105/factories/shree-mills/apps');
     const staff = await middleware(new NextRequest(new URL('http://localhost:3005/internal'), {
       headers: { host: 'superadmin.floorbeat.in', cookie: `esp_access=${await session('internal_admin')}` },
     }));
     expect(staff.headers.get('location')).toBe('http://admin.floorbeat.in/internal');
-    const local = await middleware(new NextRequest(new URL('http://localhost:3005/internal'), {
+    const staffLocal = await middleware(new NextRequest(new URL('http://localhost:3005/internal'), {
       headers: { host: 'superadmin.floorbeat.in:3005', cookie: `esp_access=${await session('internal_admin')}` },
     }));
-    expect(local.headers.get('location')).toBe('http://admin.floorbeat.in:3005/internal');   // a port is kept
+    expect(staffLocal.headers.get('location')).toBe('http://admin.floorbeat.in:3005/internal');   // a port is kept
   });
 
   it('FloorBeat\'s own addresses are not factories', async () => {
@@ -112,28 +152,33 @@ describe('a factory\'s own address: plain addresses', () => {
   });
 });
 
-describe('app.floorbeat.in is gone: old links go to the factory\'s plain address', () => {
-  const APP = 'https://app.floorbeat.in';
+describe('app.floorbeat.in is gone: old links lead into the app', () => {
+  const OLD = 'https://app.floorbeat.in';
   beforeEach(() => vi.stubEnv('STAFF_URL', 'https://ops.floorbeat.in/internal'));
 
   it('a factory\'s pages and sign-in, any case, query kept', async () => {
-    expect((await visit(`${APP}/f/shree-mills/login`)).location).toBe('https://shree-mills.floorbeat.in/login');
-    expect((await visit(`${APP}/f/shree-mills`)).location).toBe('https://shree-mills.floorbeat.in/');
-    expect((await visit(`${APP}/factories/Shree-Mills/energy?from=2026-11-01`)).location).toBe('https://shree-mills.floorbeat.in/energy?from=2026-11-01');
+    expect((await visit(`${OLD}/f/shree-mills/login`)).location).toBe(APPS);
+    expect((await visit(`${OLD}/f/shree-mills`)).location).toBe(APPS);
+    expect((await visit(`${OLD}/f/shree-mills/login?next=%2Fenergy`)).location).toBe(`${APP}/factories/shree-mills/energy`);
+    expect((await visit(`${OLD}/factories/Shree-Mills/energy?from=2026-11-01`)).location).toBe(`${APP}/factories/shree-mills/energy?from=2026-11-01`);
+    // an ID that cannot be an address of its own has its pages in the app all the same
+    expect((await visit(`${OLD}/f/mill_01/login`)).location).toBe(`${APP}/factories/mill_01/apps`);
+    expect((await visit('https://esp-iot-frontend-app.ashu131998.workers.dev/f/shree-mills/login')).location).toBe(APPS);
   });
 
-  it('reset links: a factory account\'s to its address, a staff account\'s to the staff console', async () => {
-    expect((await visit(`${APP}/reset-password?token=t1&factory=shree-mills`)).location)
+  it('its sign-up and "forgot password" at the factory\'s address; reset links: a factory account\'s there, a staff account\'s to the staff console', async () => {
+    expect((await visit(`${OLD}/f/shree-mills/signup`)).location).toBe('https://shree-mills.floorbeat.in/signup');
+    expect((await visit(`${OLD}/f/shree-mills/forgot-password`)).location).toBe('https://shree-mills.floorbeat.in/forgot-password');
+    expect((await visit(`${OLD}/reset-password?token=t1&factory=shree-mills`)).location)
       .toBe('https://shree-mills.floorbeat.in/reset-password?token=t1&factory=shree-mills');
-    expect((await visit(`${APP}/reset-password?token=t2`)).location).toBe('https://ops.floorbeat.in/reset-password?token=t2');
+    expect((await visit(`${OLD}/reset-password?token=t2`)).location).toBe('https://ops.floorbeat.in/reset-password?token=t2');
   });
 
-  it('anything else, and an ID that cannot be an address, go to the website', async () => {
-    expect((await visit(`${APP}/`)).location).toBe('https://floorbeat.in/');
-    expect((await visit(`${APP}/internal`)).location).toBe('https://floorbeat.in/');
-    expect((await visit(`${APP}/f/mill_01/login`)).location).toBe('https://floorbeat.in/');
-    expect((await visit('https://esp-iot-frontend-app.ashu131998.workers.dev/f/shree-mills/login')).location)
-      .toBe('https://shree-mills.floorbeat.in/login');
+  it('anything else, and what is no factory ID, go to the website', async () => {
+    expect((await visit(`${OLD}/`)).location).toBe('https://floorbeat.in/');
+    expect((await visit(`${OLD}/internal`)).location).toBe('https://floorbeat.in/');
+    expect((await visit(`${OLD}/f/%2F%2Fevil.com/login`)).location).toBe('https://floorbeat.in/');
+    expect((await visit(`${OLD}/f/a%20b/login`)).location).toBe('https://floorbeat.in/');
   });
 
   it('without factory addresses (a local run) the app\'s pages are as before', async () => {
@@ -142,19 +187,20 @@ describe('app.floorbeat.in is gone: old links go to the factory\'s plain address
   });
 });
 
-describe('stage and dev have plain factory addresses too', () => {
-  it('<factory>.stage.floorbeat.in on the stage customer Worker: that factory, as in production', async () => {
+describe('stage and dev lead into their own app too', () => {
+  it('<factory>.stage.floorbeat.in on the stage customer Worker: that factory in dashboard.stage.floorbeat.in', async () => {
     vi.stubEnv('FACTORY_HOST_SUFFIX', '.stage.floorbeat.in');
     vi.stubEnv('MARKETING_URL', 'https://stage-www.floorbeat.in');
-    expect((await visit('https://factory-01.stage.floorbeat.in/')).to).toBe('/login');
-    expect((await visit('https://factory-01.stage.floorbeat.in/', { role: 'admin', factoryId: 'factory-01' })).served).toBe('/factories/factory-01');
+    const STAGE_APPS = 'https://dashboard.stage.floorbeat.in/factories/factory-01/apps';
+    expect((await visit('https://factory-01.stage.floorbeat.in/')).location).toBe(STAGE_APPS);
+    expect((await visit('https://factory-01.stage.floorbeat.in/', { role: 'admin', factoryId: 'factory-01' })).location).toBe(STAGE_APPS);
     // its old address forwards there; its bare environment address goes to its website
-    expect((await visit('https://stage-app.floorbeat.in/f/factory-01/login')).location).toBe('https://factory-01.stage.floorbeat.in/login');
+    expect((await visit('https://stage-app.floorbeat.in/f/factory-01/login')).location).toBe(STAGE_APPS);
     expect((await visit('https://stage.floorbeat.in/')).location).toBe('https://stage-www.floorbeat.in/');
   });
 });
 
-describe('the staff addresses', () => {
+describe('the staff addresses (unchanged: the staff console keeps its own sign-in and pages)', () => {
   it('superadmin.floorbeat.in: the super admin only; staff are sent to admin', async () => {
     expect(await visit('https://superadmin.floorbeat.in/internal/boards', { role: 'super_admin' })).toMatchObject({ status: 200, to: null });
     expect((await visit('https://superadmin.floorbeat.in/internal', { role: 'internal_admin' })).location).toBe('https://admin.floorbeat.in/internal');
@@ -169,5 +215,11 @@ describe('the staff addresses', () => {
     expect((await visit('https://ops.floorbeat.in/internal', { role: 'internal_viewer' })).status).toBe(200);
     expect((await visit('https://ops.floorbeat.in/internal', { role: 'super_admin' })).status).toBe(200);
     expect((await visit('https://admin.floorbeat.in/internal', { role: 'admin', factoryId: 'shree-mills' })).to).toBe('/factories/shree-mills');
+  });
+
+  it('ops\' own sign-in, signed out: as it was, never the app\'s', async () => {
+    expect((await visit('https://ops.floorbeat.in/')).to).toBe('/internal/login');
+    expect(await visit('https://ops.floorbeat.in/internal/login')).toMatchObject({ status: 200, to: null, served: null });
+    expect((await visit('https://ops.floorbeat.in/internal/boards')).to).toBe('/internal/login?next=%2Finternal%2Fboards');
   });
 });

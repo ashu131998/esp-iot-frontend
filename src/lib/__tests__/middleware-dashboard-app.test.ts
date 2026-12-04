@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PLAIN_LINKS_HEADER } from '@/lib/factory-links';
-import { APP_HOME, TILE_HREF, staffAlertsHref, staffAppsHref, staffTileHref } from '@/lib/dashboard-app';
+import { APP_HOME, TILE_HREF, afterDashboardSignIn, staffAlertsHref, staffAppsHref, staffTileHref } from '@/lib/dashboard-app';
 import { STAFF_FACTORY_HEADER } from '@/lib/staff-factory';
 import { middleware } from '@/middleware';
 
@@ -36,6 +36,7 @@ async function visit(url: string, { role, factoryId = null, refresh = false, hea
   const local = (u: string) => new URL(u).href.replace(new URL(u).origin, '');
   return {
     status: res.status,
+    location,
     to: location ? local(location) : null,
     served: rewrite ? local(rewrite) : null,
     // what the page is told: the header the middleware passes on, and whether the browser's own copy got through
@@ -201,8 +202,10 @@ describe('our staff, a factory picked (2026-11-27: its list of apps next, on a c
     const asStaff = await visit(`${APP}/factories/shree-mills/ims/stock`, { ...staff, ...forged });
     expect(asStaff.staffFactory).toBe('shree-mills');
     expect((await visit(`${APP}/factories/shree-mills/energy`, { ...staff, ...forged })).passed).not.toContain(STAFF_FACTORY_HEADER);
-    // a factory's people: their own factory's apps are at /, where our staff's address of them leads
-    expect((await visit(`${APP}/factories/shree-mills/apps`, worker)).to).toBe('/apps');
+    // a factory's people: their own factory's apps are at /, where our staff's address of them leads, at once
+    expect((await visit(`${APP}/factories/shree-mills/apps`, worker)).to).toBe('/');
+    expect((await visit(`${APP}/factories/Shree-Mills/apps/`, owner)).to).toBe('/');
+    expect((await visit(`${APP}/factories/other-mill/apps`, worker)).to).toBe('/');
     expect((await visit(`${APP}/apps`, worker)).to).toBe('/');
   });
 });
@@ -220,8 +223,8 @@ describe('the app\'s address', () => {
 
   it('only the middleware says where links are plain: the browser\'s own header is dropped everywhere', async () => {
     const sent = { headers: { [PLAIN_LINKS_HEADER]: '1' } };
-    const atFactory = await visit('https://shree-mills.floorbeat.in/alerts', { ...worker, ...sent });
-    expect(atFactory.served).toBe('/factories/shree-mills/alerts');
+    const atFactory = await visit('https://shree-mills.floorbeat.in/signup', sent);   // a page it still serves (signed out)
+    expect(atFactory.served).toBe('/f/shree-mills/signup');
     expect(atFactory.plain).toBeNull();
     expect(atFactory.passed).not.toContain(PLAIN_LINKS_HEADER);
     const asStaff = await visit(`${APP}/factories/shree-mills/energy`, { ...staff, ...sent });
@@ -230,9 +233,112 @@ describe('the app\'s address', () => {
     expect((await visit(`${APP}/alerts`, worker)).passed).toContain(PLAIN_LINKS_HEADER);
   });
 
-  it('a factory\'s own address and the alerts app are as they were', async () => {
-    expect((await visit('https://shree-mills.floorbeat.in/alerts', worker)).served).toBe('/factories/shree-mills/alerts');
+  it('a factory\'s own address leads here (below); the alerts app is as it was', async () => {
+    expect((await visit('https://shree-mills.floorbeat.in/alerts', worker)).location).toBe(`${APP}/factories/shree-mills/alerts`);
+    expect((await visit(`${APP}/factories/shree-mills/alerts`, worker)).to).toBe('/alerts');
     expect((await visit('https://alerts.floorbeat.in/', worker)).served).toBe('/alerts-app');
+  });
+});
+
+/**
+ * Follows the redirects as a browser does, from any of our addresses, until a page answers; `who` is signed in at
+ * each address on the way (a factory's own address no longer looks: it leads into the app whoever it is).
+ */
+async function follow(url: string, who: Who = {}) {
+  const hops = [url];
+  for (let i = 0; i < 6; i += 1) {
+    const r = await visit(hops[hops.length - 1], who);
+    if (!r.location) return { ...r, hops };
+    hops.push(new URL(r.location, hops[hops.length - 1]).href);
+  }
+  throw new Error(`no page after ${hops.join(' → ')}`);
+}
+
+/**
+ * Every address but the staff console's leads into the one app: its sign-in (an email and a password, never a
+ * factory ID), then the person's apps; the page asked for is kept (the owner, 2026-12-04: "it is still asking factory
+ * id", "taken to dashboard directly, not even the option of selecting apps", "ops.floorbeat.in, is the internal link,
+ * only there i dont need updates, rest place i need the new signin flow and pages, for all type of accounts").
+ * floorbeat.in's own "Log in" is the website's Worker's (marketing/src/redirect.ts: to this app's /).
+ */
+describe('every address but the staff console\'s leads into the app (2026-12-04)', () => {
+  const MILL = 'https://shree-mills.floorbeat.in';
+  const otherMill = { role: 'admin', factoryId: 'other-mill' };
+
+  it('a factory\'s own address, signed out: the app\'s sign-in, in one hop', async () => {
+    const r = await follow(`${MILL}/`);
+    expect(r.hops).toEqual([`${MILL}/`, `${APP}/factories/shree-mills/apps`]);
+    expect(r).toMatchObject({ status: 200, served: '/dashboard-app/login' });
+    for (const path of ['/login', '/login/', '/f/shree-mills/login', '/f/shree-mills', '/factories/shree-mills']) {
+      expect((await follow(`${MILL}${path}`)).hops, path).toEqual([`${MILL}${path}`, `${APP}/factories/shree-mills/apps`]);
+    }
+    // the page a link asked for, kept for after the sign-in
+    expect((await follow(`${MILL}/login?next=%2Fenergy%3Ffrom%3D2026-11-01`)).hops[1]).toBe(`${APP}/factories/shree-mills/energy?from=2026-11-01`);
+    expect((await follow(`${MILL}/energy`)).served).toBe('/dashboard-app/login');
+  });
+
+  it('once signed in, the person\'s apps: a factory\'s people their own, our staff that factory\'s', async () => {
+    // the sign-in, done, loads the address it was shown at (components/dashboard-app/login-form.tsx)
+    expect(afterDashboardSignIn(null, '/factories/shree-mills/apps')).toBe('/factories/shree-mills/apps');
+    for (const who of [worker, owner]) {
+      const r = await follow(`${MILL}/`, who);
+      expect(r.hops.slice(1), who.role).toEqual([`${APP}/factories/shree-mills/apps`, `${APP}/`]);
+      expect(r.served, who.role).toBe('/dashboard-app/home/shree-mills');
+    }
+    const asStaff = await follow(`${MILL}/`, staff);
+    expect(asStaff.hops.at(-1)).toBe(`${APP}/factories/shree-mills/apps`);
+    expect(asStaff.served).toBe('/dashboard-app/home/shree-mills');
+    expect(asStaff.staffFactory).toBe('shree-mills');
+    // someone of another factory: their own apps
+    expect((await follow(`${MILL}/`, otherMill)).served).toBe('/dashboard-app/home/other-mill');
+  });
+
+  it('a page of a factory\'s address is the same page in the app, query and all', async () => {
+    expect((await follow(`${MILL}/energy?from=2026-11-01`, worker)).served).toBe('/factories/shree-mills/energy?from=2026-11-01');
+    expect((await follow(`${MILL}/machines/loom-3`, owner)).served).toBe('/factories/shree-mills/machines/loom-3');
+    expect((await follow(`${MILL}/results?month=2026-10`, owner)).served).toBe('/factories/shree-mills/results?month=2026-10');
+    expect((await follow(`${MILL}/team`, owner)).served).toBe('/factories/shree-mills/team');
+    expect((await follow(`${MILL}/login?next=%2Fenergy`, worker)).served).toBe('/factories/shree-mills/energy');
+    // our staff: that factory's own page of the dashboard
+    const asStaff = await follow(`${MILL}/energy`, staff);
+    expect(asStaff).toMatchObject({ status: 200, served: null });
+    expect(asStaff.hops.at(-1)).toBe(`${APP}/factories/shree-mills/energy`);
+    // its alerts: the Alerts app (staff: of that factory)
+    expect((await follow(`${MILL}/alerts`, staff)).served).toBe('/dashboard-app/alerts/shree-mills');
+  });
+
+  it('the stock app\'s address: Stock in the app', async () => {
+    expect((await follow('https://ims.floorbeat.in/stock?row=R03', worker)).served).toBe('/ims-app/stock?row=R03');
+    expect((await follow('https://ims.floorbeat.in/', worker)).served).toBe('/ims-app/stock');
+    expect((await follow('https://ims.floorbeat.in/add', worker)).served).toBe('/ims-app/add');
+    expect((await follow('https://ims.floorbeat.in/login')).served).toBe('/dashboard-app/login');
+  });
+
+  it('old app.floorbeat.in links', async () => {
+    expect((await follow('https://app.floorbeat.in/f/shree-mills/login', worker)).served).toBe('/dashboard-app/home/shree-mills');
+    expect((await follow('https://app.floorbeat.in/factories/shree-mills/results?month=2026-10', worker)).served)
+      .toBe('/factories/shree-mills/results?month=2026-10');
+    expect((await follow('https://app.floorbeat.in/f/shree-mills/login', staff)).served).toBe('/dashboard-app/home/shree-mills');
+  });
+
+  it('what stays: a factory\'s sign-up, "forgot password" and reset pages, the alerts app, the staff console', async () => {
+    expect((await follow(`${MILL}/signup`)).served).toBe('/f/shree-mills/signup');
+    expect((await follow(`${MILL}/f/shree-mills/signup`)).served).toBe('/f/shree-mills/signup');
+    expect((await follow(`${MILL}/forgot-password`)).served).toBe('/f/shree-mills/forgot-password');
+    expect(await follow(`${MILL}/reset-password?token=t`)).toMatchObject({ status: 200, served: null, hops: [`${MILL}/reset-password?token=t`] });
+    expect((await visit(`${MILL}/internal`, staff)).status).toBe(404);
+    expect((await follow('https://alerts.floorbeat.in/', worker)).served).toBe('/alerts-app');
+    expect((await follow('https://alerts.floorbeat.in/')).served).toBe('/alerts-app/login');
+    expect(await follow('https://ops.floorbeat.in/internal/login')).toMatchObject({ status: 200, hops: ['https://ops.floorbeat.in/internal/login'] });
+    expect((await follow('https://ops.floorbeat.in/')).hops.at(-1)).toBe('https://ops.floorbeat.in/internal/login');
+  });
+
+  it('stage and dev lead into their own app', async () => {
+    vi.stubEnv('FACTORY_HOST_SUFFIX', '.stage.floorbeat.in');
+    expect((await visit('https://factory-01.stage.floorbeat.in/')).location).toBe('https://dashboard.stage.floorbeat.in/factories/factory-01/apps');
+    expect((await visit('https://ims.stage.floorbeat.in/stock')).location).toBe('https://dashboard.stage.floorbeat.in/ims/stock');
+    vi.stubEnv('FACTORY_HOST_SUFFIX', '.dev.floorbeat.in');
+    expect((await visit('https://factory-01.dev.floorbeat.in/energy')).location).toBe('https://dashboard.dev.floorbeat.in/factories/factory-01/energy');
   });
 });
 

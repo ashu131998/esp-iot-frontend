@@ -6,9 +6,9 @@ import { RESERVED_SUBDOMAINS, factoryFromHost, imsAppHost, isImsAppHost } from '
 import { middleware } from '@/middleware';
 
 /**
- * FloorBeat IMS, the stock app (middleware.ts + lib/hosts.ts): ims.floorbeat.in. Signed out, the
- * address asked for shows the sign-in in place; signed in, its plain addresses are served from
- * /ims-app/… inside; the staff console and the dashboard's long addresses are not served there.
+ * FloorBeat IMS, the stock app (middleware.ts + lib/hosts.ts + lib/one-app.ts): ims.floorbeat.in leads into the
+ * FloorBeat app's Stock since 2026-12-04 (one sign-in, the person's apps); its screens are served from /ims-app/…
+ * inside the app (and at its own address only where a local run has no app address).
  */
 const SECRET = 'middleware-ims-app-test-secret-32-chars';
 
@@ -28,7 +28,7 @@ async function visit(url: string, { role, factoryId = null, refresh = false }: {
   const location = res.headers.get('location');
   const rewrite = res.headers.get('x-middleware-rewrite');
   const local = (u: string) => new URL(u).href.replace(new URL(u).origin, '');
-  return { status: res.status, to: location ? local(location) : null, served: rewrite ? local(rewrite) : null, csp: res.headers.get('content-security-policy') ?? '', policy: res.headers.get('permissions-policy') ?? '' };
+  return { status: res.status, location, to: location ? local(location) : null, served: rewrite ? local(rewrite) : null, csp: res.headers.get('content-security-policy') ?? '', policy: res.headers.get('permissions-policy') ?? '' };
 }
 
 beforeEach(() => {
@@ -56,42 +56,41 @@ describe('the address', () => {
   });
 });
 
-describe('signed out', () => {
-  it('the address asked for shows the sign-in in place', async () => {
-    expect(await visit(`${IMS}/`)).toMatchObject({ served: '/ims-app/login', to: null });
-    expect(await visit(`${IMS}/stock?spec.colour=grey`)).toMatchObject({ served: '/ims-app/login?spec.colour=grey', to: null });
-  });
+describe('the address leads into the FloorBeat app\'s Stock, whoever it is (the owner, 2026-12-04)', () => {
+  const APP = 'https://dashboard.floorbeat.in';
+  const staff = { role: 'super_admin', factoryId: null };
 
-  it('a kept session is renewed and comes back to the same address', async () => {
-    const r = await visit(`${IMS}/stock`, { refresh: true });
-    expect(r.to).toBe('/api/auth/session-restore?next=%2Fstock');
-  });
-
-  it('sign-in addresses, the staff console and the dashboard\'s long addresses go to /', async () => {
-    for (const path of ['/login', '/signup', '/internal', '/internal/factories', '/f/shree-tiles/login', '/factories/shree-tiles']) {
-      expect((await visit(`${IMS}${path}`)).to, path).toBe('/');
+  it('its screens are Stock\'s screens in the app, query kept; the rest opens Stock', async () => {
+    for (const who of [{}, worker, staff, { refresh: true }]) {
+      expect(await visit(`${IMS}/`, who), JSON.stringify(who)).toMatchObject({ status: 307, location: `${APP}/ims/stock`, served: null });
+      expect((await visit(`${IMS}/stock?spec.colour=grey`, who)).location).toBe(`${APP}/ims/stock?spec.colour=grey`);
+      expect((await visit(`${IMS}/add`, who)).location).toBe(`${APP}/ims/add`);
     }
-  });
-});
-
-describe('signed in', () => {
-  it('plain addresses are served from the app inside', async () => {
-    expect(await visit(`${IMS}/`, worker)).toMatchObject({ served: '/ims-app', to: null });
-    expect(await visit(`${IMS}/stock?row=R03`, worker)).toMatchObject({ served: '/ims-app/stock?row=R03', to: null });
-  });
-
-  it('the app\'s inside addresses go to their plain ones', async () => {
-    expect((await visit(`${IMS}/ims-app/stock`, worker)).to).toBe('/stock');
-    expect((await visit(`${IMS}/ims-app`, worker)).to).toBe('/');
-  });
-
-  it('no sign-in page, no console, no dashboard pages', async () => {
-    for (const path of ['/login', '/internal', '/factories/shree-tiles/energy', '/f/x/login']) {
-      expect((await visit(`${IMS}${path}`, worker)).to, path).toBe('/');
+    expect((await visit(`${IMS}/ims-app/stock`, worker)).location).toBe(`${APP}/ims/stock`);
+    for (const path of ['/login', '/signup', '/internal', '/internal/factories', '/f/shree-tiles/login', '/factories/shree-tiles', '/ims-app']) {
+      expect((await visit(`${IMS}${path}`)).location, path).toBe(`${APP}/ims/stock`);
     }
+    expect((await visit(`${IMS}/reset-password?token=t`)).location).toBe(`${APP}/reset-password?token=t`);
   });
 
-  it('elsewhere, /ims-app is not an IMS address (a factory\'s own address serves its dashboard)', async () => {
+  it('stage and a local run: their own app', async () => {
+    vi.stubEnv('FACTORY_HOST_SUFFIX', '.stage.floorbeat.in');
+    expect((await visit('https://ims.stage.floorbeat.in/stock')).location).toBe('https://dashboard.stage.floorbeat.in/ims/stock');
+    vi.stubEnv('FACTORY_HOST_SUFFIX', '');
+    vi.stubEnv('IMS_APP_HOST', 'ims.localhost');
+    vi.stubEnv('DASHBOARD_APP_HOST', 'dashboard.localhost');
+    const res = await middleware(new NextRequest(new URL('http://ims.localhost:3105/add'), { headers: { host: 'ims.localhost:3105' } }));
+    expect(res.headers.get('location')).toBe('http://dashboard.localhost:3105/ims/add');
+  });
+
+  it('with no app address at all (a local run of the IMS alone), its own screens as before', async () => {
+    vi.stubEnv('FACTORY_HOST_SUFFIX', '');
+    vi.stubEnv('IMS_APP_HOST', 'ims.localhost');
+    expect(await visit('http://ims.localhost/stock')).toMatchObject({ served: '/ims-app/login', to: null });
+    expect(await visit('http://ims.localhost/stock?row=R03', worker)).toMatchObject({ served: '/ims-app/stock?row=R03', to: null });
+  });
+
+  it('elsewhere, /ims-app is not an IMS address', async () => {
     const r = await visit('https://shree-tiles.floorbeat.in/ims-app', worker);
     expect(r.served).not.toBe('/ims-app');
   });
@@ -99,22 +98,23 @@ describe('signed in', () => {
 
 describe('stock photos (straight from and to R2)', () => {
   const part = (csp: string, name: string) => csp.split(';').map((p) => p.trim()).find((p) => p.startsWith(`${name} `)) ?? '';
+  const STOCK = 'https://dashboard.floorbeat.in/ims/stock';
 
-  it('the IMS app may show and upload them', async () => {
-    const { csp } = await visit(`${IMS}/stock`, worker);
+  it('the stock\'s screens may show and upload them', async () => {
+    const { csp } = await visit(STOCK, worker);
     expect(part(csp, 'img-src')).toContain('https://*.r2.cloudflarestorage.com');
     expect(part(csp, 'connect-src')).toContain('https://*.r2.cloudflarestorage.com');
   });
 
   it('a bucket behind its own address, when set', async () => {
     vi.stubEnv('IMS_PHOTO_ORIGIN', 'https://photos.example.com');
-    const { csp } = await visit(`${IMS}/stock`, worker);
+    const { csp } = await visit(STOCK, worker);
     expect(part(csp, 'img-src')).toContain('https://photos.example.com');
     expect(part(csp, 'img-src')).not.toContain('r2.cloudflarestorage.com');
   });
 
   it('every page of ours may (the dashboard reaches its Stock tab without loading a new page)', async () => {
-    const { csp } = await visit('https://shree-tiles.floorbeat.in/', worker);
+    const { csp } = await visit('https://dashboard.floorbeat.in/overview', worker);
     expect(part(csp, 'connect-src')).toContain('https://*.r2.cloudflarestorage.com');
     expect(part(csp, 'img-src')).toContain('https://*.r2.cloudflarestorage.com');
     // nothing looser: default-src stays our own
@@ -124,13 +124,16 @@ describe('stock photos (straight from and to R2)', () => {
 
 describe('the camera', () => {
   it('is allowed for the page itself on every page (QR codes, stock photos), and nothing else is', async () => {
-    for (const url of [`${IMS}/scan`, `${IMS}/`, 'https://shree-tiles.floorbeat.in/', 'https://dashboard.floorbeat.in/']) {
+    const pages = ['/ims/stock', '/ims/add', '/', '/overview', '/inbox'].map((p) => `https://dashboard.floorbeat.in${p}`);
+    for (const url of [...pages, 'https://alerts.floorbeat.in/']) {
       expect((await visit(url, worker)).policy, url).toBe('camera=(self), microphone=(), geolocation=(), browsing-topics=()');
     }
+    // what a factory's own address still serves (its sign-up, signed out)
+    expect((await visit('https://shree-tiles.floorbeat.in/signup')).policy).toBe('camera=(self), microphone=(), geolocation=(), browsing-topics=()');
   });
 
-  it('the scan page is served from the app inside', async () => {
-    expect(await visit(`${IMS}/scan`, worker)).toMatchObject({ served: '/ims-app/scan', to: null });
+  it('the add screen is served from the IMS app inside', async () => {
+    expect(await visit('https://dashboard.floorbeat.in/ims/add', worker)).toMatchObject({ served: '/ims-app/add', to: null });
   });
 });
 

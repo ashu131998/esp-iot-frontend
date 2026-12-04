@@ -8,8 +8,10 @@ import { cfAccessBlockMessage, cfAccessOk } from '@/lib/cf-access';
 import { PLAIN_LINKS_HEADER } from '@/lib/factory-links';
 import { STAFF_FACTORY_HEADER } from '@/lib/staff-factory';
 import {
-  factoryFromHost, isAlertsAppHost, isDashboardAppHost, isFactorySubdomain, isImsAppHost, parseStaffHostRoles, staffHostForRole, staffRoleAllowedOnHost,
+  dashboardAppHost, factoryFromHost, isAlertsAppHost, isDashboardAppHost, isFactorySubdomain, isImsAppHost, parseStaffHostRoles, staffHostForRole,
+  staffRoleAllowedOnHost,
 } from '@/lib/hosts';
+import { factoryAddressTarget, imsAddressTarget } from '@/lib/one-app';
 import { internalHostAllowed, internalHostBlockResponse } from '@/lib/internal-host';
 import { isStaffRole } from '@/lib/internal-auth';
 import { imsPhotoOrigin } from '@/lib/ims/photo';
@@ -37,6 +39,17 @@ const FACTORY_HOME_RE = /^\/factories\/[A-Za-z0-9_-]{1,64}$/;
 /** The address asked for: the Host header (next dev puts localhost in nextUrl), else nextUrl. */
 function requestHost(req: NextRequest): string {
   return req.headers.get('host') ?? req.nextUrl.hostname;
+}
+
+/**
+ * The FloorBeat app's own address (dashboard.<suffix>, or DASHBOARD_APP_HOST for a local run), where every address but
+ * the staff console's leads now (lib/one-app.ts); null where there is none. A local run's port is kept.
+ */
+function floorBeatOrigin(req: NextRequest): string | null {
+  const host = process.env.DASHBOARD_APP_HOST?.trim() || dashboardAppHost(process.env.FACTORY_HOST_SUFFIX);
+  if (!host) return null;
+  const port = requestHost(req).split(':')[1];
+  return `${req.nextUrl.protocol}//${host}${port && !host.includes(':') ? `:${port}` : ''}`;
 }
 
 /** A path segment as written, also when its %-escapes are broken. */
@@ -319,9 +332,12 @@ export async function middleware(req: NextRequest) {
       return securedRewrite(`/ims-app${page}`);
     }
     if (long) {
+      // their own factory's long address: the same page at its plain address (the factory's apps, where its own
+      // address leads, lib/one-app.ts: their home screen at /); another factory's: their home screen
       const same = decodeSegment(long[2]).toLowerCase() === plant.toLowerCase();
+      const own = same && long[1] === 'factories' ? (long[3] ?? '/overview') : '/';
       const url = req.nextUrl.clone();
-      url.pathname = same && long[1] === 'factories' ? (long[3] ?? '/overview') : '/';
+      url.pathname = /^\/apps\/?$/.test(own) ? '/' : own;
       if (!same) url.search = '';
       return NextResponse.redirect(url);
     }
@@ -336,6 +352,9 @@ export async function middleware(req: NextRequest) {
   // factory (the session's). Signed out, the address asked for shows the sign-in in place, as in
   // the other two apps. The staff console and the dashboard's long addresses are not served here.
   if (imsApp) {
+    // The stock is the FloorBeat app's Stock now (lib/one-app.ts, the owner 2026-12-04): this address leads there.
+    const app = floorBeatOrigin(req);
+    if (app) return NextResponse.redirect(`${app}${imsAddressTarget(pathname, req.nextUrl.search)}`);
     const inner = pathname.match(/^\/ims-app(\/.*)?$/);
     if (inner) return redirectTo(inner[1] ?? '/');
     if (pathname === '/reset-password' || pathname === '/reset-password/') return secured();
@@ -355,6 +374,11 @@ export async function middleware(req: NextRequest) {
   // /f/<id>/… and /factories/<id>/… inside). Someone signed in for another factory counts as
   // signed out here, and is never renewed into a loop.
   if (hostFactory) {
+    // Its sign-in and its pages are the FloorBeat app's now, for every kind of account (lib/one-app.ts, the owner
+    // 2026-12-04): there at the factory's long address. Its sign-up, "forgot password" and reset pages stay here.
+    const app = floorBeatOrigin(req);
+    const into = app ? factoryAddressTarget(hostFactory, pathname, req.nextUrl.search) : null;
+    if (into) return NextResponse.redirect(`${app}${into}`);
     if (identity && !isStaffRole(identity.role) && identity.factoryId?.toLowerCase() !== hostFactory) {
       identity = null;
       restoreAllowed = false;
@@ -397,6 +421,10 @@ export async function middleware(req: NextRequest) {
     const rest = `${pathname}${req.nextUrl.search}`;
     const page = pathname.match(/^\/(?:factories|f)\/([^/]+)(\/.*)?$/);
     const linked = page ? decodeSegment(page[1]).toLowerCase() : req.nextUrl.searchParams.get('factory')?.trim().toLowerCase();
+    // a factory's page: the FloorBeat app's (lib/one-app.ts); its sign-up, "forgot password" and reset: its own address
+    const app = floorBeatOrigin(req);
+    const into = page && linked && app ? factoryAddressTarget(linked, `${page[2] ?? '/'}`, req.nextUrl.search) : null;
+    if (into) return NextResponse.redirect(`${app}${into}`);
     if ((page || pathname === '/reset-password') && linked && isFactorySubdomain(linked)) {
       const plain = page ? `${page[2] ?? '/'}${req.nextUrl.search}` : rest;
       return NextResponse.redirect(`${scheme}//${linked}${factorySuffix.startsWith('.') ? '' : '.'}${factorySuffix}${plain}`);

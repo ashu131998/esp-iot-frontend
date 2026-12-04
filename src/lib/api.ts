@@ -892,6 +892,28 @@ export const api = {
       options,
     ),
 
+  /** The demo invites sent (/internal/demo-invites), newest first, with the demo factory. Staff only. */
+  adminDemoInvites: (options?: ApiRequestOptions) =>
+    request<import('./demo-invites').DemoInvitesResponse>('/v1/admin/demo-invites', options),
+
+  /** The demo invite email for what the form holds so far; nothing is made or sent. Staff only. */
+  adminPreviewDemoInvite: (body: Partial<import('./demo-invites').DemoInviteForm>, options?: ApiRequestOptions) =>
+    request<import('./demo-invites').DemoInvitePreview>('/v1/admin/demo-invites/preview', {
+      method: 'POST', body: JSON.stringify(body), ...options,
+    }),
+
+  /**
+   * Invite a prospect into the demo factory as its admin and email them (409 `invited` when they were invited
+   * already: `resend: true` sends again with a new password). Staff who may write only.
+   */
+  adminSendDemoInvite: (
+    body: import('./demo-invites').DemoInviteForm & { resend?: boolean },
+    options?: ApiRequestOptions,
+  ) =>
+    request<import('./demo-invites').DemoInviteSendResult>('/v1/admin/demo-invites', {
+      method: 'POST', body: JSON.stringify(body), ...options,
+    }),
+
   /** A factory with its first admins; each admin is emailed their sign-in details. */
   /** A whole factory in one go (/internal/onboard): created all or nothing. Staff only. */
   adminSetupFactory: (body: import('./onboarding').SetupRequest, options?: ApiRequestOptions) =>

@@ -22,8 +22,8 @@
   "vars": {
     "APP_ORIGIN": "https://app.floorbeat.in",
     "STAFF_ORIGIN": "https://ops.floorbeat.in",
-    "API_ORIGIN": "https://api.floorbeat.in",
-    // Each factory signs in at its own address, <id>.floorbeat.in (src/redirect.ts factoryOrigin).
+    // Factories' own addresses, <id>.floorbeat.in (src/redirect.ts factoryOrigin), and the app's,
+    // dashboard.floorbeat.in, where everyone signs in (src/redirect.ts appHome).
     "FACTORY_HOST_SUFFIX": ".floorbeat.in"
   },
   "observability": {
@@ -39,7 +39,6 @@
       "vars": {
         "APP_ORIGIN": "https://stage-app.floorbeat.in",
         "STAFF_ORIGIN": "https://stage-ops.floorbeat.in",
-        "API_ORIGIN": "https://api-stage.floorbeat.in",
         "FACTORY_HOST_SUFFIX": ".stage.floorbeat.in",
         "NON_PRODUCTION": "true"
       }
@@ -53,7 +52,6 @@
       "vars": {
         "APP_ORIGIN": "https://dev-app.floorbeat.in",
         "STAFF_ORIGIN": "https://dev-ops.floorbeat.in",
-        "API_ORIGIN": "https://api-stage.floorbeat.in",   // dev shares stage's backend
         "FACTORY_HOST_SUFFIX": ".dev.floorbeat.in",
         "NON_PRODUCTION": "true"
       }

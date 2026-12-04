@@ -116,7 +116,9 @@ describe('the staff console\'s addresses', () => {
     const api = (w: { vars: Record<string, string> }) => w.vars.API_INTERNAL_URL ?? w.vars.API_ORIGIN;
     for (const w of workers()) {
       const environment = /(^|-)(stage|dev)(-|$)/.exec(w.env)?.[2] ?? 'production';
-      const want = environment === 'production' ? [undefined, 'https://api.floorbeat.in'] : ['https://api-stage.floorbeat.in'];
+      // the website calls no API since its factory-ID sign-in went (2026-12-04): none, or its environment's
+      const none = w.file === 'site' ? [undefined] : [];
+      const want = environment === 'production' ? [undefined, 'https://api.floorbeat.in'] : ['https://api-stage.floorbeat.in', ...none];
       expect(want, `${w.file} ${w.env}: ${api(w)}`).toContain(api(w));
     }
     expect(JSON.stringify(workers().map((w) => w.vars))).not.toContain('api-dev.floorbeat.in');

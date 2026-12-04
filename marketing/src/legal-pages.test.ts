@@ -23,12 +23,28 @@ function sourceFiles(dir: string): string[] {
 describe('the privacy policy and the terms', () => {
   it('every page links to both', () => {
     const pages = readdirSync(PUBLIC).filter((f) => f.endsWith('.html'));
-    expect(pages).toEqual(expect.arrayContaining(['index.html', 'login.html', 'privacy.html', 'terms.html', 'security.html']));
+    expect(pages).toEqual(expect.arrayContaining(['index.html', '404.html', 'privacy.html', 'terms.html', 'security.html']));
     for (const name of pages) {
       expect(page(name), name).toContain('href="/privacy"');
       expect(page(name), name).toContain('href="/terms"');
       expect(page(name), name).toContain('href="/security"');
     }
+  });
+
+  it('no page asks for a factory ID any more: "Log in" is the app\'s sign-in, a work email (the owner, 2026-12-04)', () => {
+    const pages = readdirSync(PUBLIC).filter((f) => f.endsWith('.html'));
+    expect(pages).not.toContain('login.html');   // its factory-ID form is gone; /login leads to the app (redirect.ts)
+    let logins = 0;
+    for (const name of pages) {
+      expect(text(page(name)), name).not.toMatch(/factory ID/i);
+      expect(page(name), name).not.toMatch(/name="factory"/);
+      // every "Log in" leads to /login, which the Worker sends to the app's sign-in
+      for (const m of page(name).matchAll(/<a [^>]*href="([^"]*)"[^>]*>(?:(?!<\/a>)[\s\S])*Log in(?:(?!<\/a>)[\s\S])*<\/a>/g)) {
+        expect(m[1], name).toBe('/login');
+        logins += 1;
+      }
+    }
+    expect(logins).toBeGreaterThan(pages.length);   // the menu's, the phone menu's and the footer's on most pages
   });
 
   it('the policy holds what the DPDP Act and the IT rules ask of it', () => {

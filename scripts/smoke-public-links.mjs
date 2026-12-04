@@ -7,8 +7,9 @@
  *
  *   node scripts/smoke-public-links.mjs [--only site|app]
  *
- * Each factory signs in at its own address (<id>.floorbeat.in); app.floorbeat.in is gone and only
- * forwards old links there. SITE_ORIGIN (https://floorbeat.in), FACTORY_HOST_SUFFIX (.floorbeat.in),
+ * Everyone signs in at the FloorBeat app (dashboard.floorbeat.in: a work email, never a factory ID) and lands on
+ * their apps; a factory's own address (<id>.floorbeat.in), ims.floorbeat.in and the old app.floorbeat.in lead there
+ * (since 2026-12-04), only the staff console keeps its own. SITE_ORIGIN (https://floorbeat.in), FACTORY_HOST_SUFFIX (.floorbeat.in),
  * OLD_APP_ORIGIN (https://app.floorbeat.in), STAFF_ORIGIN (https://ops.floorbeat.in) and SMOKE_FACTORY_ID
  * (factory-01, the demo factory) can be set for another environment. Each check is retried for about
  * a minute, while a fresh deploy spreads across Cloudflare.
@@ -16,7 +17,7 @@
 const SITE = (process.env.SITE_ORIGIN ?? 'https://floorbeat.in').replace(/\/$/, '');
 const ID = process.env.SMOKE_FACTORY_ID ?? 'factory-01';
 const SUFFIX = process.env.FACTORY_HOST_SUFFIX ?? '.floorbeat.in';
-/** The factory's own address: its sign-in and everything else. */
+/** The factory's own address: it leads into the FloorBeat app; its "forgot password" and reset pages stay. */
 const APP = `https://${ID}${SUFFIX}`;
 const OLD_APP = (process.env.OLD_APP_ORIGIN ?? 'https://app.floorbeat.in').replace(/\/$/, '');
 /** The FloorBeat Alerts app (the phone app): alerts.<suffix>. */
@@ -24,6 +25,11 @@ const ALERTS = (process.env.ALERTS_ORIGIN ?? `https://alerts${SUFFIX}`).replace(
 /** The FloorBeat app (the dashboard on a phone): dashboard.<suffix>. */
 const DASHBOARD = (process.env.DASHBOARD_ORIGIN ?? `https://dashboard${SUFFIX}`).replace(/\/$/, '');
 const STAFF = (process.env.STAFF_ORIGIN ?? 'https://ops.floorbeat.in').replace(/\/$/, '');
+/** The stock app's old address: ims.<suffix>, which leads to the app's Stock. */
+const IMS = (process.env.IMS_ORIGIN ?? `https://ims${SUFFIX}`).replace(/\/$/, '');
+/** The factory in the app: its apps (signed out, the app's sign-in in place). */
+const IN_APP = `${DASHBOARD}/factories/${ID}`;
+const SIGN_IN = 'Sign in with your work email';
 const WWW = SITE.replace('://', '://www.');
 const UPPER = ID.toUpperCase();
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
@@ -51,28 +57,33 @@ async function open(url) {
 const CHECKS = [
   // The website
   { part: 'site', name: 'website home', url: `${SITE}/`, status: 200, contains: 'Machine Monitoring as a Service' },
-  { part: 'site', name: 'website login', url: `${SITE}/login`, status: 200, contains: 'Log in to your factory' },
+  { part: 'site', name: 'website login: the app\'s sign-in, no factory ID', url: `${SITE}/login`, firstHop: `${DASHBOARD}/`, status: 200, contains: SIGN_IN },
   { part: 'site', name: 'privacy policy', url: `${SITE}/privacy`, status: 200, contains: 'Grievance Officer' },
   { part: 'site', name: 'terms of service', url: `${SITE}/terms`, status: 200, contains: 'Terms of Service' },
   { part: 'site', name: 'security page', url: `${SITE}/security`, status: 200, contains: 'Security at FloorBeat' },
-  { part: 'site', name: 'www website login', url: `${WWW}/login`, status: 200, endsAt: `${SITE}/login` },
-  { part: 'site', name: 'website login with the factory ID', url: `${SITE}/login?factory=${ID}`, firstHop: `${APP}/login`, status: 200 },
-  { part: 'site', name: 'website login with the ID in capitals', url: `${SITE}/login?factory=${UPPER}`, firstHop: `${APP}/login`, status: 200 },
+  { part: 'site', name: 'www website login', url: `${WWW}/login`, firstHop: `${DASHBOARD}/`, status: 200, endsAt: `${DASHBOARD}/` },
+  { part: 'site', name: 'old website login link with the factory ID', url: `${SITE}/login?factory=${ID}`, firstHop: `${DASHBOARD}/`, status: 200, contains: SIGN_IN },
+  { part: 'site', name: 'the old factory-ID page is gone', url: `${SITE}/login.html`, firstHop: `${DASHBOARD}/`, status: 200 },
+  { part: 'site', name: 'staff sign in: the staff console\'s own', url: `${SITE}/login/staff`, firstHop: `${STAFF}/internal/login`, status: 200, endsAt: `${STAFF}/internal/login` },
   { part: 'site', name: 'sign-in link without its address', url: `${SITE}/f/${ID}/login`, firstHop: `${APP}/login`, status: 200 },
   { part: 'site', name: 'sign-in link on www without its address', url: `${WWW}/f/${ID}/login`, firstHop: `${APP}/login`, status: 200 },
   { part: 'site', name: 'factory reset link without its address', url: `${SITE}/reset-password?token=smoke&factory=${ID}`, firstHop: `${APP}/reset-password?token=smoke&factory=${ID}`, status: 200 },
   { part: 'site', name: 'staff reset link without its address', url: `${SITE}/reset-password?token=smoke`, firstHop: `${STAFF}/reset-password?token=smoke`, status: 200 },
   { part: 'site', name: 'wrong address offers the login', url: `${SITE}/no-such-page-smoke`, status: 404, contains: 'Log in to your factory' },
-  // The factory's own address: plain addresses (/ and /login), the app's long forms, the old app address's links
-  { part: 'app', name: 'factory address (the email button)', url: `${APP}/`, status: 200, endsAt: `${APP}/login`, lacks: 'Factory not found' },
-  { part: 'app', name: 'factory sign-in page', url: `${APP}/login`, status: 200, endsAt: `${APP}/login`, lacks: 'Factory not found' },
-  { part: 'app', name: 'a factory page while signed out', url: `${APP}/energy`, status: 200, endsAt: `${APP}/login?next=%2Fenergy` },
-  { part: 'app', name: 'the long sign-in address', url: `${APP}/f/${ID}/login`, status: 200, endsAt: `${APP}/login` },
-  { part: 'app', name: 'the long address with the ID in capitals', url: `${APP}/f/${UPPER}/login`, status: 200, endsAt: `${APP}/login`, lacks: 'Factory not found' },
+  // The factory's own address leads into the app at that factory (its sign-in in place, then its apps); its
+  // "forgot password" and reset pages stay; the old app address's links lead into the app too
+  { part: 'app', name: 'factory address (the email button)', url: `${APP}/`, status: 200, endsAt: `${IN_APP}/apps`, contains: SIGN_IN },
+  { part: 'app', name: 'factory sign-in link', url: `${APP}/login`, status: 200, endsAt: `${IN_APP}/apps`, contains: SIGN_IN },
+  { part: 'app', name: 'factory sign-in link with the page asked for', url: `${APP}/login?next=%2Fenergy`, status: 200, endsAt: `${IN_APP}/energy`, contains: SIGN_IN },
+  { part: 'app', name: 'a factory page while signed out', url: `${APP}/energy`, status: 200, endsAt: `${IN_APP}/energy`, contains: SIGN_IN },
+  { part: 'app', name: 'the long sign-in address', url: `${APP}/f/${ID}/login`, status: 200, endsAt: `${IN_APP}/apps` },
+  { part: 'app', name: 'the long address with the ID in capitals', url: `${APP}/f/${UPPER}/login`, status: 200, endsAt: `${IN_APP}/apps` },
+  { part: 'app', name: 'forgot-password page (stays at the factory\'s address)', url: `${APP}/forgot-password`, status: 200, endsAt: `${APP}/forgot-password`, lacks: 'Factory not found' },
   { part: 'app', name: 'password reset page', url: `${APP}/reset-password?token=smoke&factory=${ID}`, status: 200 },
-  { part: 'app', name: 'old app sign-in link (old emails)', url: `${OLD_APP}/f/${ID}/login`, firstHop: `${APP}/login`, status: 200 },
-  { part: 'app', name: 'old app factory link (old emails)', url: `${OLD_APP}/f/${ID}`, firstHop: `${APP}/`, status: 200, endsAt: `${APP}/login` },
-  { part: 'app', name: 'old app dashboard link (old emails)', url: `${OLD_APP}/factories/${ID}/results`, firstHop: `${APP}/results`, status: 200, endsAt: `${APP}/login?next=%2Fresults` },
+  { part: 'app', name: 'old app sign-in link (old emails)', url: `${OLD_APP}/f/${ID}/login`, firstHop: `${IN_APP}/apps`, status: 200 },
+  { part: 'app', name: 'old app factory link (old emails)', url: `${OLD_APP}/f/${ID}`, firstHop: `${IN_APP}/apps`, status: 200, endsAt: `${IN_APP}/apps` },
+  { part: 'app', name: 'old app dashboard link (old emails)', url: `${OLD_APP}/factories/${ID}/results`, firstHop: `${IN_APP}/results`, status: 200, endsAt: `${IN_APP}/results` },
+  { part: 'app', name: 'the stock app\'s address: Stock in the app', url: `${IMS}/`, firstHop: `${DASHBOARD}/ims/stock`, status: 200, endsAt: `${DASHBOARD}/ims/stock`, contains: SIGN_IN },
   // The FloorBeat Alerts app: its sign-in, its inbox while signed out, what a phone installs from
   // The alerts app has no sign-in address: signed out, its own address shows the sign-in in place.
   { part: 'app', name: 'alerts app while signed out', url: `${ALERTS}/`, status: 200, endsAt: `${ALERTS}/`, contains: 'FloorBeat Alerts' },

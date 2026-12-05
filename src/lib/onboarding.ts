@@ -6,7 +6,7 @@
  */
 
 import type { PeriodDraft } from './subscriptions';
-import { factorySubdomainProblem } from '@/lib/hosts';
+import { dashboardAppHost, factorySubdomainProblem } from '@/lib/hosts';
 
 export const MAX_ONBOARD_ADMINS = 10;
 export const MIN_PASSWORD_LENGTH = 8;
@@ -237,6 +237,11 @@ export function companyAdminsOf(c: CompanyDraft, companies: CompanyOption[]): { 
   return companies.find((x) => x.company_id === c.company_id)?.admins ?? [];
 }
 
+/** What the admins sign in with (emails and usernames): this form's, and the company's for a plant of one. */
+export function adminLoginsOf(d: Pick<SetupDraft, 'company' | 'admins'>, companies: CompanyOption[] = []): string[] {
+  return [...d.admins, ...companyAdminsOf(d.company, companies)].flatMap((a) => [a.email ?? '', a.username]).filter(Boolean);
+}
+
 /** The admin rows to check: with the company's admins covering the factory, an empty row is none. */
 export function adminRows(d: Pick<SetupDraft, 'company' | 'admins'>, companies: CompanyOption[] = []): AdminDraft[] {
   return companyAdminsOf(d.company, companies).length > 0 ? d.admins.filter((a) => !isBlankAdmin(a)) : d.admins;
@@ -289,31 +294,45 @@ export function buildOnboardRequest(f: FactoryDraft, shifts: ShiftDraft[], admin
 }
 
 /**
- * The website that goes with a dashboard address, without https:// ("https://app.floorbeat.in" gives
- * "floorbeat.in", "https://stage-app.floorbeat.in" gives "stage-www.floorbeat.in"): its /login takes a
- * factory ID, the way in that survives a badly copied link.
+ * Where a new account signs in, as its welcome email says (query-api notify/onboard-mailer.js): the FloorBeat
+ * app, dashboard.<suffix>, with email and password and no factory to type; and where the phone app is. The
+ * setup's answer names both (sign_in_url, apps_url). From a server that does not yet, the app's address is
+ * worked out from the factory's own (https://<id>.floorbeat.in gives https://dashboard.floorbeat.in), the
+ * phone app left out.
  */
-export function siteFromAppUrl(appUrl: string): string {
-  const host = appUrl.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
-  if (host.startsWith('app.')) return host.slice(4);
-  const env = /^([a-z0-9]+)-app\.(.+)$/.exec(host);
-  if (env) return `${env[1]}-www.${env[2]}`;
-  return host;
+export function signInLinks(
+  res: Pick<SetupResponse, 'dashboard_url' | 'sign_in_url' | 'apps_url'>,
+  factoryId: string,
+): { signIn: string; apps: string | null } {
+  if (res.sign_in_url) return { signIn: res.sign_in_url, apps: res.apps_url ?? null };
+  try {
+    const url = new URL(res.dashboard_url);
+    const own = `${factoryId.toLowerCase()}.`;
+    const app = url.hostname.startsWith(own) ? dashboardAppHost(url.hostname.slice(own.length - 1)) : null;
+    return { signIn: app ? `${url.protocol}//${app}` : url.origin, apps: null };
+  } catch {
+    return { signIn: res.dashboard_url, apps: null };
+  }
 }
 
-/** Sign-in details to paste into a message, for an admin whose email did not go. */
+/**
+ * Sign-in details to paste into a message (WhatsApp works) for an admin whose welcome email did not go:
+ * what the email gives, in its words.
+ */
 export function signInDetailsText(
-  factoryId: string,
+  factoryName: string,
   admin: { email: string; username: string; password: string },
-  appUrl: string,
+  links: { signIn: string; apps: string | null },
 ): string {
   return [
-    `FloorBeat sign-in for ${factoryId}`,
-    `Sign in: ${appUrl}/f/${factoryId}/login`,
-    `Link not working? Go to ${siteFromAppUrl(appUrl)}/login and enter factory ID: ${factoryId}`,
+    `FloorBeat sign-in for ${factoryName}`,
+    `Sign in: ${links.signIn}`,
     `Email: ${admin.email}`,
     ...(admin.username.toLowerCase() !== admin.email.toLowerCase() ? [`Username: ${admin.username}`] : []),
     `Password: ${admin.password}`,
+    ...(links.apps
+      ? [`As an app: on Android, download it at ${links.apps}. On iPhone, open ${links.signIn} in Safari, then Add to Home Screen.`]
+      : []),
   ].join('\n');
 }
 
@@ -603,14 +622,20 @@ export function boardProblems(boards: BoardDraft[], machines: MachineDraft[]): B
 
 export type WorkerProblems = Partial<Record<'name' | 'email' | 'password' | 'phone', string>>;
 
-export function workerProblems(workers: WorkerDraft[]): WorkerProblems[] {
+/**
+ * `adminLogins`: the admins' emails and usernames (this form's and the company's). A worker's app login is an
+ * account at the plant signed in to with its email, so never an admin's (the server refuses it too).
+ */
+export function workerProblems(workers: WorkerDraft[], adminLogins: string[] = []): WorkerProblems[] {
   const emails = new Set<string>();
+  const admins = new Set(adminLogins.map((v) => v.trim().toLowerCase()).filter(Boolean));
   return workers.map((w) => {
     const out: WorkerProblems = {};
     if (!w.name.trim()) out.name = 'Enter a name';
     const email = w.email.trim().toLowerCase();
     if (email && !isValidEmail(email)) out.email = 'Not a valid email';
     else if (email && emails.has(email)) out.email = 'Same email as another worker';
+    else if (email && w.password && admins.has(email)) out.email = 'Signs in as an admin already: use another email for the app login, or none';
     if (email) emails.add(email);
     if (w.password && !email) out.password = 'An app login needs an email too';
     else if (w.password && w.password.length < MIN_PASSWORD_LENGTH) out.password = `At least ${MIN_PASSWORD_LENGTH} characters`;
@@ -645,7 +670,7 @@ export function setupStepsOk(
       case 'lines': return !hasProblems(lineProblems(d.lines)) && !hasProblems(machineProblems(d.machines, d.lines));
       case 'wifi': return !hasProblems(wifiProblems(d.wifi));
       case 'boards': return !hasProblems(boardProblems(d.boards, d.machines));
-      case 'people': return !hasProblems(adminProblems(adminRows(d, companies))) && !hasProblems(workerProblems(d.workers));
+      case 'people': return !hasProblems(adminProblems(adminRows(d, companies))) && !hasProblems(workerProblems(d.workers, adminLoginsOf(d, companies)));
       case 'reports': return !hasProblems(reportsProblems(d.reports));
       default: return true;
     }
@@ -682,6 +707,9 @@ export interface SetupResponse {
   /** Each board's claim: "claimed", or "failed: …" (claim it again on the Boards page). */
   boards?: { board_id: string; rescue: boolean; line_id: string | null; channels: number; claim: string }[];
   dashboard_url: string;
+  /** Where the welcome email says to sign in (the FloorBeat app) and to get the phone app; absent from older servers. */
+  sign_in_url?: string;
+  apps_url?: string;
 }
 
 const clean = (v: string) => v.replace(/\s+/g, ' ').trim();

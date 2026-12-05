@@ -56,16 +56,23 @@ describe('a board\'s WiFi as on a phone', () => {
     expect(html.match(/Forget/g)).toHaveLength(1);   // its own only: the factory's are changed for every board
   });
 
-  it('scanning, connecting, waiting for it, and a connect that failed with Retry or a new password', () => {
+  it('scanning; a switch under way shown until the board is there; one that stopped, with Retry or a new password', () => {
     expect(panel({ ...WIFI, scan_asked: 3 })).toContain('Scanning…');
-    expect(panel({ ...WIFI, attempt: { ssid: 'Mill', state: 'trying', reason: null } })).toContain('Connecting to Mill… Its readings are kept meanwhile.');
+    const joining = panel({ ...WIFI, attempt: { ssid: 'Mill', state: 'trying', reason: null } });
+    expect(joining).toContain('Switching to Mill…');
+    expect(joining).toContain('Joining Mill… Its readings are kept meanwhile.');
+    expect(panel({ ...WIFI, status: 'waiting', attempt: { ssid: 'Mill', state: 'trying', reason: null } })).toContain('Sending it the switch…');
     expect(panel({ ...WIFI, online: false, attempt: { ssid: 'Mill', state: 'trying', reason: null } })).toContain('It connects to Mill when it is back online');
+    // a try that may work next time, on firmware that tries again by itself (2.9.14): still switching, nothing to press
+    const again = panel({ ...WIFI, retries: undefined, attempt: { ssid: 'Mill', state: 'failed', reason: 203 } });
+    expect(again).toContain('Could not connect to Mill');   // older firmware, nothing asked from this panel: it stopped
+    expect(again).toContain('Retry');
     const refused = panel({ ...WIFI, attempt: { ssid: 'Mill', state: 'failed', reason: 250 } });
     expect(refused).toContain('Could not connect to Mill');
     expect(refused).toContain('No internet through it');
     expect(refused).toContain('It went back to a network that works.');
     expect(refused).toContain('Retry');
-    const wrong = panel({ ...WIFI, attempt: { ssid: 'Jio5G', state: 'failed', reason: 15 } });
+    const wrong = panel({ ...WIFI, ssid: 'Mill', attempt: { ssid: 'Jio5G', state: 'failed', reason: 15 } });
     expect(wrong).toContain('Wrong WiFi password');
     expect(wrong).toContain('aria-label="The right password"');
   });
@@ -82,18 +89,32 @@ describe('a board\'s WiFi as on a phone', () => {
     expect(viewer).not.toContain('Connect works even');
   });
 
-  it('looking for a network not in range yet, with the hotspot tips; one not found: Look again now', () => {
+  it('a switch to a network it does not see yet: keeps looking, with the hotspot tips and Look again now; Connect now once it sees it', () => {
     const looking = panel({ ...WIFI, attempt: { ssid: 'Hotspot', state: 'trying', reason: 201 } });
-    expect(looking).toContain('Looking for Hotspot: not in range yet');
-    expect(looking).toContain('It stays where it is and switches as soon as it sees it. Its readings are kept meanwhile.');
+    expect(looking).toContain('Switching to Hotspot…');
+    expect(looking).toContain('It does not see Hotspot yet: it keeps looking.');
     expect(looking).toContain('turn on Maximize Compatibility: the board needs 2.4 GHz');
-    expect(looking).not.toContain('Look again now');
+    expect(looking).toContain('Look again now');
     expect(looking).not.toContain('It went back to a network that works.');   // it never left
+    // firmware 2.9.14 looks every 15 s by itself: no button needed
+    expect(panel({ ...WIFI, retries: true, attempt: { ssid: 'Hotspot', state: 'trying', reason: 201 } })).not.toContain('Look again now');
     const notFound = panel({ ...WIFI, attempt: { ssid: 'Hotspot', state: 'failed', reason: 201 } });
-    expect(notFound).toContain('Hotspot is not in range');
+    expect(notFound).toContain('Switching to Hotspot…');
     expect(notFound).toContain('Look again now');
-    expect(notFound).toContain('Keep its hotspot screen open until the board joins');
     expect(panel({ ...WIFI, attempt: { ssid: 'Hotspot', state: 'failed', reason: 201 } }, hi)).toContain(hi['Look again now']);
+    // its scan shows it now (the hotspot switched on since)
+    const seesIt = panel({ ...WIFI, seen: [...WIFI.seen, { ssid: 'Hotspot', rssi: -58, open: false }], attempt: { ssid: 'Hotspot', state: 'failed', reason: 201 } });
+    expect(seesIt).toContain('It sees Hotspot now: joining it.');
+    expect(seesIt).toContain('Connect now');
+    expect(seesIt).not.toContain('Look again now');
+    expect(panel({ ...WIFI, attempt: { ssid: 'Hotspot', state: 'trying', reason: 201 } }, hi)).toContain(hi['Switching to {network}…'].replace('{network}', 'Hotspot'));
+  });
+
+  it('firmware too old to switch from the dashboard: no Connect that would do nothing, says what it needs', () => {
+    const old = panel({ ...WIFI, scans: false });
+    expect(old).not.toMatch(/>Connect</);
+    expect(old).toContain('Its firmware is too old to switch networks from here: it needs an update.');
+    expect(old).not.toContain('Connect works even');
   });
 
   it('off air, older firmware, and a board that cannot take WiFi: says so, nothing to press', () => {

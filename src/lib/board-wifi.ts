@@ -56,6 +56,8 @@ export interface BoardWifi {
   rssi: number | null;
   /** Its firmware scans and connects when asked (2.9.4+). */
   scans: boolean;
+  /** Its firmware keeps at a switch by itself, 15 s apart for 10 minutes (2.9.14+); absent from older servers. */
+  retries?: boolean;
   seen: SeenNetwork[];
   seen_at: string | null;
   scan_asked: number;
@@ -196,41 +198,76 @@ export function wifiProblem(code: number | null | undefined): WifiProblem | null
   return 'other';
 }
 
+/** A try that will not work however often it is made: a wrong password, a network without the internet. */
+export function definitiveProblem(p: WifiProblem | null): boolean {
+  return p === 'password' || p === 'no-internet';
+}
+
 export interface AttemptView {
   /**
-   * trying: under way; waiting: it is off, it tries when back; looking: not in range yet, it keeps looking and
-   * switches when it sees it (it stays on the network it is on meanwhile); failed: it went back to a working
-   * network (for "not-found": it never left, and still switches once it sees it).
+   * switching: under way, and the panel says so until the board is on the network (`step`: what it is at);
+   * waiting: it is off, it switches when back; failed: it stopped, for a reason another try would not change
+   * (a wrong password, no internet through it): it is on a network that works.
    */
-  state: 'trying' | 'waiting' | 'looking' | 'failed';
+  state: 'switching' | 'waiting' | 'failed';
   ssid: string;
+  /** sending: its settings not taken yet; looking: it does not see the network yet; joining; retrying: a try did not work. */
+  step: 'sending' | 'looking' | 'joining' | 'retrying' | null;
   problem: WifiProblem | null;
   /** A new password may fix it: a wrong one for a network of its own (or a new one); the factory's are fixed by its admins. */
   newPassword: boolean;
 }
 
-/** The connect asked for, while there is something to say about it (connected: the header says so). */
-export function attemptView(w: Pick<BoardWifi, 'attempt' | 'online' | 'saved'>): AttemptView | null {
+/**
+ * The switch asked for, while there is something to say about it. On the network already: nothing (the top
+ * line says where it is). A try that did not work for a reason that may pass (not in range yet, the router
+ * busy, a weak signal) is still switching: the board tries again (firmware 2.9.14 by itself; the panel asks
+ * older firmware again while it is open).
+ */
+export function attemptView(w: Pick<BoardWifi, 'attempt' | 'online' | 'saved' | 'ssid' | 'status' | 'retries'>): AttemptView | null {
   const a = w.attempt;
   if (!a || a.state === 'connected') return null;
+  if (w.online && sameNetwork(w.ssid, a.ssid)) return null;
+  if (!w.online) return { state: 'waiting', ssid: a.ssid, step: null, problem: null, newPassword: false };
+  const problem = wifiProblem(a.reason);
   if (a.state === 'trying') {
-    if (!w.online) return { state: 'waiting', ssid: a.ssid, problem: null, newPassword: false };
-    // firmware 2.9.13 says "not in range yet" while it keeps looking
-    if (wifiProblem(a.reason) === 'not-found') return { state: 'looking', ssid: a.ssid, problem: 'not-found', newPassword: false };
-    return { state: 'trying', ssid: a.ssid, problem: null, newPassword: false };
+    const step = w.status === 'waiting' ? 'sending' : problem === 'not-found' ? 'looking' : 'joining';
+    return { state: 'switching', ssid: a.ssid, step, problem: step === 'looking' ? problem : null, newPassword: false };
   }
-  const problem = wifiProblem(a.reason) ?? 'other';
+  const why = problem ?? 'other';
+  // not in range: every firmware keeps looking for it and switches once it sees it
+  if (why === 'not-found') return { state: 'switching', ssid: a.ssid, step: 'looking', problem: why, newPassword: false };
+  // a try that may work next time: older firmware is asked again by the panel; 2.9.14 stopped only after 10 minutes of tries
+  if (!definitiveProblem(why) && !w.retries) {
+    return { state: 'switching', ssid: a.ssid, step: 'retrying', problem: why, newPassword: false };
+  }
   const saved = savedNamed(w.saved, a.ssid);
-  return { state: 'failed', ssid: a.ssid, problem, newPassword: problem === 'password' && (!saved || saved.own) };
+  return { state: 'failed', ssid: a.ssid, step: null, problem: why, newPassword: why === 'password' && (!saved || saved.own) };
 }
 
-/** How often to look again: every 2 s while it is busy (a scan, a connect) and online, 5 s while it looks for a network; else every 10 s. */
-export function pollMs(w: Pick<BoardWifi, 'online' | 'scans' | 'scan_asked' | 'scan_done' | 'attempt' | 'status'>): number {
+/** How often the panel asks the board again, at most, while it is open and the switch has not happened. */
+export const RESEND = { afterFailMs: 5_000, whileTryingMs: 30_000, max: 10 } as const;
+
+/**
+ * When to send the switch again, counted from when it was last sent (null: not again). Older firmware (before
+ * 2.9.14) stops after one try that did not work and looks again only every 5 minutes; a switch asked from the
+ * panel is sent again a few seconds after such a try, or every 30 s while nothing happens, at most RESEND.max
+ * times. Never for a wrong password or no internet, nor while it is off air.
+ */
+export function resendAfterMs(
+  w: Pick<BoardWifi, 'attempt' | 'online' | 'can' | 'scans'>,
+  view: AttemptView | null,
+  resends: number,
+): number | null {
+  if (!view || view.state !== 'switching' || !w.online || !w.can.connect || !w.scans || resends >= RESEND.max) return null;
+  return w.attempt?.state === 'failed' ? RESEND.afterFailMs : RESEND.whileTryingMs;
+}
+
+/** How often to look again: every 2 s while it is busy (a scan, a switch, a change) and online; else every 10 s. */
+export function pollMs(w: Pick<BoardWifi, 'online' | 'scans' | 'scan_asked' | 'scan_done' | 'attempt' | 'status' | 'saved' | 'ssid' | 'retries'>): number {
   if (!w.online) return 10_000;
-  const looking = w.attempt?.state === 'trying' && wifiProblem(w.attempt.reason) === 'not-found';
-  const busy = scanState(w) === 'scanning' || (w.attempt?.state === 'trying' && !looking) || w.status === 'waiting';
-  if (busy) return 2_000;
-  return looking ? 5_000 : 10_000;
+  const busy = scanState(w) === 'scanning' || attemptView(w)?.state === 'switching' || w.status === 'waiting';
+  return busy ? 2_000 : 10_000;
 }
 
 /** Whole minutes since `iso` (null: unknown). */

@@ -70,6 +70,32 @@ describe('a board\'s WiFi as on a phone', () => {
     expect(wrong).toContain('aria-label="The right password"');
   });
 
+  it('every saved network has Connect, even one it cannot see now (a phone hotspot); not the one it is on', () => {
+    const html = panel({ ...WIFI, saved: [...WIFI.saved, { ssid: 'Hotspot', own: false, open: false }] });
+    expect(html.match(/>Connect</g)).toHaveLength(2);   // Mill and Hotspot (Cafe is only tapped open in the list above)
+    expect(html).toContain('Connect works even when it cannot see the network yet: it switches as soon as it does.');
+    const chosen = panel({ ...WIFI, preferred: 'Mill' });
+    expect(chosen).toContain('Whole factory · Chosen');
+    // someone who may not connect boards: no Connect anywhere
+    const viewer = panel({ ...WIFI, can: { connect: false, manage: false } });
+    expect(viewer).not.toMatch(/>Connect</);
+    expect(viewer).not.toContain('Connect works even');
+  });
+
+  it('looking for a network not in range yet, with the hotspot tips; one not found: Look again now', () => {
+    const looking = panel({ ...WIFI, attempt: { ssid: 'Hotspot', state: 'trying', reason: 201 } });
+    expect(looking).toContain('Looking for Hotspot: not in range yet');
+    expect(looking).toContain('It stays where it is and switches as soon as it sees it. Its readings are kept meanwhile.');
+    expect(looking).toContain('turn on Maximize Compatibility: the board needs 2.4 GHz');
+    expect(looking).not.toContain('Look again now');
+    expect(looking).not.toContain('It went back to a network that works.');   // it never left
+    const notFound = panel({ ...WIFI, attempt: { ssid: 'Hotspot', state: 'failed', reason: 201 } });
+    expect(notFound).toContain('Hotspot is not in range');
+    expect(notFound).toContain('Look again now');
+    expect(notFound).toContain('Keep its hotspot screen open until the board joins');
+    expect(panel({ ...WIFI, attempt: { ssid: 'Hotspot', state: 'failed', reason: 201 } }, hi)).toContain(hi['Look again now']);
+  });
+
   it('off air, older firmware, and a board that cannot take WiFi: says so, nothing to press', () => {
     const off = panel({ ...WIFI, online: false, scan_asked: 3 });
     expect(off).toContain('Offline');

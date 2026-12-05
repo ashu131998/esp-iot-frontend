@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   attemptView, bars, boardName, boardWifiPath, connectName, connectNeeds, minutesAgo, nameAsSeen, networkNameKey, networkRows, passwordOk,
-  pollMs, sameNetwork, savedRows, scanState, wifiProblem,
+  pollMs, RESEND, resendAfterMs, sameNetwork, savedRows, scanState, wifiProblem,
   type BoardWifi,
 } from '@/lib/board-wifi';
 
@@ -65,16 +65,25 @@ describe('a board\'s WiFi as on a phone', () => {
     expect([null, undefined, 0].map(wifiProblem)).toEqual([null, null, null]);
   });
 
-  it('the connect asked for: under way, waiting for it, or failed (a new password only for one of its own or a new one)', () => {
+  it('the switch asked for: under way until it is there, waiting while it is off, failed only when another try would not help', () => {
     expect(attemptView(WIFI)).toBeNull();
     expect(attemptView({ ...WIFI, attempt: { ssid: 'Mill', state: 'connected', reason: null } })).toBeNull();   // the top line says so
-    expect(attemptView({ ...WIFI, attempt: { ssid: 'Mill', state: 'trying', reason: null } })).toEqual({ state: 'trying', ssid: 'Mill', problem: null, newPassword: false });
+    expect(attemptView({ ...WIFI, ssid: 'Mill', attempt: { ssid: 'Mill', state: 'trying', reason: null } })).toBeNull();   // on it already
+    expect(attemptView({ ...WIFI, attempt: { ssid: 'Mill', state: 'trying', reason: null } }))
+      .toEqual({ state: 'switching', ssid: 'Mill', step: 'joining', problem: null, newPassword: false });
+    expect(attemptView({ ...WIFI, status: 'waiting', attempt: { ssid: 'Mill', state: 'trying', reason: null } })?.step).toBe('sending');
     expect(attemptView({ ...WIFI, online: false, attempt: { ssid: 'Mill', state: 'trying', reason: null } })?.state).toBe('waiting');
-    expect(attemptView({ ...WIFI, attempt: { ssid: 'Jio5G', state: 'failed', reason: 15 } })).toEqual({ state: 'failed', ssid: 'Jio5G', problem: 'password', newPassword: true });
+    // a wrong password: the panel asks for the right one (its own or a new network; the factory's are its admins')
+    expect(attemptView({ ...WIFI, ssid: 'Cafe', attempt: { ssid: 'Jio5G', state: 'failed', reason: 15 } })).toMatchObject({ state: 'failed', problem: 'password', newPassword: true });
+    expect(attemptView({ ...WIFI, attempt: { ssid: 'Jio5G', state: 'failed', reason: 15 } })).toBeNull();   // on it now: nothing to say
     expect(attemptView({ ...WIFI, attempt: { ssid: 'Shop', state: 'failed', reason: 202 } })?.newPassword).toBe(true);    // a new one
     expect(attemptView({ ...WIFI, attempt: { ssid: 'Mill', state: 'failed', reason: 15 } })?.newPassword).toBe(false);   // the factory's: its admins
-    expect(attemptView({ ...WIFI, attempt: { ssid: 'Shop', state: 'failed', reason: 250 } })).toMatchObject({ problem: 'no-internet', newPassword: false });
-    expect(attemptView({ ...WIFI, attempt: { ssid: 'Shop', state: 'failed', reason: null } })?.problem).toBe('other');
+    expect(attemptView({ ...WIFI, attempt: { ssid: 'Shop', state: 'failed', reason: 250 } })).toMatchObject({ state: 'failed', problem: 'no-internet' });
+    // a try that may work next time: still switching (older firmware is asked again by the panel)
+    expect(attemptView({ ...WIFI, attempt: { ssid: 'Shop', state: 'failed', reason: null } })).toMatchObject({ state: 'switching', step: 'retrying', problem: 'other' });
+    expect(attemptView({ ...WIFI, attempt: { ssid: 'Shop', state: 'failed', reason: 203 } })).toMatchObject({ state: 'switching', step: 'retrying', problem: 'refused' });
+    // firmware 2.9.14 tried by itself for 10 minutes before it says so: failed
+    expect(attemptView({ ...WIFI, retries: true, attempt: { ssid: 'Shop', state: 'failed', reason: 203 } })).toMatchObject({ state: 'failed', problem: 'refused' });
   });
 
   it('looks again every 2 s while it scans, connects or takes a change (online); else every 10 s', () => {
@@ -85,9 +94,10 @@ describe('a board\'s WiFi as on a phone', () => {
     expect(pollMs({ ...WIFI, status: 'waiting', online: false })).toBe(10_000);
   });
 
-  it('looks again every 5 s while it looks for a network not in range yet', () => {
-    expect(pollMs({ ...WIFI, attempt: { ssid: 'Mill', state: 'trying', reason: 201 } })).toBe(5_000);
-    expect(pollMs({ ...WIFI, attempt: { ssid: 'Mill', state: 'trying', reason: 201 }, scan_asked: 3 })).toBe(2_000);   // a scan: quicker
+  it('looks again every 2 s while a switch is under way, a network not in range yet included', () => {
+    expect(pollMs({ ...WIFI, attempt: { ssid: 'Mill', state: 'trying', reason: 201 } })).toBe(2_000);
+    expect(pollMs({ ...WIFI, attempt: { ssid: 'Mill', state: 'failed', reason: 203 } })).toBe(2_000);   // tried again
+    expect(pollMs({ ...WIFI, attempt: { ssid: 'Mill', state: 'failed', reason: 15 } })).toBe(10_000);   // stopped: wrong password
     expect(pollMs({ ...WIFI, online: false, attempt: { ssid: 'Mill', state: 'trying', reason: 201 } })).toBe(10_000);
   });
 
@@ -127,14 +137,31 @@ describe('a board\'s WiFi as on a phone', () => {
       .toEqual([{ ssid: TYPED, own: false, open: false, connected: true, rssi: -48, chosen: true }]);
   });
 
-  it('a connect still looking for its network (2.9.13: not in range yet), and one not found', () => {
+  it('a switch still looking for its network (not in range yet), and one the board stopped looking for', () => {
     expect(attemptView({ ...WIFI, attempt: { ssid: 'Mill', state: 'trying', reason: 201 } }))
-      .toEqual({ state: 'looking', ssid: 'Mill', problem: 'not-found', newPassword: false });
+      .toEqual({ state: 'switching', ssid: 'Mill', step: 'looking', problem: 'not-found', newPassword: false });
     expect(attemptView({ ...WIFI, online: false, attempt: { ssid: 'Mill', state: 'trying', reason: 201 } })?.state).toBe('waiting');
+    // "not found" from any firmware: it keeps looking and switches once it sees it
     expect(attemptView({ ...WIFI, attempt: { ssid: 'Mill', state: 'failed', reason: 201 } }))
-      .toEqual({ state: 'failed', ssid: 'Mill', problem: 'not-found', newPassword: false });
+      .toEqual({ state: 'switching', ssid: 'Mill', step: 'looking', problem: 'not-found', newPassword: false });
+    expect(attemptView({ ...WIFI, retries: true, attempt: { ssid: 'Mill', state: 'failed', reason: 201 } })?.step).toBe('looking');
     // a wrong password for one of its own saved under another apostrophe: a new password may fix it
     expect(attemptView({ ...WIFI, saved: [{ ssid: TYPED, own: true, open: false }], attempt: { ssid: CURLY, state: 'failed', reason: 15 } })?.newPassword).toBe(true);
+  });
+
+  it('the panel asks older firmware again: a few seconds after a try that did not work, every 30 s while nothing happens, ten times at most', () => {
+    const switching = (a: BoardWifi['attempt']) => ({ ...WIFI, attempt: a });
+    const tryingW = switching({ ssid: 'Mill', state: 'trying', reason: null });
+    const refusedW = switching({ ssid: 'Mill', state: 'failed', reason: 203 });
+    expect(resendAfterMs(tryingW, attemptView(tryingW), 0)).toBe(RESEND.whileTryingMs);
+    expect(resendAfterMs(refusedW, attemptView(refusedW), 3)).toBe(RESEND.afterFailMs);
+    expect(resendAfterMs(refusedW, attemptView(refusedW), RESEND.max)).toBeNull();                      // ten times at most
+    const wrong = switching({ ssid: 'Mill', state: 'failed', reason: 15 });
+    expect(resendAfterMs(wrong, attemptView(wrong), 0)).toBeNull();                                     // a wrong password: not again
+    expect(resendAfterMs({ ...tryingW, online: false }, attemptView({ ...tryingW, online: false }), 0)).toBeNull();   // off air
+    expect(resendAfterMs({ ...tryingW, scans: false }, attemptView(tryingW), 0)).toBeNull();             // firmware that cannot
+    expect(resendAfterMs({ ...tryingW, can: { connect: false, manage: false } }, attemptView(tryingW), 0)).toBeNull();
+    expect(resendAfterMs(WIFI, attemptView(WIFI), 0)).toBeNull();                                        // nothing under way
   });
 
   it('minutes since a time; a board by its machines, else its ID', () => {

@@ -98,4 +98,13 @@ export const wifi: Messages = {
   "It stays where it is and switches as soon as it sees it. Its readings are kept meanwhile.": "तब तक यह अभी वाले नेटवर्क पर रहेगा और दिखते ही उस पर चला जाएगा। इस बीच इसकी रीडिंग सुरक्षित रहती हैं।",
   "Phone hotspot? Keep its hotspot screen open until the board joins. On an iPhone, turn on Maximize Compatibility: the board needs 2.4 GHz.": "फ़ोन का हॉटस्पॉट? बोर्ड जुड़ने तक फ़ोन की हॉटस्पॉट स्क्रीन खुली रखें। iPhone पर Maximize Compatibility चालू करें: बोर्ड को 2.4 GHz चाहिए।",
   "Look again now": "अभी फिर से ढूँढें",
+  "Its firmware is too old to switch networks from here: it needs an update.": "इसका फ़र्मवेयर पुराना है, इसलिए यहाँ से नेटवर्क नहीं बदल सकते: इसे अपडेट चाहिए।",
+  "It sees {network} now.": "अब इसे {network} दिख रहा है।",
+  "Connect now": "अभी कनेक्ट करें",
+  "Switching to {network}…": "{network} पर जा रहा है…",
+  "Sending it the switch…": "बोर्ड को बदलाव भेजा जा रहा है…",
+  "It sees {network} now: joining it.": "अब इसे {network} दिख रहा है: उससे जुड़ रहा है।",
+  "It does not see {network} yet: it keeps looking.": "इसे अभी {network} नहीं दिख रहा: यह ढूँढता रहेगा।",
+  "That try did not work: {reason}. Trying again.": "यह कोशिश नहीं चली: {reason}। फिर से कोशिश कर रहा है।",
+  "Joining {network}… Its readings are kept meanwhile.": "{network} से जुड़ रहा है… इस बीच इसकी रीडिंग सुरक्षित रहती हैं।",
 };

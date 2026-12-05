@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Eye, EyeOff, Lock, Plus, RefreshCw, Trash2, Wifi, WifiHigh, WifiLow, WifiOff, WifiZero } from 'lucide-react';
 
@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/input';
 import { api } from '@/lib/api';
 import {
-  attemptView, bars, connectName, connectNeeds, minutesAgo, nameAsSeen, networkRows, passwordOk, pollMs, savedRows, scanState,
+  RESEND, attemptView, bars, connectName, connectNeeds, minutesAgo, nameAsSeen, networkRows, passwordOk, pollMs, sameNetwork, savedRows, scanState,
+  resendAfterMs,
   type BoardWifi, type BoardWifiAction, type NetworkRow, type SeenNetwork, type WifiProblem, type WifiScope,
 } from '@/lib/board-wifi';
 import { useT } from '@/lib/i18n/context';
@@ -85,12 +86,34 @@ export function BoardWifiView({ scope, wifi, nowMs }: { scope: WifiScope; wifi: 
       setAdding(false);
     },
   });
-  const run = (what: BoardWifiAction, body?: Record<string, unknown>) => act.mutate({ what, body });
+  // A switch asked from this panel: when it was last sent and how often it was sent again (resendAfterMs).
+  const [asked, setAsked] = useState<{ ssid: string; at: number; resends: number } | null>(null);
+  const run = (what: BoardWifiAction, body?: Record<string, unknown>) => {
+    if (what === 'connect' && typeof body?.ssid === 'string') setAsked({ ssid: body.ssid, at: Date.now(), resends: 0 });
+    if (what === 'retry') setAsked((a) => (a ? { ...a, at: Date.now() } : a));
+    act.mutate({ what, body });
+  };
   const rows = networkRows(wifi);
   const saved = savedRows(wifi);
   const scan = scanState(wifi);
   const attempt = attemptView(wifi);
   const connected = wifi.online && wifi.ssid;
+  const mine = asked !== null && attempt !== null && sameNetwork(asked.ssid, attempt.ssid);
+  const resendsLeft = mine && asked.resends < RESEND.max;
+
+  // Older firmware stops after one try that did not work: while this panel is open, the switch asked from it
+  // is sent again until the board is there (a few times at most), so it shows "Switching…" until it is.
+  const wait = mine ? resendAfterMs(wifi, attempt, asked.resends) : null;
+  const pending = act.isPending;
+  const mutate = act.mutate;
+  useEffect(() => {
+    if (wait === null || pending || asked === null) return undefined;
+    const timer = setTimeout(() => {
+      setAsked((a) => (a ? { ...a, at: Date.now(), resends: a.resends + 1 } : a));
+      mutate({ what: 'retry' });
+    }, Math.max(0, asked.at + wait - Date.now()));
+    return () => clearTimeout(timer);
+  }, [wait, pending, asked, mutate]);
 
   return (
     <div className="space-y-5 text-sm">
@@ -110,7 +133,7 @@ export function BoardWifiView({ scope, wifi, nowMs }: { scope: WifiScope; wifi: 
       </div>
 
       {!wifi.editable && wifi.reason && <p className="rounded-md bg-slate-50 p-2 text-xs text-slate-700">{wifi.reason}</p>}
-      {wifi.editable && wifi.status === 'waiting' && (
+      {wifi.editable && wifi.status === 'waiting' && !attempt && (
         <p className="text-xs text-amber-800">
           {wifi.online ? t('Sending it the change…') : t('It gets the change when it is back online')}
         </p>
@@ -119,6 +142,9 @@ export function BoardWifiView({ scope, wifi, nowMs }: { scope: WifiScope; wifi: 
       {attempt && (
         <AttemptBanner
           attempt={attempt} canRetry={wifi.can.connect} busy={act.isPending}
+          // switching on its own (2.9.14), or asked again by this panel: no button needed meanwhile
+          keepsTrying={wifi.scans && (Boolean(wifi.retries) || resendsLeft)}
+          seesItNow={wifi.seen.some((s) => sameNetwork(s.ssid, attempt.ssid))}
           onRetry={() => run('retry')} onPassword={(pass) => run('connect', { ssid: attempt.ssid, pass })}
         />
       )}
@@ -189,7 +215,7 @@ export function BoardWifiView({ scope, wifi, nowMs }: { scope: WifiScope; wifi: 
                 </div>
                 {n.connected
                   ? <span className="text-xs font-medium text-emerald-700">{t('Connected')}</span>
-                  : wifi.can.connect && (
+                  : wifi.can.connect && wifi.scans && (
                     <Button size="sm" variant="secondary" disabled={act.isPending} onClick={() => run('connect', { ssid: n.ssid })}>
                       {t('Connect')}
                     </Button>
@@ -204,7 +230,10 @@ export function BoardWifiView({ scope, wifi, nowMs }: { scope: WifiScope; wifi: 
             ))}
           </ul>
         )}
-        {wifi.can.connect && saved.some((n) => !n.connected) && (
+        {wifi.can.connect && !wifi.scans && saved.some((n) => !n.connected) && (
+          <p className="mt-1 rounded-md bg-amber-50 p-2 text-xs text-amber-800">{t('Its firmware is too old to switch networks from here: it needs an update.')}</p>
+        )}
+        {wifi.can.connect && wifi.scans && saved.some((n) => !n.connected) && (
           <p className="mt-1 text-xs text-muted">{t('Connect works even when it cannot see the network yet: it switches as soon as it does.')}</p>
         )}
       </section>
@@ -285,37 +314,46 @@ function PasswordConnect({ busy, onConnect, onCancel, label }: {
   );
 }
 
-function AttemptBanner({ attempt, canRetry, busy, onRetry, onPassword }: {
+function AttemptBanner({ attempt, canRetry, busy, keepsTrying, seesItNow = false, onRetry, onPassword }: {
   attempt: NonNullable<ReturnType<typeof attemptView>>;
   canRetry: boolean;
   busy: boolean;
+  /** The board (2.9.14) or this panel tries again by itself: no button while it does. */
+  keepsTrying: boolean;
+  /** Its last scan shows the network (a hotspot switched on since). */
+  seesItNow?: boolean;
   onRetry: () => void;
   onPassword: (pass: string) => void;
 }) {
   const { t } = useT();
-  if (attempt.state === 'trying' || attempt.state === 'waiting') {
-    return (
-      <p className="rounded-md bg-amber-50 p-2 text-amber-800">
-        {attempt.state === 'trying'
-          ? t('Connecting to {network}… Its readings are kept meanwhile.', { network: attempt.ssid })
-          : t('It connects to {network} when it is back online', { network: attempt.ssid })}
-      </p>
-    );
+  const network = attempt.ssid;
+  if (attempt.state === 'waiting') {
+    return <p className="rounded-md bg-amber-50 p-2 text-amber-800">{t('It connects to {network} when it is back online', { network })}</p>;
   }
-  if (attempt.state === 'looking' || attempt.problem === 'not-found') {
-    // not in range (yet): it stays where it is and switches as soon as it sees it (a phone's hotspot being switched on)
+  // Under way: said, with a spinner, until the board is on the network (a try that did not work with nobody
+  // to make it again shows as not switched, below, with a button).
+  if (attempt.state === 'switching' && (keepsTrying || attempt.step !== 'retrying')) {
+    const looking = attempt.step === 'looking';
     return (
-      <div className="space-y-1.5 rounded-md bg-amber-50 p-2 text-amber-900">
-        <p className="font-medium">
-          {attempt.state === 'looking'
-            ? t('Looking for {network}: not in range yet', { network: attempt.ssid })
-            : t('{network} is not in range', { network: attempt.ssid })}
-        </p>
-        <p className="text-xs">{t('It stays where it is and switches as soon as it sees it. Its readings are kept meanwhile.')}</p>
-        <p className="text-xs">{t('Phone hotspot? Keep its hotspot screen open until the board joins. On an iPhone, turn on Maximize Compatibility: the board needs 2.4 GHz.')}</p>
-        {attempt.state === 'failed' && canRetry && (
-          <Button size="sm" variant="secondary" disabled={busy} onClick={onRetry}>{t('Look again now')}</Button>
-        )}
+      <div className="flex items-start gap-2 rounded-md bg-blue-50 p-2 text-blue-900" role="status">
+        <RefreshCw className="mt-0.5 h-4 w-4 shrink-0 animate-spin" aria-hidden />
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="font-medium">{t('Switching to {network}…', { network })}</p>
+          <p className="text-xs">
+            {attempt.step === 'sending' ? t('Sending it the switch…')
+              : looking ? (seesItNow ? t('It sees {network} now: joining it.', { network }) : t('It does not see {network} yet: it keeps looking.', { network }))
+                : attempt.step === 'retrying' ? t('That try did not work: {reason}. Trying again.', { reason: problemText(t, attempt.problem) })
+                  : t('Joining {network}… Its readings are kept meanwhile.', { network })}
+          </p>
+          {looking && !seesItNow && (
+            <p className="text-xs">{t('Phone hotspot? Keep its hotspot screen open until the board joins. On an iPhone, turn on Maximize Compatibility: the board needs 2.4 GHz.')}</p>
+          )}
+          {looking && !keepsTrying && canRetry && (
+            <Button size="sm" variant={seesItNow ? 'primary' : 'secondary'} disabled={busy} onClick={onRetry}>
+              {seesItNow ? t('Connect now') : t('Look again now')}
+            </Button>
+          )}
+        </div>
       </div>
     );
   }

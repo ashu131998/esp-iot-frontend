@@ -8,19 +8,24 @@ import { WORKER_ROLES, generatePassword, newWorker, workerProblems, type WorkerD
 
 /**
  * The factory's workers, all optional: a name each; role, phone and employee code if known; an
- * email and password give them the mobile alert app. Workers can also be added later on the
- * factory's Scheduling page.
+ * email and password give them their own sign-in to the FloorBeat app at this factory (never an
+ * admin's email: `adminLogins`). Workers can also be added later on the factory's Scheduling page.
  */
-export function WorkersEditor({ value, onChange, tried }: { value: WorkerDraft[]; onChange: (next: WorkerDraft[]) => void; tried: boolean }) {
+export function WorkersEditor({ value, onChange, tried, adminLogins = [] }: {
+  value: WorkerDraft[];
+  onChange: (next: WorkerDraft[]) => void;
+  tried: boolean;
+  adminLogins?: string[];
+}) {
   const [shown, setShown] = useState<Record<string, boolean>>({});
-  const problems = workerProblems(value);
+  const problems = workerProblems(value, adminLogins);
   const set = (k: string, patch: Partial<WorkerDraft>) => onChange(value.map((w) => (w.key === k ? { ...w, ...patch } : w)));
 
   return (
     <div className="mt-8">
       <h4 className="text-sm font-semibold">Workers (optional)</h4>
       <p className="text-xs text-muted">
-        Operators, supervisors and technicians. An email and password give a worker the mobile alert app; leave them empty for no app.
+        Operators, supervisors and technicians. An email and password give a worker their own sign-in to the FloorBeat app, for the alerts on their phone; leave them empty for none.
       </p>
       <datalist id="onboard-worker-roles">
         {WORKER_ROLES.map((r) => <option key={r} value={r} />)}

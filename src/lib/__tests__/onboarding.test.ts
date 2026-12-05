@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_USERNAME_LENGTH, SHIFT_PRESETS, addShift, adminProblems, buildOnboardRequest, emptyAdmin, factoryProblems,
   generatePassword, hasProblems, isValidEmail, setAdminEmail, setAdminUsername, shiftLabel, shiftProblem,
-  signInDetailsText, siteFromAppUrl, suggestFactoryId, type AdminDraft, type ShiftDraft,
+  signInDetailsText, signInLinks, suggestFactoryId, type AdminDraft, type ShiftDraft,
 } from '../onboarding';
 
 const admin = (email: string, password = 'password1', key = email): AdminDraft => setAdminEmail({ ...emptyAdmin(key), password }, email);
@@ -154,21 +154,35 @@ describe('buildOnboardRequest', () => {
 });
 
 describe('signInDetailsText', () => {
-  it('username only when it is not the email', () => {
-    const app = 'https://app.floorbeat.in';
-    expect(signInDetailsText('mill-01', { email: 'a@b.in', username: 'a@b.in', password: 'pw' }, app)).toBe(
-      'FloorBeat sign-in for mill-01\nSign in: https://app.floorbeat.in/f/mill-01/login\n'
-      + 'Link not working? Go to floorbeat.in/login and enter factory ID: mill-01\nEmail: a@b.in\nPassword: pw',
+  const links = { signIn: 'https://dashboard.floorbeat.in', apps: 'https://floorbeat.in/app' };
+
+  it('what the welcome email gives: the FloorBeat app\'s sign-in, email, password, the phone app; no factory ID to type', () => {
+    const text = signInDetailsText('Mill One', { email: 'a@b.in', username: 'a@b.in', password: 'pw' }, links);
+    expect(text).toBe(
+      'FloorBeat sign-in for Mill One\nSign in: https://dashboard.floorbeat.in\nEmail: a@b.in\nPassword: pw\n'
+      + 'As an app: on Android, download it at https://floorbeat.in/app. On iPhone, open https://dashboard.floorbeat.in in Safari, then Add to Home Screen.',
     );
-    expect(signInDetailsText('mill-01', { email: 'a@b.in', username: 'ravi', password: 'pw' }, app)).toContain('Username: ravi');
+    expect(text).not.toMatch(/factory ID|\/login/i);
+  });
+
+  it('username only when it is not the email; no phone-app line without its address', () => {
+    expect(signInDetailsText('Mill One', { email: 'a@b.in', username: 'ravi', password: 'pw' }, links)).toContain('\nUsername: ravi\n');
+    expect(signInDetailsText('Mill One', { email: 'a@b.in', username: 'a@b.in', password: 'pw' }, { ...links, apps: null }))
+      .toBe('FloorBeat sign-in for Mill One\nSign in: https://dashboard.floorbeat.in\nEmail: a@b.in\nPassword: pw');
   });
 });
 
-describe('siteFromAppUrl', () => {
-  it('names the website that goes with each dashboard', () => {
-    expect(siteFromAppUrl('https://app.floorbeat.in')).toBe('floorbeat.in');
-    expect(siteFromAppUrl('https://stage-app.floorbeat.in')).toBe('stage-www.floorbeat.in');
-    expect(siteFromAppUrl('https://dev-app.floorbeat.in/')).toBe('dev-www.floorbeat.in');
-    expect(siteFromAppUrl('http://localhost:3000')).toBe('localhost:3000');
+describe('signInLinks', () => {
+  it('what the server says the welcome email gives', () => {
+    expect(signInLinks({
+      dashboard_url: 'https://mill-01.floorbeat.in', sign_in_url: 'https://dashboard.floorbeat.in', apps_url: 'https://floorbeat.in/app',
+    }, 'mill-01')).toEqual({ signIn: 'https://dashboard.floorbeat.in', apps: 'https://floorbeat.in/app' });
+  });
+
+  it('from an older server: the app\'s address next to the factory\'s own; else that address\'s site', () => {
+    expect(signInLinks({ dashboard_url: 'https://mill-01.floorbeat.in' }, 'mill-01')).toEqual({ signIn: 'https://dashboard.floorbeat.in', apps: null });
+    expect(signInLinks({ dashboard_url: 'https://mill-01.stage.floorbeat.in' }, 'Mill-01')).toEqual({ signIn: 'https://dashboard.stage.floorbeat.in', apps: null });
+    expect(signInLinks({ dashboard_url: 'https://app.floorbeat.in/f/mill-01' }, 'mill-01')).toEqual({ signIn: 'https://app.floorbeat.in', apps: null });
+    expect(signInLinks({ dashboard_url: 'not a url' }, 'mill-01')).toEqual({ signIn: 'not a url', apps: null });
   });
 });

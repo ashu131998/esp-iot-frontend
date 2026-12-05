@@ -84,6 +84,26 @@ export function bars(rssi: number | null | undefined): 0 | 1 | 2 | 3 | 4 {
   return 1;
 }
 
+/**
+ * A network's name as people type it and as a phone shows it are the same network (firmware 2.9.13 joins
+ * either): an iPhone names its hotspot "Ashutosh’s iPhone" with a curly apostrophe, a computer's keyboard
+ * types "Ashutosh's iPhone". Apostrophe-like characters count as ', curly double quotes as "; nothing else
+ * changes (names stay case-sensitive). query-api boards.js and the firmware's wifi_pick.h keep the same rule.
+ */
+export function networkNameKey(name: string): string {
+  return name.replace(/[‘’ʼ`´′]/g, "'").replace(/[“”]/g, '"');
+}
+
+export function sameNetwork(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false;
+  return a === b || networkNameKey(a) === networkNameKey(b);
+}
+
+/** The saved network of that name: the very name first, then the same name typed another way. */
+function savedNamed(saved: SavedNetwork[], ssid: string): SavedNetwork | null {
+  return saved.find((n) => n.ssid === ssid) ?? saved.find((n) => sameNetwork(n.ssid, ssid)) ?? null;
+}
+
 export interface NetworkRow {
   ssid: string;
   rssi: number | null;
@@ -96,17 +116,52 @@ export interface NetworkRow {
 /** The phone-style list: the one it is on first, then the others by signal; each network once. */
 export function networkRows(w: Pick<BoardWifi, 'seen' | 'saved' | 'online' | 'ssid' | 'rssi'>): NetworkRow[] {
   const on = w.online ? w.ssid : null;
-  const savedOf = (ssid: string) => w.saved.find((n) => n.ssid === ssid) ?? null;
   const rows: NetworkRow[] = [];
   for (const n of w.seen) {
     if (rows.some((r) => r.ssid === n.ssid)) continue;
-    rows.push({ ssid: n.ssid, rssi: n.rssi, open: n.open, connected: n.ssid === on, saved: savedOf(n.ssid) });
+    rows.push({ ssid: n.ssid, rssi: n.rssi, open: n.open, connected: sameNetwork(n.ssid, on), saved: savedNamed(w.saved, n.ssid) });
   }
-  if (on && !rows.some((r) => r.ssid === on)) {   // on it, but not in the last scan (an older list)
-    const saved = savedOf(on);
+  if (on && !rows.some((r) => sameNetwork(r.ssid, on))) {   // on it, but not in the last scan (an older list)
+    const saved = savedNamed(w.saved, on);
     rows.push({ ssid: on, rssi: w.rssi, open: saved?.open ?? false, connected: true, saved });
   }
   return rows.sort((a, b) => Number(b.connected) - Number(a.connected) || (b.rssi ?? -999) - (a.rssi ?? -999));
+}
+
+/** The name a connect sends: a saved network's own spelling (it needs no password then), else the name as seen. */
+export function connectName(row: Pick<NetworkRow, 'ssid' | 'saved'>): string {
+  return row.saved?.ssid ?? row.ssid;
+}
+
+export interface SavedRow extends SavedNetwork {
+  /** It is on this one now. */
+  connected: boolean;
+  /** Its last scan saw it, and how strong. */
+  rssi: number | null;
+  /** The one it was asked to connect to. */
+  chosen: boolean;
+}
+
+/**
+ * The networks it keeps, each with a way to connect to it (firmware 2.9.4+; 2.9.13 looks for one that is
+ * not in range every 15 s for 10 minutes, then every 2 minutes, and switches when it sees it): a phone's
+ * hotspot can be chosen before it is switched on.
+ */
+export function savedRows(w: Pick<BoardWifi, 'saved' | 'seen' | 'online' | 'ssid' | 'preferred'>): SavedRow[] {
+  return w.saved.map((n) => {
+    const seen = w.seen.filter((s) => sameNetwork(s.ssid, n.ssid)).map((s) => s.rssi);
+    return {
+      ...n,
+      connected: w.online && sameNetwork(n.ssid, w.ssid),
+      rssi: seen.length > 0 ? Math.max(...seen) : null,
+      chosen: sameNetwork(n.ssid, w.preferred),
+    };
+  });
+}
+
+/** A typed name as the board's last scan spells it (its apostrophes), else as typed. */
+export function nameAsSeen(name: string, seen: SeenNetwork[]): string {
+  return seen.find((s) => s.ssid === name)?.ssid ?? seen.find((s) => sameNetwork(s.ssid, name))?.ssid ?? name;
 }
 
 /** What a tap on a network asks for: nothing (it is on it), Connect at once (saved, or open), or its password. */
@@ -142,8 +197,12 @@ export function wifiProblem(code: number | null | undefined): WifiProblem | null
 }
 
 export interface AttemptView {
-  /** trying: under way; waiting: it is off, it tries when back; failed: it went back to a working network. */
-  state: 'trying' | 'waiting' | 'failed';
+  /**
+   * trying: under way; waiting: it is off, it tries when back; looking: not in range yet, it keeps looking and
+   * switches when it sees it (it stays on the network it is on meanwhile); failed: it went back to a working
+   * network (for "not-found": it never left, and still switches once it sees it).
+   */
+  state: 'trying' | 'waiting' | 'looking' | 'failed';
   ssid: string;
   problem: WifiProblem | null;
   /** A new password may fix it: a wrong one for a network of its own (or a new one); the factory's are fixed by its admins. */
@@ -154,16 +213,24 @@ export interface AttemptView {
 export function attemptView(w: Pick<BoardWifi, 'attempt' | 'online' | 'saved'>): AttemptView | null {
   const a = w.attempt;
   if (!a || a.state === 'connected') return null;
-  if (a.state === 'trying') return { state: w.online ? 'trying' : 'waiting', ssid: a.ssid, problem: null, newPassword: false };
+  if (a.state === 'trying') {
+    if (!w.online) return { state: 'waiting', ssid: a.ssid, problem: null, newPassword: false };
+    // firmware 2.9.13 says "not in range yet" while it keeps looking
+    if (wifiProblem(a.reason) === 'not-found') return { state: 'looking', ssid: a.ssid, problem: 'not-found', newPassword: false };
+    return { state: 'trying', ssid: a.ssid, problem: null, newPassword: false };
+  }
   const problem = wifiProblem(a.reason) ?? 'other';
-  const saved = w.saved.find((n) => n.ssid === a.ssid);
+  const saved = savedNamed(w.saved, a.ssid);
   return { state: 'failed', ssid: a.ssid, problem, newPassword: problem === 'password' && (!saved || saved.own) };
 }
 
-/** How often to look again: every 2 s while it is busy (a scan, a connect) and online; else every 10 s. */
+/** How often to look again: every 2 s while it is busy (a scan, a connect) and online, 5 s while it looks for a network; else every 10 s. */
 export function pollMs(w: Pick<BoardWifi, 'online' | 'scans' | 'scan_asked' | 'scan_done' | 'attempt' | 'status'>): number {
-  const busy = scanState(w) === 'scanning' || w.attempt?.state === 'trying' || w.status === 'waiting';
-  return busy && w.online ? 2_000 : 10_000;
+  if (!w.online) return 10_000;
+  const looking = w.attempt?.state === 'trying' && wifiProblem(w.attempt.reason) === 'not-found';
+  const busy = scanState(w) === 'scanning' || (w.attempt?.state === 'trying' && !looking) || w.status === 'waiting';
+  if (busy) return 2_000;
+  return looking ? 5_000 : 10_000;
 }
 
 /** Whole minutes since `iso` (null: unknown). */

@@ -91,4 +91,11 @@ export const wifi: Messages = {
   "{count} boards need a firmware update first.": "{count} બોર્ડને પહેલાં ફર્મવેર અપડેટ જોઈએ.",
   "{count} board on it now": "હમણાં {count} બોર્ડ તેના પર",
   "{count} boards on it now": "હમણાં {count} બોર્ડ તેના પર",
+  "Chosen": "પસંદ કરેલું",
+  "Connect works even when it cannot see the network yet: it switches as soon as it does.": "નેટવર્ક હજી ન દેખાય તો પણ કનેક્ટ દબાવી શકો છો: દેખાતાં જ તે તેના પર જશે.",
+  "Looking for {network}: not in range yet": "{network} શોધે છે: હજી પહોંચમાં નથી",
+  "{network} is not in range": "{network} પહોંચમાં નથી",
+  "It stays where it is and switches as soon as it sees it. Its readings are kept meanwhile.": "ત્યાં સુધી તે હાલના નેટવર્ક પર રહેશે અને દેખાતાં જ તેના પર જશે. ત્યાં સુધી તેના રીડિંગ સચવાય છે.",
+  "Phone hotspot? Keep its hotspot screen open until the board joins. On an iPhone, turn on Maximize Compatibility: the board needs 2.4 GHz.": "ફોનનું હોટસ્પોટ? બોર્ડ જોડાય ત્યાં સુધી ફોનની હોટસ્પોટ સ્ક્રીન ખુલ્લી રાખો. iPhone પર Maximize Compatibility ચાલુ કરો: બોર્ડને 2.4 GHz જોઈએ.",
+  "Look again now": "હમણાં ફરી શોધો",
 };

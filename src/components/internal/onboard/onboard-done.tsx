@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { AppLink } from '@/components/ui/app-link';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
-import { signInDetailsText, type SetupRequest, type SetupResponse } from '@/lib/onboarding';
+import { signInDetailsText, signInLinks, type SetupRequest, type SetupResponse } from '@/lib/onboarding';
 
 export type OnboardResult = SetupResponse & { request: SetupRequest };
 
@@ -14,7 +14,8 @@ export function OnboardDone({ result, onAnother }: { result: OnboardResult; onAn
   const [copied, setCopied] = useState<string | null>(null);
   const { factory, emails, dashboard_url: dashboardUrl, request, workers } = result;
   const boards = result.boards ?? [];
-  const appUrl = dashboardUrl.replace(/\/f\/[^/]+$/, '');
+  // where the welcome email says to sign in: the copied details say the same
+  const links = signInLinks(result, factory.factory_id);
   const failed = emails.filter((e) => !e.sent);
   const loginTrouble = workers.filter((w) => w.app_login.startsWith('failed') || w.app_login === 'not available on this server');
   const claimed = boards.filter((b) => b.claim === 'claimed').length;
@@ -23,7 +24,7 @@ export function OnboardDone({ result, onAnother }: { result: OnboardResult; onAn
     const a = request.admins.find((x) => x.email === email);
     if (!a) return;
     try {
-      await navigator.clipboard.writeText(signInDetailsText(factory.factory_id, a, appUrl));
+      await navigator.clipboard.writeText(signInDetailsText(factory.name || factory.factory_id, a, links));
       setCopied(email);
     } catch {
       setCopied(null);

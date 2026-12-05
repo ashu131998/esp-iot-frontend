@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  SETUP_STEPS, adminRows, boardProblems, buildSetupRequest, bulkMachines, companyAdminsOf, companyProblems, emailList, emptySetupDraft, emptyAdmin, isBlankAdmin, lineProblems, lookProblems,
+  SETUP_STEPS, adminLoginsOf, adminRows, boardProblems, buildSetupRequest, bulkMachines, companyAdminsOf, companyProblems, emailList, emptySetupDraft, emptyAdmin, isBlankAdmin, lineProblems, lookProblems,
   machineProblems, newBoard, newContact, newLine, newMachine, newWifi, newWorker, reportsProblems, setAdminEmail,
   setupStepsOk, stepOfSection, wifiProblems, workerProblems, type SetupDraft,
 } from '@/lib/onboarding';
@@ -131,6 +131,21 @@ describe('look, WiFi, workers, reports', () => {
     expect(workerProblems([{ ...newWorker(), name: '', password: 'password1', phone: 'abc' }]))
       .toEqual([{ name: 'Enter a name', password: 'An app login needs an email too', phone: 'Not a phone number' }]);
     expect(workerProblems([{ ...newWorker(), name: 'A', email: 'a@b.in', password: 'short' }])[0].password).toBe('At least 8 characters');
+  });
+
+  it('workers: an app login is never an admin\'s sign-in (this form\'s or the company\'s); an email alone may be', () => {
+    const d = minimal();
+    d.workers = [{ ...newWorker(), name: 'Ravi', email: 'Owner@Shree.in', password: 'password2' }];
+    expect(workerProblems(d.workers, adminLoginsOf(d))[0].email).toBe('Signs in as an admin already: use another email for the app login, or none');
+    expect(setupStepsOk(d)[SETUP_STEPS.findIndex((s) => s.key === 'people')]).toBe(false);
+    expect(workerProblems([{ ...d.workers[0], password: '' }], adminLoginsOf(d))).toEqual([{}]);
+
+    // a plant of an existing company: its admins too
+    const companies = [{ company_id: 'grp', name: 'Group', factories: [], admins: [{ username: 'boss', email: 'boss@grp.in' }] }];
+    const plant = { ...minimal(), company: { mode: 'existing' as const, company_id: 'grp', name: 'Group' } };
+    expect(adminLoginsOf(plant, companies)).toEqual(expect.arrayContaining(['boss', 'boss@grp.in', 'owner@shree.in']));
+    expect(workerProblems([{ ...newWorker(), name: 'B', email: 'boss@grp.in', password: 'password2' }], adminLoginsOf(plant, companies))[0].email)
+      .toMatch(/admin already/);
   });
 
   it('reports: emails, owners\' phones and amounts checked', () => {

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  attemptView, bars, boardName, boardWifiPath, connectNeeds, minutesAgo, networkRows, passwordOk, pollMs, scanState, wifiProblem,
+  attemptView, bars, boardName, boardWifiPath, connectName, connectNeeds, minutesAgo, nameAsSeen, networkNameKey, networkRows, passwordOk,
+  pollMs, sameNetwork, savedRows, scanState, wifiProblem,
   type BoardWifi,
 } from '@/lib/board-wifi';
 
@@ -82,6 +83,58 @@ describe('a board\'s WiFi as on a phone', () => {
     expect(pollMs({ ...WIFI, attempt: { ssid: 'Mill', state: 'trying', reason: null } })).toBe(2_000);
     expect(pollMs({ ...WIFI, status: 'waiting' })).toBe(2_000);
     expect(pollMs({ ...WIFI, status: 'waiting', online: false })).toBe(10_000);
+  });
+
+  it('looks again every 5 s while it looks for a network not in range yet', () => {
+    expect(pollMs({ ...WIFI, attempt: { ssid: 'Mill', state: 'trying', reason: 201 } })).toBe(5_000);
+    expect(pollMs({ ...WIFI, attempt: { ssid: 'Mill', state: 'trying', reason: 201 }, scan_asked: 3 })).toBe(2_000);   // a scan: quicker
+    expect(pollMs({ ...WIFI, online: false, attempt: { ssid: 'Mill', state: 'trying', reason: 201 } })).toBe(10_000);
+  });
+
+  // 2.9.13: an iPhone names its hotspot with a curly apostrophe; a computer types a straight one
+  const CURLY = 'Ashutosh’s iPhone';
+  const TYPED = "Ashutosh's iPhone";
+
+  it('a name typed with another apostrophe is the same network: marked saved, connected by its saved name', () => {
+    expect(sameNetwork(CURLY, TYPED)).toBe(true);
+    expect(sameNetwork('Ashutosh‘s iPhone', TYPED)).toBe(true);
+    expect(sameNetwork('Jio5G', 'jio5g')).toBe(false);   // names stay case-sensitive
+    expect(sameNetwork('', '')).toBe(false);
+    expect(sameNetwork(null, TYPED)).toBe(false);
+    expect(networkNameKey('“Mill”')).toBe('"Mill"');
+    const w = { ...WIFI, saved: [...WIFI.saved, { ssid: TYPED, own: false, open: false }], seen: [...WIFI.seen, { ssid: CURLY, rssi: -50, open: false }] };
+    const row = networkRows(w).find((r) => r.ssid === CURLY)!;
+    expect(row.saved?.ssid).toBe(TYPED);
+    expect(connectNeeds(row)).toBe('connect');       // no password: it is saved
+    expect(connectName(row)).toBe(TYPED);            // sent as it is saved
+    expect(connectName({ ssid: 'Cafe', saved: null })).toBe('Cafe');
+    // on it, joined by the name its scan saw
+    expect(networkRows({ ...w, ssid: CURLY })[0]).toMatchObject({ ssid: CURLY, connected: true });
+    // added by hand: as its last scan spells it
+    expect(nameAsSeen(TYPED, w.seen)).toBe(CURLY);
+    expect(nameAsSeen('Office', w.seen)).toBe('Office');
+    expect(nameAsSeen('Mill', w.seen)).toBe('Mill');
+  });
+
+  it('the networks it keeps, each to connect to: the one it is on, the one chosen, how strong its last scan saw it', () => {
+    expect(savedRows({ ...WIFI, preferred: 'Mill' })).toEqual([
+      { ssid: 'Jio5G', own: true, open: false, connected: true, rssi: -61, chosen: false },
+      { ssid: 'Mill', own: false, open: false, connected: false, rssi: -55, chosen: true },
+    ]);
+    expect(savedRows({ ...WIFI, online: false }).some((r) => r.connected)).toBe(false);
+    expect(savedRows({ ...WIFI, seen: [] }).map((r) => r.rssi)).toEqual([null, null]);   // not seen lately: no signal shown
+    expect(savedRows({ ...WIFI, saved: [{ ssid: TYPED, own: false, open: false }], seen: [{ ssid: CURLY, rssi: -48, open: false }], ssid: CURLY, preferred: CURLY }))
+      .toEqual([{ ssid: TYPED, own: false, open: false, connected: true, rssi: -48, chosen: true }]);
+  });
+
+  it('a connect still looking for its network (2.9.13: not in range yet), and one not found', () => {
+    expect(attemptView({ ...WIFI, attempt: { ssid: 'Mill', state: 'trying', reason: 201 } }))
+      .toEqual({ state: 'looking', ssid: 'Mill', problem: 'not-found', newPassword: false });
+    expect(attemptView({ ...WIFI, online: false, attempt: { ssid: 'Mill', state: 'trying', reason: 201 } })?.state).toBe('waiting');
+    expect(attemptView({ ...WIFI, attempt: { ssid: 'Mill', state: 'failed', reason: 201 } }))
+      .toEqual({ state: 'failed', ssid: 'Mill', problem: 'not-found', newPassword: false });
+    // a wrong password for one of its own saved under another apostrophe: a new password may fix it
+    expect(attemptView({ ...WIFI, saved: [{ ssid: TYPED, own: true, open: false }], attempt: { ssid: CURLY, state: 'failed', reason: 15 } })?.newPassword).toBe(true);
   });
 
   it('minutes since a time; a board by its machines, else its ID', () => {

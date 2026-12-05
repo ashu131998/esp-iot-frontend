@@ -8,8 +8,8 @@ import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/input';
 import { api } from '@/lib/api';
 import {
-  attemptView, bars, connectNeeds, minutesAgo, networkRows, passwordOk, pollMs, scanState,
-  type BoardWifi, type BoardWifiAction, type NetworkRow, type WifiProblem, type WifiScope,
+  attemptView, bars, connectName, connectNeeds, minutesAgo, nameAsSeen, networkRows, passwordOk, pollMs, savedRows, scanState,
+  type BoardWifi, type BoardWifiAction, type NetworkRow, type SeenNetwork, type WifiProblem, type WifiScope,
 } from '@/lib/board-wifi';
 import { useT } from '@/lib/i18n/context';
 import type { Translate } from '@/lib/i18n/translate';
@@ -87,6 +87,7 @@ export function BoardWifiView({ scope, wifi, nowMs }: { scope: WifiScope; wifi: 
   });
   const run = (what: BoardWifiAction, body?: Record<string, unknown>) => act.mutate({ what, body });
   const rows = networkRows(wifi);
+  const saved = savedRows(wifi);
   const scan = scanState(wifi);
   const attempt = attemptView(wifi);
   const connected = wifi.online && wifi.ssid;
@@ -147,7 +148,7 @@ export function BoardWifiView({ scope, wifi, nowMs }: { scope: WifiScope; wifi: 
               <NetworkItem
                 key={r.ssid} row={r} tapped={tapped === r.ssid} canConnect={wifi.can.connect} busy={act.isPending}
                 onTap={() => setTapped(tapped === r.ssid ? null : r.ssid)}
-                onConnect={(pass) => run('connect', { ssid: r.ssid, ...(pass ? { pass } : {}), open: r.open })}
+                onConnect={(pass) => run('connect', { ssid: connectName(r), ...(pass ? { pass } : {}), open: r.open })}
               />
             ))}
           </ul>
@@ -166,15 +167,33 @@ export function BoardWifiView({ scope, wifi, nowMs }: { scope: WifiScope; wifi: 
             </Button>
           )}
         </div>
-        {adding && <AddNetwork busy={act.isPending} onCancel={() => setAdding(false)} onAdd={(ssid, pass) => run('add', { ssid, pass, open: pass === '' })} />}
-        {wifi.saved.length === 0 ? (
+        {adding && (
+          <AddNetwork
+            busy={act.isPending} seen={wifi.seen} onCancel={() => setAdding(false)}
+            onAdd={(ssid, pass) => run('add', { ssid, pass, open: pass === '' })}
+          />
+        )}
+        {saved.length === 0 ? (
           <p className="mt-1 text-xs text-muted">{t('None yet.')}</p>
         ) : (
           <ul className="mt-1 divide-y">
-            {wifi.saved.map((n) => (
-              <li key={n.ssid} className="flex items-center gap-2 py-2">
-                <span className="min-w-0 flex-1 truncate">{n.ssid}</span>
-                <span className="text-xs text-muted">{n.own ? t('This board only') : t('Whole factory')}</span>
+            {saved.map((n) => (
+              <li key={n.ssid} className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2">
+                {n.rssi !== null ? <SignalIcon rssi={n.rssi} className="h-4 w-4" /> : <span className="h-4 w-4 shrink-0" aria-hidden />}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate">{n.ssid}</p>
+                  <p className="text-xs text-muted">
+                    {n.own ? t('This board only') : t('Whole factory')}
+                    {n.chosen && !n.connected && ` · ${t('Chosen')}`}
+                  </p>
+                </div>
+                {n.connected
+                  ? <span className="text-xs font-medium text-emerald-700">{t('Connected')}</span>
+                  : wifi.can.connect && (
+                    <Button size="sm" variant="secondary" disabled={act.isPending} onClick={() => run('connect', { ssid: n.ssid })}>
+                      {t('Connect')}
+                    </Button>
+                  )}
                 {wifi.can.manage && n.own && (
                   <Button size="sm" variant="ghost" className="text-red-600" disabled={act.isPending} onClick={() => run('forget', { ssid: n.ssid })}>
                     <Trash2 className="mr-1 h-4 w-4" />
@@ -184,6 +203,9 @@ export function BoardWifiView({ scope, wifi, nowMs }: { scope: WifiScope; wifi: 
               </li>
             ))}
           </ul>
+        )}
+        {wifi.can.connect && saved.some((n) => !n.connected) && (
+          <p className="mt-1 text-xs text-muted">{t('Connect works even when it cannot see the network yet: it switches as soon as it does.')}</p>
         )}
       </section>
     </div>
@@ -271,13 +293,30 @@ function AttemptBanner({ attempt, canRetry, busy, onRetry, onPassword }: {
   onPassword: (pass: string) => void;
 }) {
   const { t } = useT();
-  if (attempt.state !== 'failed') {
+  if (attempt.state === 'trying' || attempt.state === 'waiting') {
     return (
       <p className="rounded-md bg-amber-50 p-2 text-amber-800">
         {attempt.state === 'trying'
           ? t('Connecting to {network}… Its readings are kept meanwhile.', { network: attempt.ssid })
           : t('It connects to {network} when it is back online', { network: attempt.ssid })}
       </p>
+    );
+  }
+  if (attempt.state === 'looking' || attempt.problem === 'not-found') {
+    // not in range (yet): it stays where it is and switches as soon as it sees it (a phone's hotspot being switched on)
+    return (
+      <div className="space-y-1.5 rounded-md bg-amber-50 p-2 text-amber-900">
+        <p className="font-medium">
+          {attempt.state === 'looking'
+            ? t('Looking for {network}: not in range yet', { network: attempt.ssid })
+            : t('{network} is not in range', { network: attempt.ssid })}
+        </p>
+        <p className="text-xs">{t('It stays where it is and switches as soon as it sees it. Its readings are kept meanwhile.')}</p>
+        <p className="text-xs">{t('Phone hotspot? Keep its hotspot screen open until the board joins. On an iPhone, turn on Maximize Compatibility: the board needs 2.4 GHz.')}</p>
+        {attempt.state === 'failed' && canRetry && (
+          <Button size="sm" variant="secondary" disabled={busy} onClick={onRetry}>{t('Look again now')}</Button>
+        )}
+      </div>
     );
   }
   return (
@@ -294,11 +333,17 @@ function AttemptBanner({ attempt, canRetry, busy, onRetry, onPassword }: {
   );
 }
 
-function AddNetwork({ busy, onAdd, onCancel }: { busy: boolean; onAdd: (ssid: string, pass: string) => void; onCancel: () => void }) {
+function AddNetwork({ busy, seen, onAdd, onCancel }: {
+  busy: boolean;
+  seen: SeenNetwork[];
+  onAdd: (ssid: string, pass: string) => void;
+  onCancel: () => void;
+}) {
   const { t } = useT();
   const [ssid, setSsid] = useState('');
   const [pass, setPass] = useState('');
-  const name = ssid.trim();
+  // as its last scan spells it, when it saw it (an iPhone's curly apostrophe)
+  const name = nameAsSeen(ssid.trim(), seen);
   const ok = name.length > 0 && new TextEncoder().encode(name).length <= 32 && (pass === '' || passwordOk(pass));
   return (
     <div className="mt-2 space-y-2 rounded-xl border p-3">

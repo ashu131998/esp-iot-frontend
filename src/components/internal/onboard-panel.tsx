@@ -25,6 +25,7 @@ import {
   SETUP_STEPS,
   SHIFT_PRESETS,
   addShift,
+  adminLoginsOf,
   adminProblems,
   buildSetupRequest,
   companyAdminsOf,
@@ -409,7 +410,7 @@ export function OnboardPanel() {
               <Button type="button" size="sm" variant="secondary" className="mt-3" disabled={d.admins.length >= MAX_ONBOARD_ADMINS} onClick={() => setAdmins((l) => [...l, newAdmin()])}>
                 + Add another admin
               </Button>
-              <WorkersEditor value={d.workers} onChange={(workers) => patch({ workers })} tried={tried} />
+              <WorkersEditor value={d.workers} onChange={(workers) => patch({ workers })} tried={tried} adminLogins={adminLoginsOf(d, companies)} />
             </>
           )}
 

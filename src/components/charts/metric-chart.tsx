@@ -7,7 +7,7 @@ import type { Locale } from '@/lib/i18n/locale';
 import { englishTranslator, type Translate } from '@/lib/i18n/translate';
 import { knownNumber, normalizeMachineStatus, statusLabel } from '@/lib/utils';
 import { ApexChart, baseChartOptions, formatAxisTick, type ApexOptions } from './apex';
-import { placeMarks, placeSegments } from '@/lib/timeline-layout';
+import { placeMarks, placeSegments, tooltipPlacement } from '@/lib/timeline-layout';
 
 interface ChartData {
   name: string;
@@ -195,7 +195,7 @@ function UptimeSegmentTooltip({
 }) {
   const { t, locale } = useT();
   return (
-    <div className="pointer-events-none z-20 min-w-[240px] rounded-md border bg-white px-3 py-2.5 text-xs shadow-md">
+    <div className="pointer-events-none z-20 w-max min-w-[240px] max-w-[calc(100vw-2rem)] rounded-md border bg-white px-3 py-2.5 text-xs shadow-md">
       <p
         className="mb-2 font-semibold"
         style={{ color: uptimeColor(segment.status) }}
@@ -291,7 +291,7 @@ export function UptimeTimeSeriesChart({
         {hover && (
           <div
             className="pointer-events-none absolute bottom-full z-20 mb-2"
-            style={{ left: `${hoverCenterPct}%`, transform: 'translateX(-50%)' }}
+            style={tooltipPlacement(hoverCenterPct)}
           >
             <UptimeSegmentTooltip
               segment={hover.segment}

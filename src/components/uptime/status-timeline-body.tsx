@@ -182,6 +182,8 @@ export function StatusTimelineBody({ factoryId }: { factoryId: string }) {
         const currentStatus = m.live_status ?? m.timeline.at(-1)?.status ?? 'idle';
         const liveSince = m.live_since;
         const detailTimeline = m.detail_timeline ?? m.timeline;
+        // Beside the 24 h bar: that bar's own running share, not the date range's (the current shift's).
+        const running = runningShare(m.timeline_availability_percent, t);
         const operatorNames = operators
           .map((op) => op.worker_name ?? op.worker_id)
           .filter(Boolean)
@@ -202,9 +204,7 @@ export function StatusTimelineBody({ factoryId }: { factoryId: string }) {
               action={
                 <div className="flex flex-wrap items-center gap-3">
                   <MachineStatusBadge status={currentStatus} />
-                  {runningShare(m.availability_percent, t) && (
-                    <span className="text-sm font-medium tabular-nums">{runningShare(m.availability_percent, t)}</span>
-                  )}
+                  {running && <span className="text-sm font-medium tabular-nums">{running}</span>}
                 </div>
               }
             />

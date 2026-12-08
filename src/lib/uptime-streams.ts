@@ -33,6 +33,7 @@ export function expandUptimeMachines(machines: UptimeMachine[]): UptimeDisplayRo
           offline_hours: s.offline_hours ?? m.offline_hours,
           idle_hours: s.idle_hours ?? m.idle_hours,
           availability_percent: s.availability_percent,
+          timeline_availability_percent: s.timeline_availability_percent,
           live_status: s.live_status ?? m.live_status,
           live_since: s.live_since ?? m.live_since,
           timeline: s.timeline,

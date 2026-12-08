@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { placeMarks, placeSegments, segmentsSpan } from '@/lib/timeline-layout';
+import { placeMarks, placeSegments, segmentsSpan, tooltipPlacement } from '@/lib/timeline-layout';
 
 const at = (hhmm: string, day = 25) => `2026-10-${day}T${hhmm}:00.000Z`;
 const seg = (from: string, to: string, status = 'up') => ({ from, to, status });
@@ -91,5 +91,31 @@ describe('placeMarks: power cuts on a timeline bar', () => {
   it('nothing to place, or no window: none', () => {
     expect(placeMarks(undefined, W.from, W.to)).toEqual([]);
     expect(placeMarks([{ from: W.from, to: W.to }], W.to, W.from)).toEqual([]);
+  });
+});
+
+describe('tooltipPlacement: a segment\'s tooltip never runs past the bar (phone, Inani 2026-12-08)', () => {
+  it('first segment: the tooltip starts at the bar\'s left edge instead of half off the screen', () => {
+    expect(tooltipPlacement(2)).toEqual({ left: '2%', transform: 'translateX(-2%)' });
+    expect(tooltipPlacement(0)).toEqual({ left: '0%', transform: 'translateX(-0%)' });
+  });
+
+  it('middle: centred; last segment: its right edge meets the bar\'s right edge', () => {
+    expect(tooltipPlacement(50)).toEqual({ left: '50%', transform: 'translateX(-50%)' });
+    expect(tooltipPlacement(100)).toEqual({ left: '100%', transform: 'translateX(-100%)' });
+  });
+
+  it('out-of-range or missing anchors are kept on the bar', () => {
+    expect(tooltipPlacement(-5)).toEqual({ left: '0%', transform: 'translateX(-0%)' });
+    expect(tooltipPlacement(140)).toEqual({ left: '100%', transform: 'translateX(-100%)' });
+    expect(tooltipPlacement(Number.NaN)).toEqual({ left: '0%', transform: 'translateX(-0%)' });
+  });
+
+  it('the timeline chart uses it, not a plain centred tooltip', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../../components/charts/metric-chart.tsx', import.meta.url), 'utf8');
+    expect(src).toContain('style={tooltipPlacement(hoverCenterPct)}');
+    expect(src).not.toMatch(/left: `\$\{hoverCenterPct\}%`, transform: 'translateX\(-50%\)'/);
+    expect(src).toContain('max-w-[calc(100vw-2rem)]');
   });
 });

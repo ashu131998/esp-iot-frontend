@@ -82,3 +82,14 @@ export function placeMarks(
     return [{ from: m.from, to: m.to, leftPct: ((from - start) / span) * 100, widthPct: ((to - from) / span) * 100 }];
   });
 }
+
+/**
+ * Where a segment's tooltip sits over the bar: under the segment's centre, but never past either end of the
+ * bar. Shifting the tooltip by the same share of its own width as its anchor's share of the bar keeps it
+ * inside: at the bar's start its left edge meets the start, at the end its right edge meets the end, in the
+ * middle it is centred (on a phone, a centred tooltip over the first segment ran off the screen).
+ */
+export function tooltipPlacement(centerPct: number): { left: string; transform: string } {
+  const pct = Number.isFinite(centerPct) ? Math.min(100, Math.max(0, centerPct)) : 0;
+  return { left: `${pct}%`, transform: `translateX(-${pct}%)` };
+}

@@ -238,6 +238,8 @@ export interface UptimeStream {
   offline_hours?: number;
   idle_hours?: number;
   availability_percent: number | null;
+  /** Running share of the 24 h `timeline` itself (the figure shown beside that bar). */
+  timeline_availability_percent?: number | null;
   live_status?: UptimeStatus;
   live_since?: string | null;
   timeline: UptimeSegment[];
@@ -256,6 +258,8 @@ export interface UptimeMachine {
   offline_hours: number;
   idle_hours?: number;
   availability_percent: number | null;
+  /** Running share of the 24 h `timeline` itself (the figure shown beside that bar). */
+  timeline_availability_percent?: number | null;
   /** Current machine state from the latest machine_status_event (extends to now). */
   live_status?: UptimeStatus;
   live_since?: string | null;

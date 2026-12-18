@@ -12,6 +12,7 @@ import {
 import type { AuthUser } from '@/lib/auth-types';
 import { canWriteFactoryDashboard, isInternalStaff } from '@/lib/internal-auth';
 import { fetchWithSignal, isAbortError } from '@/lib/request-signal';
+import { reloadForSessionOver, saysNobody } from '@/lib/session-over';
 
 function getCsrfFromCookie(): string {
   if (typeof document === 'undefined') return '';
@@ -50,27 +51,40 @@ export function AuthProvider({ children, initialUser }: { children: React.ReactN
   const [user, setUser] = useState<AuthUser | null>(initialUser ?? null);
   const [loading, setLoading] = useState(!known);
 
-  const refresh = useCallback(async (signal?: AbortSignal) => {
+  /** Asks who is signed in; true when the answer is, for certain, nobody (lib/session-over.ts). */
+  const ask = useCallback(async (signal?: AbortSignal): Promise<boolean> => {
     try {
       const res = await fetchWithSignal('/api/auth/me', { credentials: 'same-origin', signal });
       if (!res.ok) {
         setUser(null);
-        return;
+        return false;
       }
       const data = await res.json();
       setUser(data.user ?? null);
+      return saysNobody(res.status, data);
     } catch (error) {
-      if (isAbortError(error)) return;
+      if (isAbortError(error)) return false;
       setUser(null);
+      return false;
     }
   }, []);
+
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    await ask(signal);
+  }, [ask]);
 
   useEffect(() => {
     if (known) return;
     const controller = new AbortController();
-    refresh(controller.signal).finally(() => setLoading(false));
+    ask(controller.signal)
+      .then((nobody) => {
+        // The page came with a session's cookies, and that session is over (signed out from another device):
+        // loaded again, it shows the sign-in.
+        if (nobody) reloadForSessionOver();
+      })
+      .finally(() => setLoading(false));
     return () => controller.abort();
-  }, [refresh, known]);
+  }, [ask, known]);
 
   const login = useCallback(async (body: Record<string, unknown>) => {
     let csrf = getCsrfFromCookie();

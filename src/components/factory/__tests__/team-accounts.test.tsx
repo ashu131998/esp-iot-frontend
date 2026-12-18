@@ -65,3 +65,29 @@ describe('managing a person', () => {
     expect(html).toMatch(/<option value="admin"[^>]*selected/);
   });
 });
+
+describe('the mobile number an account signs in with (a code on WhatsApp)', () => {
+  it('adding a person: an optional mobile number beside +91, and what it is for', () => {
+    const html = render(<AddPersonForm factoryId="mill" onDone={noop} />);
+    expect(html).toContain('Mobile number (optional)');
+    expect(html).toContain('>+91<');
+    expect(html).toContain('type="tel"');
+    expect(html).toContain('With a mobile number, they can sign in with a code sent to it on WhatsApp.');
+    expect(render(<AddPersonForm factoryId="mill" onDone={noop} />, 'hi')).toContain('मोबाइल नंबर (वैकल्पिक)');
+  });
+
+  it('managing a person with a number: shown, in the field, nothing to save until it changes', () => {
+    const html = render(<ManagePersonForm factoryId="mill" user={{ ...ravi, phone: '+919876543210' }} onDone={noop} />);
+    expect(html).toContain('+91 98765 43210');
+    expect(html).toContain('value="98765 43210"');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save number<\/button>/);
+  });
+
+  it('managing a person without one: an empty field to add it', () => {
+    const html = render(<ManagePersonForm factoryId="mill" user={ravi} onDone={noop} />);
+    expect(html).toContain('Mobile number');
+    expect(html).not.toContain('+91 98765');
+    expect(html).toContain('Save number');
+    expect(html).not.toContain('Remove number');
+  });
+});

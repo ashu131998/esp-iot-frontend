@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query';
 import { BatteryCharging, LogOut } from 'lucide-react';
 import { useState, useSyncExternalStore } from 'react';
 
-import { DowntimeReportsCard } from '@/components/alerts/downtime-reports-card';
 import { MobileSettingsCard } from '@/components/alerts/mobile-settings-card';
 import { NotificationsCard } from '@/components/alerts-app/notifications-card';
 import { RingRulesCard } from '@/components/alerts-app/ring-rules-card';
@@ -14,8 +13,7 @@ import { alertsApi } from '@/lib/alerts-app/api';
 import { PLANTS_QUERY_KEY } from '@/lib/alerts-app/model';
 import { callNative, inNativeApp, type NativeHello } from '@/lib/alerts-app/native';
 import { forgetThisPhone } from '@/lib/alerts-app/push-client';
-import { useAppHref } from '@/lib/alerts-app/queries';
-import { api } from '@/lib/api';
+import { useAppFactory, useAppHref } from '@/lib/alerts-app/queries';
 import { useAuth } from '@/lib/auth-context';
 import { displayOf, isShown, pageOn } from '@/lib/display';
 import { useT } from '@/lib/i18n/context';
@@ -24,7 +22,8 @@ const noSubscription = () => () => {};
 
 /**
  * Settings: notifications, the language, the account and sign-out, and what to do when alerts do not arrive. For the
- * factory's admins also the factory's own alert settings and downtime reasons (FactoryAlertSettings).
+ * factory's admins also the factory's own alert settings (FactoryAlertSettings); the stops themselves are in their
+ * own tab, the Stop summary (the owner, 2026-12-18: "remove recent stops from setting in alert app").
  */
 export function AlertsSettings() {
   const { t } = useT();
@@ -99,29 +98,21 @@ export function AlertsSettings() {
 
 /**
  * For the factory's admins: the factory's own alert settings (who gets push alerts and how, the reminders, when a
- * supervisor or the owners are told) and the downtime reasons, here in Alerts and not in the dashboard (the owner,
- * 2026-11-27: "in manage i see alerts setting, i think it should also be there in alerts only"). What our staff
- * switched off for the factory stays off: the Alerts page and each of its two sections (display `alerts`,
- * `alerts.mobile`, `alerts.downtime`), as on the dashboard's Alerts page, which our staff keep.
+ * supervisor or the owners are told), here in Alerts and not in the dashboard (the owner, 2026-11-27: "in manage
+ * i see alerts setting, i think it should also be there in alerts only"). What our staff switched off for the
+ * factory stays off: the Alerts page and this section (display `alerts`, `alerts.mobile`), as on the dashboard's
+ * Alerts page, which our staff keep. The factory's stops (display `alerts.downtime`) are the Stop summary tab.
  */
 function FactoryAlertSettings({ factoryId }: { factoryId: string }) {
   const { t } = useT();
-  const factory = useQuery({
-    queryKey: ['alerts-app-factory', factoryId],
-    queryFn: ({ signal }) => api.factory(factoryId, { signal }),
-    staleTime: 5 * 60_000,
-  });
+  const factory = useAppFactory(factoryId);
   if (!factory.data) return null;
   const display = displayOf(factory.data);
-  if (!pageOn(display, 'alerts')) return null;
-  const mobile = isShown(display, 'alerts.mobile');
-  const downtime = isShown(display, 'alerts.downtime');
-  if (!mobile && !downtime) return null;
+  if (!pageOn(display, 'alerts') || !isShown(display, 'alerts.mobile')) return null;
   return (
     <section aria-label={t('Alert settings')} className="space-y-4">
       <h2 className="px-1 pt-2 text-xs font-semibold uppercase tracking-wide text-muted">{t('Alert settings')}</h2>
-      {mobile && <MobileSettingsCard factoryId={factoryId} />}
-      {downtime && <DowntimeReportsCard factoryId={factoryId} />}
+      <MobileSettingsCard factoryId={factoryId} />
     </section>
   );
 }

@@ -59,7 +59,6 @@ export const alerts: Messages = {
   'Stops will show up here with time and duration.': 'रुकावटें यहाँ समय और अवधि के साथ दिखेंगी।',
   'Still down': 'अभी भी रुकी',
   'Back up': 'फिर चली',
-  'Set reason…': 'कारण चुनें…',
   'Shift reminder': 'शिफ्ट की याद',
   'Machine stopped': 'मशीन रुकी',
   'Owner · machine stopped': 'मालिक · मशीन रुकी',

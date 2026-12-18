@@ -108,6 +108,7 @@ describe('someone of a factory, signed in', () => {
     expect((await visit(`${APP}/inbox/alerts`, worker)).served).toBe('/alerts-app');
     expect((await visit(`${APP}/inbox/alerts/ntf-1`, worker)).served).toBe('/alerts-app/alerts/ntf-1');
     expect((await visit(`${APP}/inbox/settings`, worker)).served).toBe('/alerts-app/settings');
+    expect((await visit(`${APP}/inbox/stops`, worker)).served).toBe('/alerts-app/stops');   // the Stop summary tab (2026-12-18)
     // their inner address is never shown here
     expect((await visit(`${APP}/alerts-app/settings`, worker)).to).toBe('/inbox/settings');
     expect((await visit(`${APP}/alerts-app`, worker)).to).toBe('/inbox');
@@ -195,6 +196,10 @@ describe('our staff, a factory picked (2026-11-27: its list of apps next, on a c
       status: 200, to: null, served: '/dashboard-app/alerts/shree-mills', staffFactory: 'shree-mills',
     });
     expect((await visit(`${APP}/factories/shree-mills/inbox/settings`, staff)).served).toBe('/dashboard-app/alerts/shree-mills/settings');
+    // its Stop summary tab (2026-12-18), told which factory as its other pages are
+    expect(await visit(`${APP}/factories/shree-mills/inbox/stops`, staff)).toMatchObject({ status: 200, served: '/dashboard-app/alerts/shree-mills/stops', staffFactory: 'shree-mills' });
+    expect((await visit(`${APP}/factories/shree-mills/inbox/stops/`, staff)).served).toMatch(/^\/dashboard-app\/alerts\/shree-mills\/stops\/?$/);
+    expect((await visit(`${APP}/factories/shree-mills/inbox/stops/extra`, staff)).to).toBe('/factories/shree-mills/inbox');
     expect((await visit(`${APP}/factories/shree-mills/inbox/`, staff)).served).toMatch(/^\/dashboard-app\/alerts\/shree-mills\/?$/);
     // anything else under it: its first tab
     expect((await visit(`${APP}/factories/shree-mills/inbox/alerts/ntf-1`, staff)).to).toBe('/factories/shree-mills/inbox');

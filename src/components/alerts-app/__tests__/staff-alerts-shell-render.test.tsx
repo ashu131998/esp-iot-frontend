@@ -1,7 +1,8 @@
 /**
  * Our staff's Alerts app for the factory they picked (2026-11-28: "click on alerts after selecting factory ...
  * instead of a separate app"), rendered (server render): the Alerts app's own look, no dashboard around it, the
- * way back to that factory's apps, and its two tabs (the factory's alerts, their settings) with the open one lit.
+ * way back to that factory's apps, and its tabs (the factory's alerts, a day's stops since 2026-12-18, their
+ * settings) with the open one lit.
  */
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -26,16 +27,29 @@ const render = (messages: Record<string, string> | null = null) => renderToStrin
 const hrefs = (html: string) => [...html.matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) => m[1]);
 
 describe('our staff\'s Alerts app', () => {
-  it('its own look: Home back to the factory\'s apps, "Alerts", the factory\'s name, two tabs; no dashboard around it', () => {
+  it('its own look: Home back to the factory\'s apps, "Alerts", the factory\'s name, three tabs; no dashboard around it', () => {
     nav.pathname = '/factories/shree-mills/inbox';
     const html = render();
-    expect(hrefs(html)).toEqual(['/factories/shree-mills/apps', '/factories/shree-mills/inbox', '/factories/shree-mills/inbox/settings']);
+    expect(hrefs(html)).toEqual([
+      '/factories/shree-mills/apps', '/factories/shree-mills/inbox', '/factories/shree-mills/inbox/stops', '/factories/shree-mills/inbox/settings',
+    ]);
+    expect(html).toContain('Stop summary');
     expect(html).toMatch(/<a [^>]*href="\/factories\/shree-mills\/apps"[^>]*aria-label="Home"|aria-label="Home"[^>]*href="\/factories\/shree-mills\/apps"/);
     expect(html).toContain('>Alerts</p>');
     expect(html).toContain('Shree Mills');
     expect(html).toContain('the factory&#x27;s alerts');
     expect(html).not.toContain('All apps');      // the dashboard's sidebar
     expect(html).not.toContain('Status Timeline');
+  });
+
+  it('the Stop summary tab lit on its page, and only it', () => {
+    nav.pathname = '/factories/shree-mills/inbox/stops';
+    const html = render();
+    expect(html).toMatch(/aria-current="page"[^>]*href="\/factories\/shree-mills\/inbox\/stops"|href="\/factories\/shree-mills\/inbox\/stops"[^>]*aria-current="page"/);
+    expect(html.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(staffAlertsTab('/dashboard-app/alerts/shree-mills/stops')).toBe('stops');
+    expect(staffAlertsTab('/factories/shree-mills/inbox/stops/')).toBe('stops');
+    expect(staffAlertsTab('/factories/stops/inbox')).toBe('alerts');   // a factory that happens to be called "stops"
   });
 
   it('the open tab lit: the alerts, or the settings', () => {
@@ -54,5 +68,6 @@ describe('our staff\'s Alerts app', () => {
     const html = render(hi);
     expect(html).toContain(`>${hi.Alerts}</p>`);
     expect(html).toContain(hi.Settings);
+    expect(html).toContain(hi['Stop summary']);
   });
 });

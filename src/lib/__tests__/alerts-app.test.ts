@@ -161,6 +161,24 @@ describe('the app\'s inner addresses', () => {
     expect(tabActive('settings', '/')).toBe(false);
   });
 
+  // The owner, 2026-12-18: "in the alerts app, create new tab, Stop summary".
+  it('the Stop summary: its own page and tab, wherever the app is opened', () => {
+    for (const address of ['/stops', '/alerts-app/stops', '/inbox/stops', '/stops?day=2026-12-07']) {
+      expect(appPageOf(address), address).toEqual({ page: 'stops' });
+    }
+    expect(tabActive('stops', '/stops')).toBe(true);
+    expect(tabActive('stops', '/inbox/stops')).toBe(true);
+    expect(tabActive('stops', '/alerts-app/stops')).toBe(true);
+    // one tab lit at a time
+    expect(tabActive('inbox', '/stops')).toBe(false);
+    expect(tabActive('settings', '/stops')).toBe(false);
+    expect(tabActive('stops', '/')).toBe(false);
+    expect(tabActive('stops', '/settings')).toBe(false);
+    expect(tabActive('stops', '/alerts/stops')).toBe(false);   // an alert whose id happens to be "stops"
+    expect(appPageOf('/stopsign')).toBeNull();
+    expect(appPageOf('/stops/extra')).toBeNull();
+  });
+
   it('inside the FloorBeat app the alerts\' screens are under /inbox, links included', () => {
     expect(appBase('/inbox')).toBe('/inbox');
     expect(appBase('/inbox/alerts/ntf-1')).toBe('/inbox');

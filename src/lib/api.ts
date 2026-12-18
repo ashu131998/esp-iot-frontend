@@ -63,6 +63,7 @@ import type { WifiNetwork, WifiPage } from '@/lib/wifi';
 import { boardWifiPath, type BoardWifi, type BoardWifiAction, type WifiScope } from '@/lib/board-wifi';
 import { livePath, type LiveScope, type LiveStart, type LiveStatus } from '@/lib/live';
 import type { ResultsResponse, ResultsSettings, SetupProgress, StopFollowUp } from '@/lib/results';
+import type { StopSummary } from '@/lib/stop-summary';
 import type { CameraEvent, CamerasResponse, CamSettings, CamSettingsBody } from '@/lib/cameras';
 import type { PeriodBody, SubscriptionPeriod, SubscriptionResponse } from '@/lib/subscriptions';
 import type {
@@ -789,6 +790,13 @@ export const api = {
   stopFollowUp: (factoryId: string, params: { from: string; to: string }, options?: ApiRequestOptions) =>
     request<StopFollowUp>(
       `/v1/factories/${factoryId}/stop-follow-up?from=${encodeURIComponent(params.from)}&to=${encodeURIComponent(params.to)}`,
+      options,
+    ),
+
+  /** A day's stops for the Alerts app's Stop summary (lib/stop-summary.ts); `day` "YYYY-MM-DD" in factory time. */
+  stopSummary: (factoryId: string, params: { day: string; limit?: number }, options?: ApiRequestOptions) =>
+    request<StopSummary>(
+      `/v1/factories/${factoryId}/stop-summary?day=${encodeURIComponent(params.day)}${params.limit ? `&limit=${params.limit}` : ''}`,
       options,
     ),
 

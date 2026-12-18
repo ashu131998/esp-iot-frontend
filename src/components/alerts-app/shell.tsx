@@ -1,7 +1,7 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { BellRing, LayoutGrid, Settings as SettingsIcon } from 'lucide-react';
+import { BellRing, ClipboardList, LayoutGrid, Settings as SettingsIcon } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { useEffect } from 'react';
 
@@ -9,12 +9,13 @@ import { AlertDetail } from '@/components/alerts-app/alert-detail';
 import { AlertsInbox } from '@/components/alerts-app/inbox';
 import { AlertsSettings } from '@/components/alerts-app/settings';
 import { InboxSkeleton } from '@/components/alerts-app/skeletons';
+import { AlertsStops } from '@/components/alerts-app/stops';
 import { AppSwitchCover, AppSwitchLink } from '@/components/dashboard-app/app-switch';
 import { BrandMark } from '@/components/layout/brand-mark';
 import { AppLink } from '@/components/ui/app-link';
-import { ALERTS_QUERY_KEY, appBase, appPageOf, appPath, tabActive } from '@/lib/alerts-app/model';
+import { ALERTS_QUERY_KEY, appBase, appPageOf, appPath, tabActive, type AppTab } from '@/lib/alerts-app/model';
 import { followAlerts, keepSubscriptionFresh, setBadge } from '@/lib/alerts-app/push-client';
-import { useAppHref, useMyAlerts } from '@/lib/alerts-app/queries';
+import { useAppHref, useMyAlerts, useStopsTab } from '@/lib/alerts-app/queries';
 import { APP_HOME } from '@/lib/dashboard-app';
 import { useT } from '@/lib/i18n/context';
 import { PageSwap, PageSwapScope, useNavigate } from '@/lib/navigation-context';
@@ -22,7 +23,7 @@ import { cn } from '@/lib/utils';
 
 /**
  * The signed-in app's frame: a slim top bar with the unread count, the page, and a bottom bar with
- * Inbox and Settings. It also keeps the inbox fresh (a push arriving while the app is open refreshes
+ * Inbox, the Stop summary (the factory's admins) and Settings. It also keeps the inbox fresh (a push arriving while the app is open refreshes
  * it), opens the alert of a tapped notification, keeps this phone's push subscription current, and
  * puts the unread count on the app icon.
  *
@@ -60,9 +61,12 @@ export function AlertsAppShell({ children }: { children: React.ReactNode }) {
     setBadge(unread);
   }, [unread]);
 
-  const tabs = [
-    { key: 'inbox' as const, href: href('/'), label: t('Inbox'), Icon: BellRing },
-    { key: 'settings' as const, href: href('/settings'), label: t('Settings'), Icon: SettingsIcon },
+  const stops = useStopsTab();
+  const tabs: Array<{ key: AppTab; href: string; label: string; Icon: typeof BellRing }> = [
+    { key: 'inbox', href: href('/'), label: t('Inbox'), Icon: BellRing },
+    // a day's stops, for the factory's admins (the owner, 2026-12-18: "create new tab, Stop summary")
+    ...(stops.show ? [{ key: 'stops' as const, href: href('/stops'), label: t('Stop summary'), Icon: ClipboardList }] : []),
+    { key: 'settings', href: href('/settings'), label: t('Settings'), Icon: SettingsIcon },
   ];
 
   return (
@@ -124,6 +128,7 @@ function PageAhead({ path }: { path: string }) {
   const page = appPageOf(path);
   if (page?.page === 'inbox') return <AlertsInbox />;
   if (page?.page === 'settings') return <AlertsSettings />;
+  if (page?.page === 'stops') return <AlertsStops />;
   if (page?.page === 'alert') return <AlertDetail id={page.id} />;
   return <InboxSkeleton />;
 }

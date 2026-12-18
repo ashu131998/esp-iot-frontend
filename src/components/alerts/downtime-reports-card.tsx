@@ -1,9 +1,10 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 
+import { GiveReasonSheet } from '@/components/alerts/reason-choice';
 import { StopFollowUpTiles } from '@/components/results/stop-follow-up-tiles';
-import { Select } from '@/components/ui/input';
 import { ListEmpty, ListGroup, ListRow, SummaryCard, type Tone } from '@/components/ui/simple';
 import { DOWNTIME_REPORTS_LIMIT, FOLLOW_UP_DAYS, alertsQueryKeys, stopFollowUpWindow } from '@/lib/alerts-queries';
 import { api } from '@/lib/api';
@@ -40,20 +41,9 @@ export function DowntimeReportsCard({ factoryId }: { factoryId: string }) {
     refetchInterval,
     staleTime: JUST_FETCHED_MS,
   });
-  const { data: reasonsData } = useQuery({
-    queryKey: alertsQueryKeys.downtimeReasons(factoryId),
-    queryFn: ({ signal }) => api.downtimeReasons(factoryId, { signal }),
-    staleTime: Infinity,
-  });
-
-  const setReason = useMutation({
-    mutationFn: ({ reportId, code }: { reportId: string; code: string }) =>
-      api.setDowntimeReason(factoryId, reportId, { reason_code: code }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: alertsQueryKeys.downtimeReports(factoryId) });
-      queryClient.invalidateQueries({ queryKey: alertsQueryKeys.stopFollowUpAll(factoryId) });
-    },
-  });
+  // A stop's reason is given once and cannot be changed after (the owner, 2026-12-18): picked and submitted in a
+  // sheet (components/alerts/reason-choice.tsx), never set by a slip of the finger on a drop-down.
+  const [asking, setAsking] = useState<DowntimeReport | null>(null);
 
   // "Fixed": someone confirms the stop was dealt with (phones send the same from the back-up alert).
   const { canWriteFactory } = useAuth();
@@ -74,7 +64,6 @@ export function DowntimeReportsCard({ factoryId }: { factoryId: string }) {
   });
 
   const reports = data?.reports ?? [];
-  const reasons = reasonsData?.reasons ?? [];
   const open = reports.filter((r) => !r.resolved_at);
   const waitingReason = open.filter((r) => !r.reason_label);
 
@@ -122,7 +111,7 @@ export function DowntimeReportsCard({ factoryId }: { factoryId: string }) {
             const fixedLine = r.fixed_at
               ? (r.fixed_by_name ? t('Fixed by {name}', { name: r.fixed_by_name }) : t('Fixed'))
               : null;
-            const needsReason = !r.reason_label && reasons.length > 0;
+            const needsReason = !r.reason_label && canWriteFactory;
             const canMarkFixed = canWriteFactory && !r.fixed_at && !needsReason;
             const fixButton = canMarkFixed ? (
               <button
@@ -146,25 +135,13 @@ export function DowntimeReportsCard({ factoryId }: { factoryId: string }) {
                   needsReason ? (
                     <span className="flex flex-col gap-2 sm:flex-row sm:items-center">
                       <span>{timeLine}</span>
-                      <Select
-                        className="max-w-[200px] py-1 text-xs"
-                        defaultValue=""
-                        disabled={setReason.isPending}
-                        onChange={(e) => {
-                          if (e.target.value) {
-                            setReason.mutate({ reportId: r.report_id, code: e.target.value });
-                          }
-                        }}
+                      <button
+                        type="button"
+                        onClick={() => setAsking(r)}
+                        className="w-fit rounded-md border px-2 py-0.5 text-xs font-medium text-foreground hover:bg-slate-50"
                       >
-                        <option value="" disabled>
-                          {t('Set reason…')}
-                        </option>
-                        {reasons.map((reason) => (
-                          <option key={reason.code} value={reason.code}>
-                            {reason.title}
-                          </option>
-                        ))}
-                      </Select>
+                        {t('Give reason')}
+                      </button>
                     </span>
                   ) : (
                     <>
@@ -180,6 +157,15 @@ export function DowntimeReportsCard({ factoryId }: { factoryId: string }) {
           })
         )}
       </ListGroup>
+
+      {asking && (
+        <GiveReasonSheet
+          factoryId={factoryId}
+          stop={asking}
+          when={`${formatDateTime(asking.down_since, locale)} · ${humanMinutes(downMinutes(asking, dataUpdatedAt), t)}`}
+          onClose={() => setAsking(null)}
+        />
+      )}
     </div>
   );
 }

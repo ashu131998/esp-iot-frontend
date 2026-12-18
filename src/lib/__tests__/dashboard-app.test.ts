@@ -147,9 +147,12 @@ describe('our staff: the factories, then a factory\'s list of apps (2026-11-27)'
     expect(staffTileHref('stock', 'shree-mills')).toBe('/factories/shree-mills/ims/stock');
   });
 
-  it('the Alerts app\'s two pages for our staff: the factory\'s alerts, their settings', () => {
+  it('the Alerts app\'s pages for our staff: the factory\'s alerts, a day\'s stops, their settings', () => {
     expect(staffAlertsHref('shree-mills')).toBe('/factories/shree-mills/inbox');
+    expect(staffAlertsHref('shree-mills', 'alerts')).toBe('/factories/shree-mills/inbox');
+    expect(staffAlertsHref('shree-mills', 'stops')).toBe('/factories/shree-mills/inbox/stops');
     expect(staffAlertsHref('shree-mills', 'settings')).toBe('/factories/shree-mills/inbox/settings');
+    expect(staffAlertsHref('a b', 'stops')).toBe('/factories/a%20b/inbox/stops');
   });
 });
 

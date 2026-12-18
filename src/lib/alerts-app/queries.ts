@@ -4,6 +4,10 @@ import { useQuery } from '@tanstack/react-query';
 import { usePathname } from 'next/navigation';
 import { useCallback } from 'react';
 
+import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
+import { displayOf, isShown, pageOn } from '@/lib/display';
+
 import { alertsApi } from './api';
 import { ALERTS_QUERY_KEY, appBase } from './model';
 
@@ -27,4 +31,32 @@ export function useMyAlerts() {
 export function useAppHref(): (path: string) => string {
   const base = appBase(usePathname());
   return useCallback((path: string) => `${base}${path === '/' && base ? '' : path}` || '/', [base]);
+}
+
+/** The factory's pages and switches (what our staff switched off for it stays off here too). */
+export function useAppFactory(factoryId: string | null) {
+  return useQuery({
+    queryKey: ['alerts-app-factory', factoryId],
+    queryFn: ({ signal }) => api.factory(factoryId as string, { signal }),
+    staleTime: 5 * 60_000,
+    enabled: Boolean(factoryId),
+  });
+}
+
+/**
+ * The Stop summary tab: for the factory's admins (who had its stops under Settings before), unless our staff
+ * switched the Alerts page or its downtime section off for the factory (display `alerts`, `alerts.downtime`).
+ * `show` is true for an admin from the first draw (the tab never pops in); it goes only once the factory's
+ * switches are here and say no.
+ */
+export function useStopsTab(): { factoryId: string | null; show: boolean; allowed: boolean | null } {
+  const { user, canWriteFactory } = useAuth();
+  // the factory the session is at (a company's admin: the plant they are at now)
+  const factoryId = user?.factory_id ?? null;
+  const factory = useAppFactory(canWriteFactory ? factoryId : null);
+  if (!canWriteFactory || !factoryId) return { factoryId, show: false, allowed: canWriteFactory ? null : false };
+  if (!factory.data) return { factoryId, show: true, allowed: null };
+  const display = displayOf(factory.data);
+  const allowed = pageOn(display, 'alerts') && isShown(display, 'alerts.downtime');
+  return { factoryId, show: allowed, allowed };
 }

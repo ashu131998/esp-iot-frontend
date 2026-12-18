@@ -224,4 +224,5 @@ export const alerts_app: Messages = {
   '{count} machines still stopped': '{count} મશીનો હજી બંધ છે',
   '{count} stop needs a reason': '{count} બંધનું કારણ બાકી છે',
   '{count} stops need a reason': '{count} બંધનાં કારણ બાકી છે',
+  'Show all {count} machines': 'બધી {count} મશીનો બતાવો',
 };

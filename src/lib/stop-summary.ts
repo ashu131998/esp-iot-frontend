@@ -45,6 +45,8 @@ export interface StopSummary {
 /** How many of the day's stops are listed at first, how many more each "Show more" adds, and the most ever. */
 export const STOPS_STEP = 50;
 export const STOPS_MAX = 500;
+/** How many machines "By machine" lists before "Show all" (a shed of 20 looms would push the stops off the screen). */
+export const MACHINES_FIRST = 5;
 /** Today's summary is asked for again this often while the page is open. */
 export const STOPS_REFRESH_MS = 30_000;
 

@@ -8,12 +8,14 @@ import { Field, Input, Select } from '@/components/ui/input';
 import type { AuthUser, UserStatus } from '@/lib/auth-types';
 import { useAuth } from '@/lib/auth-context';
 import { api } from '@/lib/api';
+import { indianMobile, localMobile } from '@/lib/indian-mobile';
 import { isInternalAdmin, isPlatformOwner } from '@/lib/internal-auth';
 
 export function UserAdminActions({ target }: { target: AuthUser }) {
   const { user: actor } = useAuth();
   const qc = useQueryClient();
   const [password, setPassword] = useState('');
+  const [phone, setPhone] = useState(() => localMobile(target.phone));
   const [message, setMessage] = useState('');
 
   const owner = isPlatformOwner(actor);
@@ -31,6 +33,11 @@ export function UserAdminActions({ target }: { target: AuthUser }) {
   const canSetStatus =
     (owner && target.user_id !== actor?.user_id) ||
     (internalAdmin && isFactoryEmployee && target.status !== 'pending');
+
+  // The mobile number it signs in with (a code on WhatsApp): the owner or an internal admin, never their own.
+  const canSetPhone = target.user_id !== actor?.user_id && (owner || internalAdmin);
+  const typedPhone = indianMobile(phone);
+  const phoneUnchanged = (typedPhone ?? null) === (target.phone ?? null);
 
   const resetPw = useMutation({
     mutationFn: () => api.adminResetPassword(target.user_id, password),
@@ -51,7 +58,16 @@ export function UserAdminActions({ target }: { target: AuthUser }) {
     onError: (err: Error) => setMessage(err.message),
   });
 
-  if (!canResetPassword && !canSetStatus) return null;
+  const patchPhone = useMutation({
+    mutationFn: (next: string | null) => api.adminUpdateUser(target.user_id, { phone: next }),
+    onSuccess: (_user, next) => {
+      setMessage(next ? 'Mobile number saved.' : 'Mobile number removed.');
+      qc.invalidateQueries({ queryKey: ['admin-users'] });
+    },
+    onError: (err: Error) => setMessage(err.message),
+  });
+
+  if (!canResetPassword && !canSetStatus && !canSetPhone) return null;
 
   return (
     <div className="flex flex-wrap items-end gap-2">
@@ -86,6 +102,28 @@ export function UserAdminActions({ target }: { target: AuthUser }) {
             onClick={() => resetPw.mutate()}
           >
             Reset password
+          </Button>
+        </>
+      )}
+      {canSetPhone && (
+        <>
+          <Field label="Mobile (+91, WhatsApp sign-in)">
+            <Input
+              type="tel"
+              inputMode="numeric"
+              value={phone}
+              maxLength={16}
+              placeholder="98765 43210"
+              onChange={(e) => setPhone(e.target.value)}
+            />
+          </Field>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={patchPhone.isPending || (phone.trim() !== '' && !typedPhone) || phoneUnchanged}
+            onClick={() => patchPhone.mutate(typedPhone)}
+          >
+            {!phone.trim() && target.phone ? 'Remove mobile' : 'Save mobile'}
           </Button>
         </>
       )}

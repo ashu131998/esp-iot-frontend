@@ -12,6 +12,7 @@ import { fetchAllPages } from '@/lib/fetch-all-pages';
 import { FactoryAdminCreateForm } from '@/components/internal/factory-admin-create-form';
 import { StaffCreateForm } from '@/components/internal/staff-create-form';
 import { UserAdminActions } from '@/components/internal/user-admin-actions';
+import { showMobile } from '@/lib/indian-mobile';
 import { isInternalAdmin, isPlatformOwner } from '@/lib/internal-auth';
 import { TableSkeleton } from '@/components/ui/page-skeletons';
 import { resolveListTotal } from '@/lib/pagination';
@@ -74,7 +75,7 @@ function UsersPanelInner() {
           }
         />
         {usersLoading ? (
-          <TableSkeleton rows={8} cols={5} />
+          <TableSkeleton rows={8} cols={6} />
         ) : users.length === 0 ? (
           <p className="mt-4 text-sm text-muted">No users found.</p>
         ) : (
@@ -83,6 +84,7 @@ function UsersPanelInner() {
               <THead>
                 <TR>
                   <TH>Username</TH>
+                  <TH>Mobile</TH>
                   <TH>Role</TH>
                   <TH>Factory</TH>
                   <TH>Status</TH>
@@ -94,6 +96,7 @@ function UsersPanelInner() {
                 {users.map((u) => (
                   <TR key={u.user_id}>
                     <TD>{u.username}</TD>
+                    <TD className="whitespace-nowrap">{u.phone ? showMobile(u.phone) : '—'}</TD>
                     <TD>{u.role}</TD>
                     <TD>{u.factory_id ?? '—'}</TD>
                     <TD>{u.status}</TD>
@@ -114,7 +117,7 @@ function UsersPanelInner() {
 
 export function UsersPanel() {
   return (
-    <Suspense fallback={<TableSkeleton rows={8} cols={5} />}>
+    <Suspense fallback={<TableSkeleton rows={8} cols={6} />}>
       <UsersPanelInner />
     </Suspense>
   );

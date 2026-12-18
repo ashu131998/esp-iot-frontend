@@ -834,7 +834,7 @@ export const api = {
   /** A factory's admins manage its team: add an account (an admin of a company's factory becomes the company's). */
   factoryCreateUser: (
     factoryId: string,
-    body: { username: string; password: string; email?: string | null; role: 'admin' | 'employee' },
+    body: { username: string; password: string; email?: string | null; phone?: string | null; role: 'admin' | 'employee' },
     options?: ApiRequestOptions,
   ) =>
     request<import('./auth-types').AuthUser & { welcome_email: { sent: boolean; error?: string } | null }>(
@@ -845,7 +845,7 @@ export const api = {
   factoryUpdateUser: (
     factoryId: string,
     userId: string,
-    body: { status?: 'active' | 'disabled'; role?: 'admin' | 'employee' },
+    body: { status?: 'active' | 'disabled'; role?: 'admin' | 'employee'; phone?: string | null },
     options?: ApiRequestOptions,
   ) =>
     request<import('./auth-types').AuthUser>(`/v1/factories/${factoryId}/users/${userId}`, {
@@ -1336,7 +1336,7 @@ export const api = {
 
   adminUpdateUser: (
     userId: string,
-    body: { status?: import('./auth-types').UserStatus; role?: import('./auth-types').Role },
+    body: { status?: import('./auth-types').UserStatus; role?: import('./auth-types').Role; phone?: string | null },
     options?: ApiRequestOptions,
   ) =>
     request<import('./auth-types').AuthUser>(`/v1/admin/users/${userId}`, {

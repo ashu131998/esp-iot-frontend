@@ -25,6 +25,8 @@ export interface AuthUser {
   home_factory_id?: string | null;
   username: string;
   email: string | null;
+  /** "+91…": signs in with a code sent on WhatsApp to it. */
+  phone?: string | null;
   status: UserStatus;
   created_at?: string;
   last_login_at?: string | null;

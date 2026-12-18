@@ -62,7 +62,68 @@ describe('the next step, when the email and password fit more than one factory',
   });
 });
 
+const CODES_ON = { available: true, testMode: false };
+
+describe('with WhatsApp codes on: a mobile number first', () => {
+  it('the number beside +91, a button that sends the code on WhatsApp, and the way to email and password', () => {
+    const html = render(<SignInSteps onSignedIn={() => {}} forgot="Ask your admin." otp={CODES_ON} />);
+    expect(html).toContain('Mobile number');
+    expect(html).toContain('>+91<');
+    expect(html).toContain('type="tel"');
+    expect(html).toContain('inputMode="numeric"');
+    expect(html).toContain('autoComplete="tel-national"');
+    expect(html).toContain('Send code on WhatsApp');
+    expect(html).toContain('Use email and password instead');
+    expect(html).toContain('Use the mobile number on your FloorBeat account. Your factory admin can add it on the Team page.');
+    expect(html).not.toContain('type="password"');
+    expect(html).not.toContain('Ask your admin.');   // the password hint belongs to the password form
+  });
+
+  it('off (not set up): email and password only, no way to a number', () => {
+    for (const otp of [null, { available: false, testMode: false }]) {
+      const html = render(<SignInSteps onSignedIn={() => {}} forgot="Ask your admin." otp={otp} />);
+      expect(html).toContain('type="password"');
+      expect(html).not.toContain('Mobile number');
+      expect(html).not.toContain('Sign in with your mobile number instead');
+    }
+  });
+
+  it('the code step: the number it went to, a one-time-code field, resend and change number', () => {
+    const html = render(<SignInSteps onSignedIn={() => {}} forgot="x" otp={CODES_ON} start={{ phone: '9876543210' }} />);
+    expect(html).toContain('We sent a 6-digit code on WhatsApp to +91 98765 43210.');
+    expect(html).toContain('autoComplete="one-time-code"');
+    expect(html).toContain('maxLength="6"');
+    expect(html).toContain('Resend code');
+    expect(html).toContain('Change number');
+    expect(html).toContain('No message? Check the number. If it is right, ask your factory admin to add it to your account.');
+    expect(html).not.toContain('Test mode');
+    expect(html).toMatch(/<button[^>]*type="submit"[^>]*disabled=""/);   // no code typed yet
+  });
+
+  it('on stage: the code is shown, nothing is sent', () => {
+    const html = render(<SignInSteps onSignedIn={() => {}} forgot="x" otp={{ available: true, testMode: true }} start={{ phone: '9876543210', testCode: '042913' }} />);
+    expect(html).toContain('Test mode: nothing is sent. Your code is 042913.');
+  });
+
+  it('a number at several factories: the same choice, said of the number', () => {
+    const html = render(<SignInSteps onSignedIn={() => {}} forgot="x" otp={CODES_ON} start={{ phone: '9876543210' }} choices={PLANTS} />);
+    expect(html).toContain('This number signs in at more than one factory. Which one are you signing in to?');
+    expect(html).toContain('Shree Dyeing');
+  });
+
+  it('in Hindi', () => {
+    expect(render(<SignInSteps onSignedIn={() => {}} forgot="x" otp={CODES_ON} />, hi)).toContain('WhatsApp पर कोड भेजें');
+    expect(render(<SignInSteps onSignedIn={() => {}} forgot="x" otp={CODES_ON} start={{ phone: '9876543210' }} />, hi))
+      .toContain('हमने +91 98765 43210 पर WhatsApp से 6 अंकों का कोड भेजा है।');
+  });
+});
+
 describe('the FloorBeat app\'s sign-in page', () => {
+  it('with codes on, it says to sign in with the mobile number', () => {
+    expect(render(<DashboardLoginForm otp={CODES_ON} />)).toContain('Your factory&#x27;s alerts, dashboard and stock. Sign in with your mobile number.');
+    expect(render(<DashboardLoginForm otp={CODES_ON} />, hi)).toContain('अपने मोबाइल नंबर से साइन इन करें।');
+  });
+
   it('its own mark and name; a session is renewed first', () => {
     const html = render(<DashboardLoginForm />);
     expect(html).toContain('FloorBeat');

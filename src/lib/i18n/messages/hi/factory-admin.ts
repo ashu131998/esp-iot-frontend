@@ -190,4 +190,10 @@ export const factory_admin: Messages = {
   'Admins can change everything on the dashboard; employees can only look. Accounts made at another factory of your company are managed there.': 'एडमिन डैशबोर्ड पर सब कुछ बदल सकते हैं; कर्मचारी सिर्फ़ देख सकते हैं। आपकी कंपनी की दूसरी फ़ैक्टरी में बने खाते वहीं मैनेज होते हैं।',
   'Managed at its own factory': 'अपनी फ़ैक्टरी में मैनेज होता है',
   'You': 'आप',
+  // the Team page: the mobile number an account signs in with
+  'Mobile number (optional)': 'मोबाइल नंबर (वैकल्पिक)',
+  'With a mobile number, they can sign in with a code sent to it on WhatsApp.': 'मोबाइल नंबर हो तो वे उस नंबर पर WhatsApp से आए कोड से साइन इन कर सकते हैं।',
+  'Save number': 'नंबर सेव करें',
+  'Remove number': 'नंबर हटाएँ',
+  'a sign-in code comes on WhatsApp': 'साइन इन कोड WhatsApp पर आता है',
 };

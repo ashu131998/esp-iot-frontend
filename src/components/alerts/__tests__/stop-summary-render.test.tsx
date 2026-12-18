@@ -88,6 +88,7 @@ describe('the day filter', () => {
     expect(html).toContain('Pick a day');
     expect(html).toMatch(new RegExp(`<input[^>]*type="date"[^>]*max="${TODAY}"`));
     expect(html).toMatch(new RegExp(`<input[^>]*value="${TODAY}"`));
+    expect(html).not.toContain('aria-current="date"');   // no day picked from the calendar yet
   });
 
   it('it is there before the day\'s stops are: the page in the shape of what follows', () => {
@@ -148,6 +149,19 @@ describe('a day with stops', () => {
     expect(by).toContain('40%');
     const one = screen(summary({ machines: [{ machine_id: 'cutter-1', machine_name: 'Cutter 1', stops: 4, minutes: 149 }] }));
     expect(one).not.toContain('By machine');
+    expect(html).not.toContain('Show all');   // two machines: both listed
+  });
+
+  it('a shed with many machines: the five with the most stopped time, the rest a tap away', () => {
+    const machines = Array.from({ length: 20 }, (_, i) => ({ machine_id: `loom-${i + 1}`, machine_name: `Loom #${i + 1}`, stops: 4, minutes: 120 - i }));
+    const html = screen(summary({ machines, stopped_minutes: machines.reduce((n, m) => n + m.minutes, 0) }));
+    const by = html.slice(html.indexOf('By machine'), html.indexOf(LIST));
+    for (const shown of ['Loom #1<', 'Loom #5<']) expect(by, shown).toContain(shown);
+    expect(by).not.toContain('Loom #6<');
+    expect(by).toContain('>Show all 20 machines</button>');
+    // exactly five: nothing to show more of
+    const five = screen(summary({ machines: machines.slice(0, 5) }));
+    expect(five.slice(five.indexOf('By machine'), five.indexOf(LIST))).not.toContain('Show all');
   });
 
   it('each stop: the machine, how long, from when to when in factory time, running again or not, its reason and who gave it', () => {

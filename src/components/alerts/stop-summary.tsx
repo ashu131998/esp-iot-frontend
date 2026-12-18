@@ -19,7 +19,7 @@ import type { Translator } from '@/lib/i18n/translate';
 import { humanMinutes } from '@/lib/plain-words';
 import { JUST_FETCHED_MS } from '@/lib/query-freshness';
 import {
-  STOPS_REFRESH_MS, STOPS_STEP, choiceForDay, dayKeyAt, dayOfChoice, nextStopsLimit, shareOf, stopHeadline, stopSpan,
+  MACHINES_FIRST, STOPS_REFRESH_MS, STOPS_STEP, choiceForDay, dayKeyAt, dayOfChoice, nextStopsLimit, shareOf, stopHeadline, stopSpan,
   stopSummaryAllKey, stopSummaryKey, type DayChoice, type StopRow, type StopSummary,
 } from '@/lib/stop-summary';
 import { cn } from '@/lib/utils';
@@ -32,7 +32,7 @@ import { cn } from '@/lib/utils';
  *   one sentence what needs doing first: a machine still stopped, stops waiting for a reason, or all in order
  *   four numbers how many stops, for how long in all, the longest, how many have no reason yet
  *   why          the stopped time by reason, the biggest first, each with its share
- *   where        the same by machine (when more than one machine stopped)
+ *   where        the same by machine (when more than one machine stopped; the five biggest, the rest on "Show all")
  *   the stops    each one: machine, from when to when, how long, its reason and who gave it; without one, the
  *                factory's admins give it here (pick, then Submit: it cannot be changed later)
  *
@@ -51,6 +51,8 @@ export function StopSummaryScreen({ factoryId }: { factoryId: string }) {
   const day = dayOfChoice(choice);
   const limit = shown.day === day ? shown.limit : STOPS_STEP;
   const [asking, setAsking] = useState<StopRow | null>(null);
+  // "By machine": the few with the most stopped time, all of them on "Show all"
+  const [allMachines, setAllMachines] = useState(false);
 
   const query = useQuery({
     queryKey: stopSummaryKey(factoryId, day, limit),
@@ -112,7 +114,7 @@ export function StopSummaryScreen({ factoryId }: { factoryId: string }) {
 
           {data.machines.length > 1 && (
             <ListGroup title={t('By machine')} hint={t('of the stopped time')}>
-              {data.machines.map((machine) => {
+              {(allMachines ? data.machines : data.machines.slice(0, MACHINES_FIRST)).map((machine) => {
                 const share = shareOf(machine.minutes, data.stopped_minutes);
                 return (
                   <ListRow
@@ -124,6 +126,11 @@ export function StopSummaryScreen({ factoryId }: { factoryId: string }) {
                   />
                 );
               })}
+              {!allMachines && data.machines.length > MACHINES_FIRST && (
+                <button type="button" className="flex h-12 w-full items-center justify-center text-sm font-medium text-primary hover:bg-gray-50" onClick={() => setAllMachines(true)}>
+                  {t('Show all {count} machines', { count: data.machines.length })}
+                </button>
+              )}
             </ListGroup>
           )}
 
@@ -182,7 +189,7 @@ function DayFilter({ choice, day, today, locale, onChoose }: {
         {t('Yesterday')}
       </button>
       {/* The phone's own calendar, over the whole button; no day after today. */}
-      <label className={cn(chip(picked), 'relative cursor-pointer')}>
+      <label className={cn(chip(picked), 'relative cursor-pointer')} aria-current={picked ? 'date' : undefined}>
         <CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span className="truncate">{picked ? formatDayMonth(dayKeyToDate(day), locale) : t('Pick a day')}</span>
         <input

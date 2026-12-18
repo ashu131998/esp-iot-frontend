@@ -302,10 +302,11 @@ export async function middleware(req: NextRequest) {
         const alerts = rest.match(/^\/inbox(\/.*)?$/);
         if (alerts) {
           const page = alerts[1] && alerts[1] !== '/' ? alerts[1] : '';
-          const settings = /^\/settings\/?$/.test(page);
-          if (page && !settings) return redirectTo(`/factories/${long[2]}/inbox`);
+          // its tabs: the alerts, a day's stops (the Stop summary, 2026-12-18) and their settings
+          const tab = /^\/(settings|stops)\/?$/.exec(page)?.[1] ?? null;
+          if (page && !tab) return redirectTo(`/factories/${long[2]}/inbox`);
           requestHeaders.set(STAFF_FACTORY_HEADER, decodeSegment(long[2]));
-          return securedRewrite(`/dashboard-app/alerts/${long[2]}${settings ? '/settings' : ''}`);
+          return securedRewrite(`/dashboard-app/alerts/${long[2]}${tab ? `/${tab}` : ''}`);
         }
         if (/^\/alerts\/?$/.test(rest)) return redirectTo(`/factories/${long[2]}/inbox`);
         return secured();

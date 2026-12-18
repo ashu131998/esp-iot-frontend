@@ -34,6 +34,7 @@ const { AlertsAppShell } = await import('@/components/alerts-app/shell');
 const { AlertsInbox } = await import('@/components/alerts-app/inbox');
 const { AlertDetail } = await import('@/components/alerts-app/alert-detail');
 const { AlertsSettings } = await import('@/components/alerts-app/settings');
+const { AlertsStops } = await import('@/components/alerts-app/stops');
 const { AppLoginForm } = await import('@/components/alerts-app/login-form');
 const { InstallGuide } = await import('@/components/alerts-app/install-guide');
 const { AppGate } = await import('@/components/alerts-app/app-gate');
@@ -76,6 +77,70 @@ describe('the frame', () => {
     expect(html).toMatch(/aria-current="page"[^>]*href="\/"/);
     expect(html).toContain('href="/settings"');
     expect(html).toContain('<p>page</p>');
+  });
+
+  // The owner, 2026-12-18: "in the alerts app, create new tab, Stop summary".
+  describe('the Stop summary tab', () => {
+    const adminAuth = (draw: () => string) => {
+      const before = { user: auth.user };
+      Object.assign(auth, { canWriteFactory: true, user: { ...auth.user, role: 'admin' } });
+      try {
+        return draw();
+      } finally {
+        Object.assign(auth, { canWriteFactory: undefined, user: before.user });
+      }
+    };
+    const factory = (display: Record<string, boolean>) => (c: QueryClient) => {
+      seedInbox([])(c);
+      c.setQueryData(['alerts-app-factory', 'mill'], { factory_id: 'mill', name: 'Shree Mills', display });
+    };
+    /** The bottom bar's links, in order. */
+    const tabs = (html: string) => {
+      const bar = html.slice(html.indexOf('<nav aria-label="Main pages"'));
+      return [...bar.matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) => m[1]);
+    };
+
+    it('a factory\'s admin: Inbox, Stop summary, Settings, from the first draw', () => {
+      const html = adminAuth(() => render(<AlertsAppShell><p>page</p></AlertsAppShell>, seedInbox([])));
+      expect(tabs(html)).toEqual(['/', '/stops', '/settings']);
+      expect(html).toContain('>Stop summary<');
+    });
+
+    it('a worker: Inbox and Settings only', () => {
+      const html = render(<AlertsAppShell><p>page</p></AlertsAppShell>, seedInbox([]));
+      expect(tabs(html)).toEqual(['/', '/settings']);
+      expect(html).not.toContain('Stop summary');
+    });
+
+    it('what our staff switched off for the factory stays off: its Alerts page, or its downtime section', () => {
+      const on = { alerts: true, 'alerts.mobile': true, 'alerts.downtime': true };
+      expect(tabs(adminAuth(() => render(<AlertsAppShell><p>page</p></AlertsAppShell>, factory(on))))).toEqual(['/', '/stops', '/settings']);
+      expect(tabs(adminAuth(() => render(<AlertsAppShell><p>page</p></AlertsAppShell>, factory({ ...on, 'alerts.downtime': false }))))).toEqual(['/', '/settings']);
+      expect(tabs(adminAuth(() => render(<AlertsAppShell><p>page</p></AlertsAppShell>, factory({ ...on, alerts: false }))))).toEqual(['/', '/settings']);
+    });
+
+    it('lit on its page, inside the FloorBeat app too; in Hindi', () => {
+      nav.pathname = '/inbox/stops';
+      try {
+        const html = adminAuth(() => render(<AlertsAppShell><p>page</p></AlertsAppShell>, seedInbox([]), hi));
+        expect(html).toMatch(/aria-current="page"[^>]*href="\/inbox\/stops"/);
+        expect(html.match(/aria-current="page"/g)).toHaveLength(1);
+        expect(html).toContain(hi['Stop summary']);
+      } finally {
+        nav.pathname = '/';
+      }
+    });
+
+    it('its page: the day\'s stops for an admin; not theirs for anyone else', () => {
+      const worker = render(<AlertsStops />, factory({ alerts: true, 'alerts.downtime': true }));
+      expect(worker).toContain('The Stop summary is not available for this account.');
+      const off = adminAuth(() => render(<AlertsStops />, factory({ alerts: true, 'alerts.downtime': false })));
+      expect(off).toContain('The Stop summary is not available for this account.');
+      const admin = adminAuth(() => render(<AlertsStops />, factory({ alerts: true, 'alerts.downtime': true })));
+      expect(admin).not.toContain('not available');
+      expect(admin).toContain('>Today<');            // the day filter
+      expect(admin).toContain('aria-busy="true"');   // the day on its way
+    });
   });
 
   it('links stay under /alerts-app when opened there', () => {
@@ -132,8 +197,9 @@ describe('the inbox', () => {
     expect(html).toContain('Loom 3 रुक गई');
     expect(html).toContain('Day Shift starts in 30 minutes');
     const detail = render(<AlertDetail id="ntf-v" />, (c) => c.setQueryData(alertQueryKey('ntf-v'), facts), hi);
-    expect(detail).toContain('यह क्यों रुकी? नीचे एक जवाब पर टैप करें।');
+    expect(detail).toContain('यह क्यों रुकी? नीचे कारण चुनें, फिर “जमा करें” पर टैप करें।');
     expect(detail).toContain('>धागा टूटना<');   // the reason, translated
+    expect(detail).toContain(`>${hi.Submit}</button>`);
     expect(detail).not.toContain('Why is it down?');
   });
 });
@@ -150,6 +216,44 @@ describe('one alert', () => {
     expect(html).toContain('>Changeover<');
     expect(html).toContain('>Thread break<');
     expect(html).toContain('href="/"');
+  });
+
+  // The owner, 2026-12-18: "give submit button, this reason cannot be changed later".
+  it('why it stopped: the reasons to pick from, then Submit (nothing is sent on a tap); it cannot be changed after', () => {
+    const html = render(<AlertDetail id="ntf-1" />, (c) => c.setQueryData(alertQueryKey('ntf-1'), DOWN));
+    expect(html).toContain('role="radiogroup"');
+    expect(html.match(/role="radio"/g)).toHaveLength(3);
+    expect(html).not.toContain('aria-checked="true"');   // nothing picked for the person
+    // Submit waits for a pick
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Submit<\/button>/);
+    expect(html).toContain('Check before you submit: the reason cannot be changed later.');
+  });
+
+  it('the admin\'s "stopped" and "still stopped" alerts ask the same, the same way', () => {
+    for (const [type, view] of [
+      ['owner_machine_down', { kind: 'owner_down', machine: 'Cutter 1', at: now, operators: ['Ravi'] }],
+      ['owner_machine_down_unanswered', { kind: 'owner_unanswered', machine: 'Cutter 1', at: now, waiting_min: 25 }],
+    ] as const) {
+      const asked = alert({ notification_id: 'ntf-own', type, machine_name: 'Cutter 1', payload: { ...QUESTION, view } });
+      const html = render(<AlertDetail id="ntf-own" />, (c) => c.setQueryData(alertQueryKey('ntf-own'), asked));
+      expect(html, type).toContain('Your answer');
+      expect(html, type).toContain('Why is it down? Pick the reason below, then tap Submit.');
+      expect(html.match(/role="radio"/g), type).toHaveLength(3);
+      expect(html, type).toContain('>Submit</button>');
+      // answered by anyone (the operator on their phone, the dashboard): the answer, nothing to pick
+      const done = render(<AlertDetail id="ntf-own" />, (c) => c.setQueryData(alertQueryKey('ntf-own'), { ...asked, resolved_at: now, resolution: 'Yarn breakage' }));
+      expect(done, type).toContain('Answered: Yarn breakage');
+      expect(done, type).not.toContain('role="radio"');
+      expect(done, type).not.toContain('>Submit</button>');
+    }
+  });
+
+  it('the other questions keep their one tap: which configuration, who fixed it', () => {
+    const config = alert({ notification_id: 'ntf-cfg', type: 'machine_up_config', payload: { kind: 'config_selection', options: [{ id: 'cfg|mill|m3|p1', label: 'Plain weave' }] } });
+    const html = render(<AlertDetail id="ntf-cfg" />, (c) => c.setQueryData(alertQueryKey('ntf-cfg'), config));
+    expect(html).toContain('>Plain weave</button>');
+    expect(html).not.toContain('>Submit</button>');
+    expect(html).not.toContain('role="radio"');
   });
 
   it('once answered: the answer, no buttons', () => {
@@ -240,11 +344,14 @@ describe('the factory\'s alert settings, in the Alerts\' Settings for its admins
     }
   };
 
-  it('an admin: who gets push alerts and how, and the downtime reasons, under "Alert settings"', () => {
+  it('an admin: who gets push alerts and how, under "Alert settings"; the stops are in their own tab', () => {
     const html = asAdmin(() => render(<AlertsSettings />, seed(ON)));
     expect(html).toContain('>Alert settings</h2>');
     expect(html).toContain('Loading mobile settings…');   // the factory's mobile alert settings, on their way
-    expect(html).toContain('Recent stops');                // the downtime reasons
+    // the owner, 2026-12-18: "remove recent stops from setting in alert app" (they are the Stop summary tab)
+    expect(html).not.toContain('Recent stops');
+    expect(html).not.toContain('Recent downtime is logged');
+    expect(html).not.toContain('Give reason');
     // the person's own settings stay
     expect(html).toContain('Notifications');
     expect(html).toContain('Sign out');
@@ -259,9 +366,10 @@ describe('the factory\'s alert settings, in the Alerts\' Settings for its admins
   it('what our staff switched off for the factory stays off', () => {
     expect(asAdmin(() => render(<AlertsSettings />, seed({ ...ON, alerts: false })))).not.toContain('Alert settings');
     const noMobile = asAdmin(() => render(<AlertsSettings />, seed({ ...ON, 'alerts.mobile': false })));
-    expect(noMobile).toContain('Recent stops');
+    expect(noMobile).not.toContain('Alert settings');
     expect(noMobile).not.toContain('Loading mobile settings…');
-    expect(asAdmin(() => render(<AlertsSettings />, seed({ ...ON, 'alerts.mobile': false, 'alerts.downtime': false })))).not.toContain('Alert settings');
+    // the downtime switch is the Stop summary tab's; the settings stay as they are without it
+    expect(asAdmin(() => render(<AlertsSettings />, seed({ ...ON, 'alerts.downtime': false })))).toContain('Loading mobile settings…');
   });
 
   it('nothing until the factory\'s switches are known', () => {

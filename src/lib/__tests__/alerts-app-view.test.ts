@@ -35,12 +35,13 @@ describe('a stop', () => {
   const down = alert({ payload: { kind: 'downtime_reason', options: OPTIONS, view: { kind: 'machine_down', machine: 'Loom 3', line: 'line-1', at: AT } } });
 
   it('in English, with the question while it is open', () => {
-    expect(alertWords(down, en)).toEqual({ title: 'Loom 3 stopped', body: 'Loom 3 stopped at 10:02 am.\nWhy is it down? Tap an answer below.' });
+    expect(alertWords(down, en)).toEqual({ title: 'Loom 3 stopped', body: 'Loom 3 stopped at 10:02 am.\nWhy is it down? Pick the reason below, then tap Submit.' });
     expect(alertWords({ ...down, resolved_at: '2026-11-17T05:00:00Z' }, en).body).toBe('Loom 3 stopped at 10:02 am.');
   });
 
   it('in Hindi and Gujarati, the machine name as it is', () => {
-    expect(alertWords(down, hindi)).toEqual({ title: 'Loom 3 रुक गई', body: 'Loom 3 10:02 am पर रुक गई।\nयह क्यों रुकी? नीचे एक जवाब पर टैप करें।' });
+    expect(alertWords(down, hindi)).toEqual({ title: 'Loom 3 रुक गई', body: 'Loom 3 10:02 am पर रुक गई।\nयह क्यों रुकी? नीचे कारण चुनें, फिर “जमा करें” पर टैप करें।' });
+    expect(alertWords(down, gujarati).body?.split('\n')[1]).toBe('તે કેમ બંધ છે? નીચે કારણ પસંદ કરો, પછી “સબમિટ કરો” પર ટૅપ કરો.');
     expect(alertWords(down, gujarati).title).toBe('Loom 3 બંધ થઈ');
   });
 
@@ -134,7 +135,7 @@ describe('a stop nobody answered', () => {
   const waiting = alert({ title: '🔴 Loom 3 still DOWN — no reason yet', payload: { kind: 'downtime_reason', options: OPTIONS, view: { kind: 'machine_down_waiting', machine: 'Loom 3', at: AT, waiting_min: 12 } } });
 
   it('the supervisor gets the question with how long it has been', () => {
-    expect(alertWords(waiting, en)).toEqual({ title: 'Loom 3 is still stopped', body: 'Loom 3 has been stopped for 12 m. Nobody has said why yet.\nWhy is it down? Tap an answer below.' });
+    expect(alertWords(waiting, en)).toEqual({ title: 'Loom 3 is still stopped', body: 'Loom 3 has been stopped for 12 m. Nobody has said why yet.\nWhy is it down? Pick the reason below, then tap Submit.' });
     expect(alertWords(waiting, hindi).title).toBe('Loom 3 अब भी रुकी है');
     expect(alertWords(waiting, gujarati).body).toContain('12 મિ થી બંધ છે');
   });
@@ -144,5 +145,22 @@ describe('a stop nobody answered', () => {
     expect(alertWords(owner, en)).toEqual({ title: 'Loom 3 is still stopped', body: 'Loom 3 has been stopped for 1 h 15 m. Nobody has said why yet.' });
     const bare = alert({ payload: { view: { kind: 'owner_unanswered', machine: 'Loom 3' } } });
     expect(alertWords(bare, en).body).toBe('Loom 3 is still stopped. Nobody has said why yet.');
+  });
+
+  // Since 2026-12-18 the admins' "stopped" and "still stopped" alerts ask the reason too (the owner: "ask for a
+  // reason here on this page also ... in both stopped and still stopped"): the same question, until anyone answers.
+  it('the admin is asked the reason on "stopped" and on "still stopped", until it is given', () => {
+    const question = { kind: 'downtime_reason', report_id: 'rep-1', options: OPTIONS };
+    const stopped = alert({ type: 'owner_machine_down', payload: { ...question, view: { kind: 'owner_down', machine: 'Cutter 1', at: AT, operators: ['Ravi'] } } });
+    expect(alertWords(stopped, en).body).toBe('Cutter 1 stopped at 10:02 am.\nRavi has been asked for the reason in the app.\nWhy is it down? Pick the reason below, then tap Submit.');
+    const nobodyOn = alert({ type: 'owner_machine_down', payload: { ...question, view: { kind: 'owner_down', machine: 'Cutter 1', at: AT, operators: [] } } });
+    expect(alertWords(nobodyOn, en).body).toBe('Cutter 1 stopped at 10:02 am.\nNo operator is assigned to this machine right now.\nWhy is it down? Pick the reason below, then tap Submit.');
+    const still = alert({ type: 'owner_machine_down_unanswered', payload: { ...question, view: { kind: 'owner_unanswered', machine: 'Cutter 1', at: AT, waiting_min: 25 } } });
+    expect(alertWords(still, en).body).toBe('Cutter 1 has been stopped for 25 m. Nobody has said why yet.\nWhy is it down? Pick the reason below, then tap Submit.');
+    // answered (by anyone, anywhere): nothing left to ask
+    const answered = { resolved_at: '2026-11-17T05:00:00Z', resolution: 'Mechanical fault' };
+    expect(alertWords({ ...stopped, ...answered }, en).body).toBe('Cutter 1 stopped at 10:02 am.\nRavi has been asked for the reason in the app.');
+    expect(alertWords({ ...still, ...answered }, en).body).toBe('Cutter 1 has been stopped for 25 m. Nobody has said why yet.');
+    expect(alertWords(still, hindi).body).toContain('नीचे कारण चुनें');
   });
 });

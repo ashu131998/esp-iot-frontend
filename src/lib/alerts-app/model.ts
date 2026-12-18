@@ -160,7 +160,7 @@ export function afterSignIn(next: string | null | undefined, here: string | null
 }
 
 /** One of the app's signed-in pages: each is a single component drawn from what the phone already holds. */
-export type AppPage = { page: 'inbox' } | { page: 'settings' } | { page: 'alert'; id: string };
+export type AppPage = { page: 'inbox' } | { page: 'stops' } | { page: 'settings' } | { page: 'alert'; id: string };
 
 /**
  * Which page an address is, so the shell can draw it the moment it is asked for (a row or a tab tapped)
@@ -171,6 +171,7 @@ export function appPageOf(pathname: string | null | undefined): AppPage | null {
   const p = appPath(pathname.split(/[?#]/)[0]);
   if (p === '/') return { page: 'inbox' };
   if (p === '/settings') return { page: 'settings' };
+  if (p === '/stops') return { page: 'stops' };
   const alert = /^\/alerts\/([^/]+)$/.exec(p);
   if (!alert) return null;
   try {
@@ -180,9 +181,13 @@ export function appPageOf(pathname: string | null | undefined): AppPage | null {
   }
 }
 
+/** The bottom bar's tabs: the Stop summary is the factory's admins' (components/alerts-app/stops.tsx). */
+export type AppTab = 'inbox' | 'stops' | 'settings';
+
 /** Whether a bottom-bar tab is the current page: the inbox owns "/" and every alert. */
-export function tabActive(tab: 'inbox' | 'settings', pathname: string | null | undefined): boolean {
+export function tabActive(tab: AppTab, pathname: string | null | undefined): boolean {
   const p = appPath(pathname);
   if (tab === 'settings') return p === '/settings' || p.startsWith('/settings/');
+  if (tab === 'stops') return p === '/stops' || p.startsWith('/stops/');
   return p === '/' || p === '/alerts' || p.startsWith('/alerts/');
 }

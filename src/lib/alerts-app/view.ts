@@ -79,7 +79,7 @@ export function alertWords(alert: MyAlert, tr: Translator): AlertWords {
   switch (facts.kind) {
     case 'machine_down': {
       const lines = [time ? t('{machine} stopped at {time}.', { machine, time }) : t('{machine} stopped.', { machine })];
-      if (asks) lines.push(t('Why is it down? Tap an answer below.'));
+      if (asks) lines.push(t('Why is it down? Pick the reason below, then tap Submit.'));
       return { title: t('{machine} stopped', { machine }), body: lines.join('\n') };
     }
     case 'machine_up': {
@@ -104,6 +104,8 @@ export function alertWords(alert: MyAlert, tr: Translator): AlertWords {
       const lines = [time ? t('{machine} stopped at {time}.', { machine, time }) : t('{machine} stopped.', { machine })];
       const names = (facts.operators ?? []).filter(Boolean);
       lines.push(names.length ? t('{names} has been asked for the reason in the app.', { names: names.join(', ') }) : t('No operator is assigned to this machine right now.'));
+      // The admins can give the reason too (since 2026-12-18): one answer, from anyone, closes every copy.
+      if (asks) lines.push(t('Why is it down? Pick the reason below, then tap Submit.'));
       return { title: t('{machine} stopped', { machine }), body: lines.join('\n') };
     }
     case 'owner_up': {
@@ -119,7 +121,7 @@ export function alertWords(alert: MyAlert, tr: Translator): AlertWords {
       const lines = [facts.waiting_min
         ? t('{machine} has been stopped for {duration}. Nobody has said why yet.', { machine, duration: durationWords(facts.waiting_min, t) })
         : t('{machine} is still stopped. Nobody has said why yet.', { machine })];
-      if (asks) lines.push(t('Why is it down? Tap an answer below.'));
+      if (asks) lines.push(t('Why is it down? Pick the reason below, then tap Submit.'));
       return { title: t('{machine} is still stopped', { machine }), body: lines.join('\n') };
     }
     // Something in front of a camera (firmware 2.9.6): a hand on the lens, a cover. Its picture and the

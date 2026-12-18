@@ -68,6 +68,8 @@ describe('the page and its sections go by the same names and sizes', () => {
     filters: read('components/alerts/alert-scope-filters.tsx'),
     settings: read('components/alerts/mobile-settings-card.tsx'),
     downtime: read('components/alerts/downtime-reports-card.tsx'),
+    // a stop's reason is picked and submitted in a sheet (2026-12-18), which asks for the reasons
+    reasons: read('components/alerts/reason-choice.tsx'),
     feed: read('components/alerts/notification-feed.tsx'),
   };
 
@@ -75,7 +77,7 @@ describe('the page and its sections go by the same names and sizes', () => {
     const uses: Array<[string, keyof typeof sections, keyof typeof pages]> = [
       ['machines', 'machines', 'alerts'], ['filterLines', 'filters', 'alerts'], ['filterMachines', 'filters', 'alerts'],
       ['settings', 'settings', 'alerts'], ['testWorkers', 'settings', 'alerts'],
-      ['downtimeReports', 'downtime', 'alerts'], ['downtimeReasons', 'downtime', 'alerts'], ['stopFollowUp', 'downtime', 'alerts'],
+      ['downtimeReports', 'downtime', 'alerts'], ['downtimeReasons', 'reasons', 'alerts'], ['stopFollowUp', 'downtime', 'alerts'],
       ['notifications', 'feed', 'alerts'],
     ];
     for (const [name, section, on] of uses) {

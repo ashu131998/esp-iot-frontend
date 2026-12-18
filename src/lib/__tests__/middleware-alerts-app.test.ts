@@ -72,6 +72,7 @@ describe('signed in', () => {
     expect((await visit(`${APP}/alerts`, worker)).served).toBe('/alerts-app');
     expect((await visit(`${APP}/alerts/ntf-1`, worker)).served).toBe('/alerts-app/alerts/ntf-1');
     expect((await visit(`${APP}/settings`, worker)).served).toBe('/alerts-app/settings');
+    expect((await visit(`${APP}/stops`, worker)).served).toBe('/alerts-app/stops');   // the Stop summary tab (2026-12-18)
     expect((await visit(`${APP}/login`, worker)).to).toBe('/');
     expect((await visit(`${APP}/login?next=%2Fsettings`, worker)).to).toBe('/settings');
   });

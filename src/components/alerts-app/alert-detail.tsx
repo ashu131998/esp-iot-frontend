@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 
 import { AlertCameraCard } from '@/components/alerts-app/alert-camera';
 import { AlertSkeleton } from '@/components/alerts-app/skeletons';
+import { ReasonChoice } from '@/components/alerts/reason-choice';
 import { AppLink } from '@/components/ui/app-link';
 import { Button } from '@/components/ui/button';
 import { TONE_DOT } from '@/components/ui/simple';
@@ -29,9 +30,20 @@ function readSentBy(client: QueryClient): Set<string> {
   return sent;
 }
 
+/** The answer an alert already has, from the server's refusal of a second one (HTTP 409); null otherwise. */
+export function answeredAlready(error: unknown): string | null {
+  if (!(error instanceof AlertsApiError) || error.status !== 409) return null;
+  const given = (error.body as { resolution?: unknown } | null)?.resolution;
+  return typeof given === 'string' && given.trim() !== '' ? given : null;
+}
+
 /**
  * One alert: what happened, where and when, and the answers it asks for; a camera's, its picture and
  * the camera live; marked read on opening.
+ *
+ * Why a machine stopped is picked and then submitted (components/alerts/reason-choice.tsx): the reason is given
+ * once, on any one of the stop's alerts, and cannot be changed after. The other questions (which configuration,
+ * who fixed it) are answered with one tap, as before.
  */
 export function AlertDetail({ id }: { id: string }) {
   const tr = useT();
@@ -73,7 +85,11 @@ export function AlertDetail({ id }: { id: string }) {
       void queryClient.invalidateQueries({ queryKey: ALERTS_QUERY_KEY });
       void queryClient.invalidateQueries({ queryKey: alertQueryKey(id) });
     },
-    onError: () => {
+    onError: (error) => {
+      // Answered first by someone else (on their own copy of the alert, or the dashboard): theirs is the answer.
+      const given = answeredAlready(error);
+      if (given) setAnswer({ label: given, ack: null });
+      void queryClient.invalidateQueries({ queryKey: ALERTS_QUERY_KEY });
       void queryClient.invalidateQueries({ queryKey: alertQueryKey(id) });
     },
   });
@@ -123,7 +139,9 @@ export function AlertDetail({ id }: { id: string }) {
         <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-100">
           <h2 className="text-sm font-semibold text-foreground">{t('Your answer')}</h2>
           {open && !words.body && alert.payload?.prompt && <p className="mt-1 text-sm text-muted">{String(alert.payload.prompt)}</p>}
-          {open ? (
+          {open && isReason ? (
+            <ReasonChoice className="mt-3" options={options} pending={reply.isPending} onSubmit={(option) => reply.mutate(option)} />
+          ) : open ? (
             <div className="mt-3 grid gap-2">
               {options.map((option) => (
                 <Button
@@ -133,7 +151,7 @@ export function AlertDetail({ id }: { id: string }) {
                   disabled={reply.isPending}
                   onClick={() => reply.mutate(option)}
                 >
-                  {isReason ? reasonWords(option.label, t) : option.label}
+                  {option.label}
                 </Button>
               ))}
             </div>
@@ -144,10 +162,12 @@ export function AlertDetail({ id }: { id: string }) {
             </p>
           )}
           {answer?.ack && <p className="mt-2 text-sm text-muted">{answer.ack}</p>}
-          {reply.isPending && <p className="mt-2 text-sm text-muted" role="status">{t('Sending…')}</p>}
+          {reply.isPending && !isReason && <p className="mt-2 text-sm text-muted" role="status">{t('Sending…')}</p>}
           {reply.isError && (
-            <p className="mt-2 text-sm text-red-600" role="alert">
-              {replyError?.status === 409 ? t('Someone already answered this one.') : t('Could not send your answer. Try again.')}
+            <p className={cn('mt-2 text-sm', replyError?.status === 409 ? 'text-muted' : 'text-red-600')} role="alert">
+              {replyError?.status === 409
+                ? (isReason ? t('Someone already gave the reason. It cannot be changed.') : t('Someone already answered this one.'))
+                : t('Could not send your answer. Try again.')}
             </p>
           )}
         </section>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BellRing, Boxes, LayoutDashboard } from 'lucide-react';
+import { BellRing, Boxes, LayoutDashboard, MonitorSmartphone } from 'lucide-react';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 
 import { NotificationsGate } from '@/components/alerts-app/notifications-gate';
@@ -90,6 +90,12 @@ function HomeTiles({ factoryId, factoryName, logoSrc, tiles, staff }: { factoryI
           )}
           <h1 className="truncate text-xl font-semibold text-foreground">{factoryName}</h1>
         </div>
+        {/* the devices this account is signed in on (components/account/devices-screen.tsx) */}
+        <AppLink href="/devices" className="flex shrink-0 items-center gap-1.5 text-sm text-muted hover:text-foreground">
+          <MonitorSmartphone className="h-4 w-4" aria-hidden />
+          <span className="hidden sm:inline">{t('Devices')}</span>
+          <span className="sr-only sm:hidden">{t('Devices')}</span>
+        </AppLink>
         <SignOutButton factoryId={factoryId} className="shrink-0 text-sm text-muted hover:text-foreground" />
       </header>
 

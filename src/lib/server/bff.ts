@@ -71,6 +71,15 @@ export function generateCsrfToken(): string {
 }
 
 /** Sets httpOnly access/refresh cookies plus a fresh readable csrf cookie. */
+/**
+ * The signing-in browser's user agent, passed on to the API with a sign-in (which sees only this server): the
+ * devices page names each device from it ("Chrome on Android", query-api auth/devices.js). Printable ASCII only.
+ */
+export function clientHeaders(req: { headers: Headers }): Record<string, string> {
+  const ua = (req.headers.get('user-agent') ?? '').replace(/[^\x20-\x7E]/g, '').slice(0, 512);
+  return ua ? { 'X-FloorBeat-UA': ua } : {};
+}
+
 export function setAuthCookies(res: NextResponse, tokens: TokenPair, csrfToken?: string): void {
   const secure = isProd();
   res.cookies.set(ACCESS_COOKIE, tokens.access, {

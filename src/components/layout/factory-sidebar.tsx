@@ -183,7 +183,7 @@ export function FactorySidebar({
         ))}
       </nav>
 
-      <SidebarUserFooter factoryId={factoryId}>
+      <SidebarUserFooter factoryId={factoryId} devicesHref={inFloorBeat ? '/devices' : undefined}>
         {isInternalStaff && <FactoryPlatformBack factoryId={factoryId} className="px-1 text-slate-400 hover:text-white" />}
       </SidebarUserFooter>
     </aside>

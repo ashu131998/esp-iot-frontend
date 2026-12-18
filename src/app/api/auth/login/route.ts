@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import {
   CSRF_COOKIE,
+  clientHeaders,
   extractTokens,
   generateCsrfToken,
   internalApiBase,
@@ -38,7 +39,7 @@ export async function POST(req: NextRequest) {
 
   const upstream = await fetchWithSignal(`${internalApiBase()}/v1/auth/login`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...clientHeaders(req) },
     body: JSON.stringify(body),
     cache: 'no-store',
     signal: req.signal,

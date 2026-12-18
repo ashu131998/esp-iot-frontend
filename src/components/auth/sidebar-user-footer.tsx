@@ -2,6 +2,7 @@
 
 import { LogOut } from 'lucide-react';
 
+import { AppLink } from '@/components/ui/app-link';
 import { LanguageToggle } from '@/components/ui/language-toggle';
 import { useAuth } from '@/lib/auth-context';
 import type { AuthUser } from '@/lib/auth-types';
@@ -53,7 +54,8 @@ export function SignOutButton({
   );
 }
 
-export function SidebarUserFooter({ factoryId, children }: { factoryId?: string; children?: React.ReactNode }) {
+/** The account at the foot of a sidebar: who is signed in, the language, sign out; `devicesHref`: its devices page (the FloorBeat app). */
+export function SidebarUserFooter({ factoryId, devicesHref, children }: { factoryId?: string; devicesHref?: string; children?: React.ReactNode }) {
   const { user, loading } = useAuth();
   const { t } = useT();
   const signOut = useSignOut(factoryId);
@@ -71,7 +73,11 @@ export function SidebarUserFooter({ factoryId, children }: { factoryId?: string;
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium text-slate-100">{user.username}</p>
-          <p className="truncate text-xs text-slate-500">{t('Signed in')}</p>
+          {devicesHref ? (
+            <AppLink href={devicesHref} className="block truncate text-xs text-slate-400 hover:text-white hover:underline">{t('Your devices')}</AppLink>
+          ) : (
+            <p className="truncate text-xs text-slate-500">{t('Signed in')}</p>
+          )}
         </div>
         <button
           type="button"

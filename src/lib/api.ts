@@ -1334,6 +1334,16 @@ export const api = {
       ...options,
     }),
 
+  /** The devices the signed-in account is on (the devices page), and signing one, or all others, out. */
+  myDevices: (options?: ApiRequestOptions) =>
+    request<{ devices: import('./auth-types').SignedInDevice[] }>('/v1/auth/devices', options),
+
+  signOutDevice: (device: string, options?: ApiRequestOptions) =>
+    request<{ ok: true; current: boolean }>(`/v1/auth/devices/${encodeURIComponent(device)}`, { method: 'DELETE', ...options }),
+
+  signOutOtherDevices: (options?: ApiRequestOptions) =>
+    request<{ ok: true; signed_out: number }>('/v1/auth/devices/sign-out-others', { method: 'POST', body: '{}', ...options }),
+
   adminUpdateUser: (
     userId: string,
     body: { status?: import('./auth-types').UserStatus; role?: import('./auth-types').Role; phone?: string | null },

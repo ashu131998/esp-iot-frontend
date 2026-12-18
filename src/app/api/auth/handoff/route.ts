@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { extractTokens, internalApiBase, setAuthCookies } from '@/lib/server/bff';
+import { clientHeaders, extractTokens, internalApiBase, setAuthCookies } from '@/lib/server/bff';
 import { fetchWithSignal } from '@/lib/request-signal';
 
 const FACTORY_ID_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
 
   const upstream = await fetchWithSignal(`${internalApiBase()}/v1/auth/handoff`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...clientHeaders(req) },
     body: JSON.stringify({ token }),
     cache: 'no-store',
     signal: req.signal,

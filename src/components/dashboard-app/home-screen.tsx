@@ -8,6 +8,7 @@ import { NotificationsGate } from '@/components/alerts-app/notifications-gate';
 import { SwBoot } from '@/components/alerts-app/sw-boot';
 import { SignOutButton } from '@/components/auth/sidebar-user-footer';
 import { DashboardAppMark } from '@/components/dashboard-app/app-mark';
+import { AppSwitchCover, AppSwitchLink } from '@/components/dashboard-app/app-switch';
 import { AppLink } from '@/components/ui/app-link';
 import { LanguageToggle } from '@/components/ui/language-toggle';
 import { alertsApi } from '@/lib/alerts-app/api';
@@ -71,6 +72,8 @@ function HomeTiles({ factoryId, factoryName, logoSrc, tiles, staff }: { factoryI
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col px-4 pb-8 pt-[max(1.5rem,env(safe-area-inset-top))] sm:px-6">
       {tiles.includes('alerts') && !staff && <AlertsWatch />}
+      {/* A tile tapped: its app's skeleton over the screen at once, until the app is here (app-switch.tsx). */}
+      <AppSwitchCover here="home" />
       <header className="flex items-center gap-3">
         {logoSrc ? (
           // eslint-disable-next-line @next/next/no-img-element -- small same-origin logo, no optimiser on Workers
@@ -109,7 +112,7 @@ function Tile({ tile, factoryId, href, staff }: { tile: AppTile; factoryId: stri
   const { Icon, tint } = TILE_LOOK[tile];
   const name = tile === 'alerts' ? t('Alerts') : tile === 'dashboard' ? t('Dashboard') : t('Stock');
   return (
-    <AppLink
+    <AppSwitchLink
       href={href}
       className="group flex min-h-32 items-center gap-4 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-gray-100 transition hover:shadow-md active:scale-[0.99] md:min-h-56 md:flex-col md:items-start md:justify-between md:p-6"
     >
@@ -123,7 +126,7 @@ function Tile({ tile, factoryId, href, staff }: { tile: AppTile; factoryId: stri
           {tile === 'alerts' ? (staff ? null : <AlertsLine />) : tile === 'dashboard' ? <MachinesLine factoryId={factoryId} /> : <StockLine factoryId={factoryId} />}
         </span>
       </span>
-    </AppLink>
+    </AppSwitchLink>
   );
 }
 

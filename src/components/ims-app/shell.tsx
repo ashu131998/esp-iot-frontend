@@ -9,6 +9,7 @@ import { ImsQueueBar } from '@/components/ims-app/queue-bar';
 import { ImsQueueProvider } from '@/components/ims-app/queue-context';
 import { ImsSignOut } from '@/components/ims-app/sign-out';
 import { AppLink } from '@/components/ui/app-link';
+import { AppSwitchCover, AppSwitchLink } from '@/components/dashboard-app/app-switch';
 import { APP_HOME } from '@/lib/dashboard-app';
 import { useT } from '@/lib/i18n/context';
 import { imsHref } from '@/lib/ims/tab';
@@ -69,12 +70,14 @@ export function ImsAppShell({
     <ImsQueueProvider factoryId={factoryId}>
       <ImsLinksProvider base={base}>
         <div className="flex min-h-dvh flex-col">
+          {/* Home tapped (the FloorBeat app): its skeleton over the screen at once (app-switch.tsx). */}
+          {inFloorBeat && <AppSwitchCover here="stock" />}
           <header className="sticky top-0 z-30 border-b bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur">
             <div className="mx-auto flex h-14 max-w-lg items-center gap-3 px-4">
               {inFloorBeat ? (
-                <AppLink href={home} aria-label={t('Home')} className="-ml-2 grid h-10 w-10 place-items-center rounded-xl text-foreground hover:bg-slate-100">
+                <AppSwitchLink href={home} aria-label={t('Home')} className="-ml-2 grid h-10 w-10 place-items-center rounded-xl text-foreground hover:bg-slate-100">
                   <LayoutGrid className="h-5 w-5" aria-hidden />
-                </AppLink>
+                </AppSwitchLink>
               ) : (
                 <ImsAppMark className="h-8 w-8" />
               )}

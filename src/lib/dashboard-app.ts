@@ -108,3 +108,25 @@ export function afterDashboardSignIn(next: string | null | undefined, here: stri
   };
   return usable(next) ?? usable(here) ?? APP_HOME;
 }
+
+/** The apps of the FloorBeat app, its home screen included: what a move between them shows at once (components/dashboard-app/app-switch.tsx). */
+export type AppKind = 'home' | AppTile;
+
+/**
+ * Which of the FloorBeat app's apps an address of it opens (a pathname, a query or hash after it ignored): the home
+ * screen (/, our staff's /factories/<id>/apps), the alerts (/inbox…, …/inbox…), the stock (/ims, /ims/stock|add…,
+ * …/ims/stock|add…) or the dashboard (any other page of a factory). Null for an address that is none of them: signing
+ * in, the staff console, the API, the routes the middleware serves them from.
+ */
+export function appOfPath(path: string): AppKind | null {
+  const p = (path.split(/[?#]/)[0] || '/').replace(/(.)\/+$/, '$1');
+  if (/^\/(?:login|signup|forgot-password|reset-password|f|internal|admin|api|dashboard-app|alerts-app|ims-app|_next)(?:\/|$)/.test(p)) return null;
+  if (p === '/') return 'home';
+  const staff = /^\/factories\/[^/]+(\/.*)?$/.exec(p);
+  if (p === '/factories' || (p.startsWith('/factories/') && !staff)) return null;
+  const rest = staff ? (staff[1] ?? '') : p;
+  if (staff && rest === '/apps') return 'home';
+  if (rest === '/inbox' || rest.startsWith('/inbox/')) return 'alerts';
+  if ((!staff && rest === '/ims') || /^\/ims\/(?:stock|add)(?:\/|$)/.test(rest)) return 'stock';
+  return 'dashboard';
+}

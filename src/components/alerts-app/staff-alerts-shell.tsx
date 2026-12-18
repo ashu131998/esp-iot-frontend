@@ -7,6 +7,7 @@ import { AppLink } from '@/components/ui/app-link';
 import { staffAlertsHref, staffAppsHref } from '@/lib/dashboard-app';
 import { useT } from '@/lib/i18n/context';
 import { cn } from '@/lib/utils';
+import { AppSwitchCover, AppSwitchLink } from '@/components/dashboard-app/app-switch';
 
 /** Which of its two pages an address is (the browser's /factories/<id>/inbox… or the inner /dashboard-app/alerts/<id>…). */
 export function staffAlertsTab(pathname: string): 'alerts' | 'settings' {
@@ -28,11 +29,12 @@ export function StaffAlertsShell({ factoryId, factoryName, children }: { factory
   ];
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
+      <AppSwitchCover here="alerts" />
       <header className="sticky top-0 z-30 border-b bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur">
         <div className="mx-auto flex h-14 max-w-2xl items-center gap-3 px-4">
-          <AppLink href={staffAppsHref(factoryId)} aria-label={t('Home')} className="-ml-2 grid h-10 w-10 place-items-center rounded-xl text-foreground hover:bg-slate-100">
+          <AppSwitchLink href={staffAppsHref(factoryId)} aria-label={t('Home')} className="-ml-2 grid h-10 w-10 place-items-center rounded-xl text-foreground hover:bg-slate-100">
             <LayoutGrid className="h-5 w-5" aria-hidden />
-          </AppLink>
+          </AppSwitchLink>
           <p className="text-base font-semibold text-foreground">{t('Alerts')}</p>
           <p className="ml-auto min-w-0 truncate text-sm text-muted">{factoryName}</p>
         </div>

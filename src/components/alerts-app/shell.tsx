@@ -9,6 +9,7 @@ import { AlertDetail } from '@/components/alerts-app/alert-detail';
 import { AlertsInbox } from '@/components/alerts-app/inbox';
 import { AlertsSettings } from '@/components/alerts-app/settings';
 import { InboxSkeleton } from '@/components/alerts-app/skeletons';
+import { AppSwitchCover, AppSwitchLink } from '@/components/dashboard-app/app-switch';
 import { BrandMark } from '@/components/layout/brand-mark';
 import { AppLink } from '@/components/ui/app-link';
 import { ALERTS_QUERY_KEY, appBase, appPageOf, appPath, tabActive } from '@/lib/alerts-app/model';
@@ -66,13 +67,15 @@ export function AlertsAppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <PageSwapScope>
+      {/* Home tapped (the FloorBeat app): its skeleton over the screen at once (app-switch.tsx). */}
+      {inFloorBeat && <AppSwitchCover here="alerts" />}
       <div className="flex min-h-dvh flex-col">
         <header className="sticky top-0 z-30 border-b bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur">
           <div className="mx-auto flex h-14 max-w-lg items-center gap-3 px-4">
             {inFloorBeat ? (
-              <AppLink href={APP_HOME} aria-label={t('Home')} className="-ml-2 grid h-10 w-10 place-items-center rounded-xl text-foreground hover:bg-slate-100">
+              <AppSwitchLink href={APP_HOME} aria-label={t('Home')} className="-ml-2 grid h-10 w-10 place-items-center rounded-xl text-foreground hover:bg-slate-100">
                 <LayoutGrid className="h-5 w-5" aria-hidden />
-              </AppLink>
+              </AppSwitchLink>
             ) : (
               <BrandMark className="h-8 w-8" />
             )}

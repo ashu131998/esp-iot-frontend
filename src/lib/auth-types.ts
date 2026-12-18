@@ -32,6 +32,20 @@ export interface AuthUser {
   last_login_at?: string | null;
 }
 
+/** A device this account is signed in on (GET /v1/auth/devices): the devices page. */
+export interface SignedInDevice {
+  device: string;
+  /** "Chrome", "Safari", "FloorBeat app"…; null when its browser did not say. */
+  browser: string | null;
+  /** "Android", "iPhone", "Windows"…; null when its browser did not say. */
+  os: string | null;
+  signed_in_at: string | null;
+  last_used_at: string | null;
+  plants: string[];
+  /** The device asking. */
+  current: boolean;
+}
+
 export interface TokenResponse {
   access_token: string;
   refresh_token: string;

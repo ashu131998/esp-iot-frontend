@@ -38,7 +38,8 @@ describe('the home screen for our staff, on the factory they picked', () => {
 
   it('its apps open the factory\'s own: its Alerts app, its dashboard, its Stock app; and the way back to the factories', () => {
     const html = staff();
-    expect(hrefs(html)).toEqual(['/', '/factories/shree-mills/inbox', '/factories/shree-mills', '/factories/shree-mills/ims/stock']);
+    // the devices page beside Sign out (2026-12-18), then the apps
+    expect(hrefs(html)).toEqual(['/', '/devices', '/factories/shree-mills/inbox', '/factories/shree-mills', '/factories/shree-mills/ims/stock']);
     expect(html).toContain('All factories');
     expect(html).toContain('Shree Mills');
     for (const name of ['Alerts', 'Dashboard', 'Stock']) expect(html).toContain(`>${name}</span>`);
@@ -61,7 +62,7 @@ describe('the home screen for our staff, on the factory they picked', () => {
 describe('the home screen for the factory\'s people (as before)', () => {
   it('its apps at the app\'s own addresses; no way to other factories', () => {
     const html = render(<AppHomeScreen factoryId="shree-mills" factoryName="Shree Mills" logoSrc={null} tiles={['dashboard', 'stock']} />);
-    expect(hrefs(html)).toEqual(['/overview', '/ims/stock']);
+    expect(hrefs(html)).toEqual(['/devices', '/overview', '/ims/stock']);
     expect(html).not.toContain('All factories');
     expect(html).toContain('FloorBeat');
   });

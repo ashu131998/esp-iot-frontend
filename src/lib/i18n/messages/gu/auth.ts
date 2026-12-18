@@ -76,4 +76,17 @@ export const auth: Messages = {
   'Your account is waiting for your factory admin to approve it.': 'તમારું ખાતું ફૅક્ટરી એડમિનની મંજૂરીની રાહ જુએ છે.',
   "Your factory's alerts, dashboard and stock. Sign in with your mobile number.": 'તમારી ફેક્ટરીના એલર્ટ, ડૅશબોર્ડ અને માલ. તમારા મોબાઇલ નંબરથી સાઇન ઇન કરો.',
   'Sign in with your mobile number.': 'તમારા મોબાઇલ નંબરથી સાઇન ઇન કરો.',
+  // the devices this account is signed in on (components/account/devices-screen.tsx)
+  'FloorBeat app': 'FloorBeat ઍપ',
+  '{browser} on {os}': '{os} પર {browser}',
+  'Unknown device': 'અજાણ્યું ડિવાઇસ',
+  'Your devices': 'તમારા ડિવાઇસ',
+  'You stay signed in on each device for a month after you last use it. Sign out of any device you no longer use.': 'દરેક ડિવાઇસ પર છેલ્લા ઉપયોગ પછી એક મહિના સુધી તમે સાઇન ઇન રહો છો. જે ડિવાઇસ હવે વાપરતા નથી તેમાંથી સાઇન આઉટ કરો.',
+  'Could not load your devices.': 'તમારા ડિવાઇસ બતાવી શકાયા નહીં.',
+  'This device': 'આ ડિવાઇસ',
+  'Last used {time}': 'છેલ્લો ઉપયોગ {time}',
+  'Signed in {time}': 'સાઇન ઇન {time}',
+  'Could not sign that device out. Try again.': 'તે ડિવાઇસમાંથી સાઇન આઉટ થઈ શક્યું નહીં. ફરી પ્રયત્ન કરો.',
+  'Sign out of all other devices': 'બાકીના બધા ડિવાઇસમાંથી સાઇન આઉટ કરો',
+  'Devices': 'ડિવાઇસ',
 };

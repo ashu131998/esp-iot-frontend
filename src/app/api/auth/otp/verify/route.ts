@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { extractTokens, internalApiBase, isCsrfValid, setAuthCookies } from '@/lib/server/bff';
+import { clientHeaders, extractTokens, internalApiBase, isCsrfValid, setAuthCookies } from '@/lib/server/bff';
 import { fetchWithSignal } from '@/lib/request-signal';
 
 /**
@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
   try {
     upstream = await fetchWithSignal(`${internalApiBase()}/v1/auth/otp/verify`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...clientHeaders(req) },
       body: JSON.stringify({ phone, code, factory_id: factoryId }),
       cache: 'no-store',
       signal: req.signal,

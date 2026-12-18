@@ -77,3 +77,20 @@ describe('signing in with a WhatsApp code', () => {
     expect(res.headers.get('set-cookie')).toBeNull();
   });
 });
+
+describe('the device is named from the signing-in browser (the devices page)', () => {
+  it('its user agent goes on to the API, printable ASCII only, at most 512 characters', async () => {
+    const { clientHeaders } = await import('@/lib/server/bff');
+    fetchWithSignal.mockResolvedValue(answer(200, TOKENS));
+    const req = new NextRequest(new URL('https://dashboard.floorbeat.in/api/auth/otp/verify'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: 'esp_csrf=tok-1', 'x-csrf-token': 'tok-1', 'user-agent': 'Mozilla/5.0 (Linux; Android 14; wv) Chrome/131' },
+      body: JSON.stringify({ phone: '+919876543210', code: '042913' }),
+    });
+    await POST(req);
+    expect((fetchWithSignal.mock.calls[0][1] as RequestInit).headers).toMatchObject({ 'X-FloorBeat-UA': 'Mozilla/5.0 (Linux; Android 14; wv) Chrome/131' });
+    expect(clientHeaders({ headers: new Headers() })).toEqual({});
+    expect(clientHeaders({ headers: new Headers({ 'user-agent': `A\u00e9B${'x'.repeat(600)}` }) })['X-FloorBeat-UA']).toMatch(/^AB x{0,}$|^ABx+$/);
+    expect(clientHeaders({ headers: new Headers({ 'user-agent': 'x'.repeat(600) }) })['X-FloorBeat-UA']).toHaveLength(512);
+  });
+});

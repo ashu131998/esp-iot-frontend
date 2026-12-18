@@ -11,6 +11,7 @@ import { PageSwap } from '@/lib/navigation-context';
 import { RefreshProvider } from '@/lib/refresh-context';
 import type { SubscriptionStatus } from '@/lib/subscriptions';
 import type { Shift } from '@/lib/types';
+import { AppSwitchCover } from '@/components/dashboard-app/app-switch';
 
 /** Isolated shell for a single factory — no platform nav, no other factories. */
 export function FactoryShell({
@@ -47,6 +48,8 @@ export function FactoryShell({
   return (
     <FactoryLinksProvider plain={plainLinks} shared={sharedAddress}>
       <div className="min-h-screen lg:flex lg:h-screen lg:overflow-hidden print:block print:h-auto print:overflow-visible" style={brandStyle(branding)} data-sheet-root>
+        {/* Home tapped: the home screen's skeleton over everything at once (app-switch.tsx). */}
+        <AppSwitchCover here="dashboard" />
         <aside className="hidden h-screen w-64 shrink-0 lg:block print:hidden">
           <FactorySidebar
             factoryId={factoryId}

@@ -8,7 +8,6 @@ import { SignOutButton } from '@/components/auth/sidebar-user-footer';
 import { BrandMark } from '@/components/layout/brand-mark';
 import { FactoryPlatformBack } from '@/components/layout/factory-platform-back';
 import { tabIcon } from '@/components/layout/factory-sidebar';
-import { AppLink } from '@/components/ui/app-link';
 import { LanguageToggle } from '@/components/ui/language-toggle';
 import { useAuth } from '@/lib/auth-context';
 import { APP_HOME, staffAppsHref } from '@/lib/dashboard-app';
@@ -23,6 +22,7 @@ import { usePrefetchPages } from '@/lib/prefetch-pages';
 import { useNavigate } from '@/lib/navigation-context';
 import { cn } from '@/lib/utils';
 import type { Shift } from '@/lib/types';
+import { AppSwitchLink } from '@/components/dashboard-app/app-switch';
 
 type Tab = { slug: string; label: string; href: string };
 
@@ -102,9 +102,9 @@ export function FactoryMobileNav({
       <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-3 border-b bg-white/95 px-4 backdrop-blur lg:hidden print:hidden">
         {/* in the FloorBeat app: back to its home screen of apps (our staff: this factory's) */}
         {inFloorBeat && (
-          <AppLink href={isInternalStaff ? staffAppsHref(factoryId) : APP_HOME} aria-label={t('Home')} className="-ml-2 grid h-10 w-10 shrink-0 place-items-center rounded-xl text-foreground hover:bg-slate-100">
+          <AppSwitchLink href={isInternalStaff ? staffAppsHref(factoryId) : APP_HOME} aria-label={t('Home')} className="-ml-2 grid h-10 w-10 shrink-0 place-items-center rounded-xl text-foreground hover:bg-slate-100">
             <LayoutGrid className="h-5 w-5" aria-hidden />
-          </AppLink>
+          </AppSwitchLink>
         )}
         {logoSrc ? (
           // eslint-disable-next-line @next/next/no-img-element -- small same-origin logo, no optimiser on Workers

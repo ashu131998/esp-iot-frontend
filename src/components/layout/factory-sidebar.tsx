@@ -8,7 +8,6 @@ import { SidebarUserFooter } from '@/components/auth/sidebar-user-footer';
 import { BrandMark } from '@/components/layout/brand-mark';
 import { FactoryPlatformBack } from '@/components/layout/factory-platform-back';
 import { SIDEBAR_CARD, SIDEBAR_HEADING, SIDEBAR_PANEL, sidebarIconClass, sidebarItemClass } from '@/components/layout/sidebar-styles';
-import { AppLink } from '@/components/ui/app-link';
 import { useAuth } from '@/lib/auth-context';
 import { APP_HOME, staffAppsHref } from '@/lib/dashboard-app';
 import { sidebarGroups, tabsFor } from '@/lib/display';
@@ -20,6 +19,7 @@ import { useNavigate } from '@/lib/navigation-context';
 import { usePrefetchOnRest } from '@/lib/prefetch-pages';
 import { cn } from '@/lib/utils';
 import type { Shift } from '@/lib/types';
+import { AppSwitchLink } from '@/components/dashboard-app/app-switch';
 
 const tabIcons: Record<string, React.ComponentType<{ className?: string }>> = {
   overview: LayoutDashboard,
@@ -106,9 +106,9 @@ export function FactorySidebar({
       {/* in the FloorBeat app (a computer's browser too): back to its home screen of apps (our staff: this factory's) */}
       {inFloorBeat && (
         <div className="px-3 pb-2">
-          <AppLink href={isInternalStaff ? staffAppsHref(factoryId) : APP_HOME} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-200 hover:bg-white/[0.06] hover:text-white">
+          <AppSwitchLink href={isInternalStaff ? staffAppsHref(factoryId) : APP_HOME} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-200 hover:bg-white/[0.06] hover:text-white">
             <LayoutGrid className="h-4 w-4" aria-hidden />{t('All apps')}
-          </AppLink>
+          </AppSwitchLink>
         </div>
       )}
 

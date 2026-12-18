@@ -10,16 +10,22 @@ import { Sheet } from '@/components/ui/sheet';
 import { api } from '@/lib/api';
 import type { AuthUser } from '@/lib/auth-types';
 import { useT } from '@/lib/i18n/context';
+import { indianMobile, localMobile, showMobile } from '@/lib/indian-mobile';
 import { generatePassword } from '@/lib/onboarding';
 
 type Role = 'admin' | 'employee';
 const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /** The sign-in details of a new account, to hand over when no welcome email went. */
-function SignInDetails({ factoryId, username, password }: { factoryId: string; username: string; password: string }) {
+function SignInDetails({ factoryId, username, password, phone = null }: { factoryId: string; username: string; password: string; phone?: string | null }) {
   const { t } = useT();
   const [copied, setCopied] = useState(false);
-  const text = [`${t('Factory')}: ${factoryId}`, `${t('Username')}: ${username}`, `${t('Password')}: ${password}`].join('\n');
+  const text = [
+    `${t('Factory')}: ${factoryId}`,
+    `${t('Username')}: ${username}`,
+    `${t('Password')}: ${password}`,
+    ...(phone ? [`${t('Mobile number')}: ${showMobile(phone)} (${t('a sign-in code comes on WhatsApp')})`] : []),
+  ].join('\n');
   return (
     <div className="rounded-lg border bg-slate-50 p-3 text-sm">
       <p className="mb-2 font-medium">{t('Sign-in details')}</p>
@@ -39,18 +45,40 @@ function SignInDetails({ factoryId, username, password }: { factoryId: string; u
   );
 }
 
-/** The form behind "Add person": a username, an optional email, the role and a password. */
+/** A mobile number field: "+91" beside the 10 digits typed. */
+function MobileInput({ value, onChange, disabled = false }: { value: string; onChange: (v: string) => void; disabled?: boolean }) {
+  return (
+    <div className="flex">
+      <span className="inline-flex items-center rounded-l-md border border-r-0 bg-slate-50 px-3 text-sm text-muted">+91</span>
+      <Input
+        type="tel"
+        inputMode="numeric"
+        autoComplete="off"
+        placeholder="98765 43210"
+        maxLength={16}
+        className="rounded-l-none"
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </div>
+  );
+}
+
+/** The form behind "Add person": a username, an optional email and mobile number, the role and a password. */
 export function AddPersonForm({ factoryId, onDone }: { factoryId: string; onDone: () => void }) {
   const { t } = useT();
   const router = useRouter();
   const qc = useQueryClient();
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [phoneError, setPhoneError] = useState('');
   const [role, setRole] = useState<Role>('employee');
   const [password, setPassword] = useState(() => generatePassword());
   const [shown, setShown] = useState(true);
   const create = useMutation({
-    mutationFn: () => api.factoryCreateUser(factoryId, { username: username.trim(), email: email.trim() || null, password, role }),
+    mutationFn: () => api.factoryCreateUser(factoryId, { username: username.trim(), email: email.trim() || null, phone: indianMobile(phone), password, role }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['factory-users-list', factoryId] });
       router.refresh();
@@ -69,7 +97,7 @@ export function AddPersonForm({ factoryId, onDone }: { factoryId: string; onDone
             {added.welcome_email && !added.welcome_email.sent && (
               <p className="text-sm text-amber-700">{t('The welcome email did not go: share these details yourself.')}</p>
             )}
-            <SignInDetails factoryId={factoryId} username={added.username} password={password} />
+            <SignInDetails factoryId={factoryId} username={added.username} password={password} phone={added.phone ?? null} />
           </>
         )}
         <div className="flex justify-end">
@@ -84,6 +112,11 @@ export function AddPersonForm({ factoryId, onDone }: { factoryId: string; onDone
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
+        if (phone.trim() && !indianMobile(phone)) {
+          setPhoneError(t('Enter a 10-digit Indian mobile number.'));
+          return;
+        }
+        setPhoneError('');
         create.mutate();
       }}
     >
@@ -94,6 +127,11 @@ export function AddPersonForm({ factoryId, onDone }: { factoryId: string; onDone
       <Field label={t('Email (optional)')}>
         <Input type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
         <p className="text-xs text-muted">{t('With an email, the sign-in details are emailed and a forgotten password can be reset.')}</p>
+      </Field>
+      <Field label={t('Mobile number (optional)')}>
+        <MobileInput value={phone} onChange={setPhone} />
+        {phoneError && <p className="text-xs text-red-600" role="alert">{phoneError}</p>}
+        <p className="text-xs text-muted">{t('With a mobile number, they can sign in with a code sent to it on WhatsApp.')}</p>
       </Field>
       <Field label={t('Role')}>
         <Select value={role} onChange={(e) => setRole(e.target.value as Role)}>
@@ -139,6 +177,7 @@ export function ManagePersonForm({ factoryId, user, onDone }: { factoryId: strin
   const router = useRouter();
   const qc = useQueryClient();
   const [password, setPassword] = useState('');
+  const [phone, setPhone] = useState(() => localMobile(user.phone));
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const refresh = () => {
@@ -146,7 +185,7 @@ export function ManagePersonForm({ factoryId, user, onDone }: { factoryId: strin
     router.refresh();
   };
   const update = useMutation({
-    mutationFn: (body: { status?: 'active' | 'disabled'; role?: Role }) => api.factoryUpdateUser(factoryId, user.user_id, body),
+    mutationFn: (body: { status?: 'active' | 'disabled'; role?: Role; phone?: string | null }) => api.factoryUpdateUser(factoryId, user.user_id, body),
     onSuccess: () => { setNote(t('Saved')); refresh(); },
   });
   const setPw = useMutation({
@@ -166,6 +205,7 @@ export function ManagePersonForm({ factoryId, user, onDone }: { factoryId: strin
       <div className="text-sm">
         <span className="font-medium">{user.username}</span>
         {user.email && <span className="text-muted"> · {user.email}</span>}
+        {user.phone && <span className="text-muted"> · {showMobile(user.phone)}</span>}
         <span className="text-muted"> · {t(user.role)}{disabled ? ` · ${t('disabled')}` : ''}</span>
       </div>
 
@@ -177,6 +217,23 @@ export function ManagePersonForm({ factoryId, user, onDone }: { factoryId: strin
           </Select>
           <span className="text-xs text-muted">{t('Admins can change everything on the dashboard; employees can only look.')}</span>
         </div>
+      </Field>
+
+      <Field label={t('Mobile number')}>
+        <div className="flex gap-2">
+          <MobileInput value={phone} onChange={setPhone} disabled={busy} />
+          <Button
+            type="button"
+            size="sm"
+            className="whitespace-nowrap"
+            disabled={busy || (phone.trim() !== '' && !indianMobile(phone)) || (indianMobile(phone) ?? null) === (user.phone ?? null)}
+            onClick={() => update.mutate({ phone: indianMobile(phone) })}
+          >
+            {!phone.trim() && user.phone ? t('Remove number') : t('Save number')}
+          </Button>
+        </div>
+        {phone.trim() !== '' && !indianMobile(phone) && <p className="text-xs text-red-600">{t('Enter a 10-digit Indian mobile number.')}</p>}
+        <p className="text-xs text-muted">{t('With a mobile number, they can sign in with a code sent to it on WhatsApp.')}</p>
       </Field>
 
       <Field label={t('New password')}>

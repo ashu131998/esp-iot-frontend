@@ -19,6 +19,7 @@ import { fetchAllPages } from '@/lib/fetch-all-pages';
 import { useInfiniteList, type ListPage } from '@/lib/use-infinite-list';
 import type { AuthUser } from '@/lib/auth-types';
 import type { Worker } from '@/lib/types';
+import { showMobile } from '@/lib/indian-mobile';
 
 export function TeamPanel({
   factoryId,
@@ -71,7 +72,7 @@ export function TeamPanel({
         total: r.total,
       })),
     );
-    return allUsers.map((u) => [u.username, u.role, u.status]);
+    return allUsers.map((u) => [u.username, u.phone ? showMobile(u.phone) : '', u.role, u.status]);
   }
 
   return (
@@ -138,7 +139,7 @@ export function TeamPanel({
             {canWriteFactory && <AddPersonButton factoryId={factoryId} />}
             <ExportCsvButton
               filename="factory-users"
-              headers={[t('Username'), t('Role'), t('Status')]}
+              headers={[t('Username'), t('Mobile number'), t('Role'), t('Status')]}
               fetchRows={fetchAllUserRows}
               rowCount={total}
             />
@@ -153,6 +154,7 @@ export function TeamPanel({
               <THead>
                 <TR>
                   <TH>{t('Username')}</TH>
+                  <TH>{t('Mobile number')}</TH>
                   <TH>{t('Role')}</TH>
                   <TH>{t('Status')}</TH>
                   {canWriteFactory && <TH />}
@@ -166,6 +168,7 @@ export function TeamPanel({
                       {/* A company's admin: one account for every factory of the company. */}
                       {u.company_id && <Badge className="ml-2 bg-indigo-50 text-indigo-700">{t('All factories')}</Badge>}
                     </TD>
+                    <TD className="whitespace-nowrap">{u.phone ? showMobile(u.phone) : '—'}</TD>
                     <TD>{t(u.role)}</TD>
                     <TD>{t(u.status)}</TD>
                     {canWriteFactory && (

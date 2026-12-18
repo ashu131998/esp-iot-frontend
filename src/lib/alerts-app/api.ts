@@ -102,3 +102,48 @@ export async function appLogin(body: { email: string; password: string; factory_
   if (!res.ok) throw new AlertsApiError(data.error ?? `Request failed (${res.status})`, res.status, data);
   return { user: data.user ?? null, choose: null };
 }
+
+/** A sign-in code sent on WhatsApp: for how long it works, when another may be asked for; on stage, the code itself. */
+export interface CodeSent {
+  expiresIn: number;
+  resendIn: number;
+  /** Stage only (no WhatsApp there): the code, shown on the page instead of being sent. */
+  testCode: string | null;
+}
+
+async function postSignIn(path: string, body: unknown): Promise<{ res: Response; data: Record<string, unknown> }> {
+  const csrf = await ensureCsrfToken('/api/auth/app-login');
+  const res = await fetchWithSignal(path, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  return { res, data };
+}
+
+/**
+ * Asks for a sign-in code on WhatsApp for a mobile number ("+91…"). The answer is the same whether or
+ * not the number has an account. Throws AlertsApiError when refused (429 carries `retry_after`).
+ */
+export async function sendSignInCode(phone: string): Promise<CodeSent> {
+  const { res, data } = await postSignIn('/api/auth/otp/send', { phone });
+  if (!res.ok) throw new AlertsApiError((data.error as string) ?? `Request failed (${res.status})`, res.status, data);
+  return {
+    expiresIn: Number(data.expires_in) || 300,
+    resendIn: Number(data.resend_in) || 30,
+    testCode: typeof data.test_code === 'string' ? data.test_code : null,
+  };
+}
+
+/**
+ * Signs in with the code sent to the number (and a plant, once chosen). Throws AlertsApiError when
+ * refused (401 carries `tries_left`).
+ */
+export async function signInWithCode(body: { phone: string; code: string; factory_id?: string | null }): Promise<AppLoginResult> {
+  const { res, data } = await postSignIn('/api/auth/otp/verify', body);
+  if (res.status === 409 && Array.isArray(data.choose)) return { user: null, choose: data.choose as Plant[] };
+  if (!res.ok) throw new AlertsApiError((data.error as string) ?? `Request failed (${res.status})`, res.status, data);
+  return { user: (data.user as AuthUser | undefined) ?? null, choose: null };
+}

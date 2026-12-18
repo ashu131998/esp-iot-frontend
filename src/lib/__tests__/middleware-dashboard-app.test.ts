@@ -148,6 +148,17 @@ describe('someone of a factory, signed in', () => {
   });
 });
 
+describe('the devices page (2026-12-18): every signed-in account at /devices', () => {
+  it('a factory\'s people and our staff alike; signed out, the sign-in in place', async () => {
+    for (const who of [worker, owner, { role: 'super_admin' }, { role: 'internal_admin' }]) {
+      expect((await visit(`${APP}/devices`, who)).served, who.role).toBe('/dashboard-app/devices');
+      expect((await visit(`${APP}/devices/`, who)).served).toMatch(/^\/dashboard-app\/devices\/?$/);
+    }
+    expect((await visit(`${APP}/devices`)).served).toBe('/dashboard-app/login');
+    expect((await visit(`${APP}/dashboard-app/devices`, worker)).to).toBe('/');   // its inner address is never shown
+  });
+});
+
 describe('our staff', () => {
   it('pick a factory at /, then use its long addresses (links not plain); no home screen or alerts of their own', async () => {
     expect(await visit(`${APP}/`, staff)).toMatchObject({ status: 200, served: '/dashboard-app/factories', plain: null });

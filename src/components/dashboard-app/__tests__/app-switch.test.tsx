@@ -41,7 +41,8 @@ describe('appOfPath: which app an address of the FloorBeat app opens', () => {
 
   it('not one of the apps: signing in, the staff console, the API, the routes behind the middleware', () => {
     for (const p of ['/login', '/login?next=/', '/signup', '/forgot-password', '/reset-password', '/f/mill/login', '/internal',
-      '/internal/factories', '/admin', '/api/auth/me', '/dashboard-app/home/mill', '/alerts-app', '/ims-app/stock', '/factories', '/_next/x']) {
+      '/internal/factories', '/admin', '/api/auth/me', '/dashboard-app/home/mill', '/alerts-app', '/ims-app/stock', '/factories', '/_next/x',
+      '/devices']) {
       expect(appOfPath(p), p).toBeNull();
     }
   });

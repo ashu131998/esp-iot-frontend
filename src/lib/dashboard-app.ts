@@ -120,7 +120,7 @@ export type AppKind = 'home' | AppTile;
  */
 export function appOfPath(path: string): AppKind | null {
   const p = (path.split(/[?#]/)[0] || '/').replace(/(.)\/+$/, '$1');
-  if (/^\/(?:login|signup|forgot-password|reset-password|f|internal|admin|api|dashboard-app|alerts-app|ims-app|_next)(?:\/|$)/.test(p)) return null;
+  if (/^\/(?:login|signup|forgot-password|reset-password|f|internal|admin|api|dashboard-app|alerts-app|ims-app|_next|devices)(?:\/|$)/.test(p)) return null;
   if (p === '/') return 'home';
   const staff = /^\/factories\/[^/]+(\/.*)?$/.exec(p);
   if (p === '/factories' || (p.startsWith('/factories/') && !staff)) return null;

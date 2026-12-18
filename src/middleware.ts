@@ -275,6 +275,8 @@ export async function middleware(req: NextRequest) {
       return securedRewrite('/dashboard-app/login');
     }
     if (authPage || pathname.startsWith('/internal')) return redirectTo('/');
+    // the devices this account is signed in on, for every account (the owner, 2026-12-18: "device management page")
+    if (/^\/devices\/?$/.test(pathname)) return securedRewrite('/dashboard-app/devices');
     const inbox = pathname.match(/^\/inbox(\/.*)?$/);
     if (isStaffRole(identity.role)) {
       // our staff belong to no factory: the factories at /, then a factory's home screen of apps at its long address

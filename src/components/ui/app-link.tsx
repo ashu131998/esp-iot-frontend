@@ -5,7 +5,13 @@ import type { ComponentProps } from 'react';
 
 import { useInSwapScope, useNavigate } from '@/lib/navigation-context';
 
-type AppLinkProps = Omit<ComponentProps<typeof Link>, 'prefetch'>;
+type AppLinkProps = Omit<ComponentProps<typeof Link>, 'prefetch'> & {
+  /**
+   * A move to another of the FloorBeat app's apps (components/dashboard-app/app-switch.tsx): through navigate()
+   * wherever the link is, so the app's cover shows on the frame of the tap.
+   */
+  switchesApp?: boolean;
+};
 
 /** Whether `href` is a plain path of this site that is another page than the one at `pathname`. */
 export function leadsToAnotherPage(href: string, pathname: string): boolean {
@@ -25,9 +31,9 @@ export function leadsToAnotherPage(href: string, pathname: string): boolean {
  * through navigate(), so the next page's skeleton, or the page itself, shows on the same frame. Elsewhere
  * it is an ordinary client-side link. A click that opens a new tab, or a download, is the browser's as ever.
  */
-export function AppLink({ href, onNavigate, ...props }: AppLinkProps) {
+export function AppLink({ href, onNavigate, switchesApp = false, ...props }: AppLinkProps) {
   const navigate = useNavigate();
-  const swaps = useInSwapScope();
+  const swaps = useInSwapScope() || switchesApp;
   return (
     <Link
       {...props}

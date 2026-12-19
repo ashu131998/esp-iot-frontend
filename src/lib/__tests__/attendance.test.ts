@@ -1,0 +1,387 @@
+/**
+ * The Team app's own rules (lib/attendance.ts) and addresses (lib/attendance-app.ts): how hours are written (a
+ * dash for what is not known, never zero), which month is chosen, the sentence to read first, a worker's fingers,
+ * every state a registration can be in, the refusals the app has words for, and the month's file, which is the
+ * screen's sheet row for row.
+ */
+import { describe, expect, it } from 'vitest';
+
+import { ApiError } from '@/lib/api';
+import {
+  NO_ANSWER_MS, REQUEST_POLL_MS, STATUS_TONE, TODAY_REFRESH_MS, attendanceKeys, canCancel, canRegisterFinger, choiceForMonth, clockHours,
+  dayKeyAt, defaultDayIn, factoryMoment, fingerCounts, fingerNumber, hasSimulatedTerminal, hoursText, isActive, isMonthKey, monthCsvName,
+  monthCsvRows, monthKeyAt, monthName, monthOfChoice, onAnotherDay, refusalOf, registrationPhase, retryAttendance, shiftMonth,
+  subscriptionEnded, todayHeadline, totalHoursText, type MonthSheet, type Terminal, type TerminalRequest,
+} from '@/lib/attendance';
+import {
+  TEAM_BASE, TEAM_INNER, staffTeamBase, teamBaseOf, teamHref, teamPageOf, teamPath, teamTabOf, workerHref,
+} from '@/lib/attendance-app';
+import { hi } from '@/lib/i18n/messages/hi';
+import { makeTranslator } from '@/lib/i18n/translate';
+
+const ist = (day: string, clock: string) => new Date(`${day}T${clock}:00+05:30`);
+const terminal = (over: Partial<Terminal> = {}): Terminal => ({
+  board_id: 'revb-371f98', online: true, last_seen_at: null, sensor_ok: true, fingers: 2, cap: 200, waiting_bytes: 0, clock: 'ok',
+  last_punch_at: null, fw: '2.10.0-base', simulated: false, ...over,
+});
+
+describe('hours', () => {
+  it('whole minutes as hours and minutes; what is not known is a dash, never zero', () => {
+    expect(hoursText(545)).toBe('9 h 5 m');
+    expect(hoursText(45)).toBe('45 m');
+    expect(hoursText(480)).toBe('8 h');
+    expect(hoursText(0)).toBe('0 m');   // a whole stay of no length is a known figure
+    expect(hoursText(null)).toBe('—');
+    expect(hoursText(undefined)).toBe('—');
+  });
+
+  it('in the person\'s language', () => {
+    const { t } = makeTranslator(hi, 'hi');
+    expect(hoursText(545, t)).toBe('9 घं 5 मि');
+    expect(hoursText(null, t)).toBe('—');
+  });
+
+  it('a total with nothing whole to add up is a dash too: unknown hours, not none', () => {
+    expect(totalHoursText({ minutes: 1050 })).toBe('17 h 30 m');
+    expect(totalHoursText({ minutes: 0 })).toBe('—');
+  });
+
+  it('for a sheet\'s cell: hours and minutes with a colon', () => {
+    expect(clockHours(545)).toBe('9:05');
+    expect(clockHours(0)).toBe('0:00');
+    expect(clockHours(59)).toBe('0:59');
+    expect(clockHours(6000)).toBe('100:00');
+    expect(clockHours(-5)).toBe('0:00');
+  });
+});
+
+describe('days and times are the factory\'s', () => {
+  it('the day of a moment in factory time', () => {
+    expect(dayKeyAt('2026-12-06T19:00:00Z')).toBe('2026-12-07');   // 00:30 on the 7th in the factory
+    expect(dayKeyAt(ist('2026-12-07', '23:59'))).toBe('2026-12-07');
+  });
+
+  it('a night shift\'s exit is on another day than its row', () => {
+    expect(onAnotherDay(ist('2026-12-06', '06:10').toISOString(), '2026-12-05')).toBe(true);
+    expect(onAnotherDay(ist('2026-12-05', '22:00').toISOString(), '2026-12-05')).toBe(false);
+    expect(onAnotherDay(null, '2026-12-05')).toBe(false);
+  });
+
+  it('a day and a time typed in the factory\'s clock are that moment; anything else is none', () => {
+    expect(factoryMoment('2026-12-17', '18:00')).toBe(ist('2026-12-17', '18:00').toISOString());
+    expect(factoryMoment('2026-12-17', '')).toBeNull();
+    expect(factoryMoment('', '18:00')).toBeNull();
+    expect(factoryMoment('17-12-2026', '18:00')).toBeNull();
+    expect(factoryMoment('2026-12-17', '6pm')).toBeNull();
+    expect(factoryMoment('2026-13-40', '18:00')).toBeNull();
+  });
+});
+
+describe('months', () => {
+  const NOW = ist('2026-12-18', '15:00');
+
+  it('this month and last month follow the calendar, in factory time', () => {
+    expect(monthKeyAt(NOW)).toBe('2026-12');
+    expect(monthKeyAt(new Date('2026-12-31T19:00:00Z'))).toBe('2027-01');   // already January in the factory
+    expect(monthOfChoice({ kind: 'this' }, NOW)).toBe('2026-12');
+    expect(monthOfChoice({ kind: 'last' }, NOW)).toBe('2026-11');
+    expect(monthOfChoice({ kind: 'last' }, ist('2027-01-03', '09:00'))).toBe('2026-12');
+    expect(monthOfChoice({ kind: 'month', month: '2026-08' }, NOW)).toBe('2026-08');
+  });
+
+  it('a month moved by months, across years', () => {
+    expect(shiftMonth('2026-12', 1)).toBe('2027-01');
+    expect(shiftMonth('2027-01', -1)).toBe('2026-12');
+    expect(shiftMonth('2026-12', -23)).toBe('2025-01');
+    expect(shiftMonth('2026-06', 0)).toBe('2026-06');
+  });
+
+  it('a month picked from the list: this and last month are their own buttons; none after this month', () => {
+    expect(choiceForMonth('2026-12', NOW)).toEqual({ kind: 'this' });
+    expect(choiceForMonth('2026-11', NOW)).toEqual({ kind: 'last' });
+    expect(choiceForMonth('2026-08', NOW)).toEqual({ kind: 'month', month: '2026-08' });
+    expect(choiceForMonth('2027-01', NOW)).toBeNull();
+    for (const bad of ['2026-13', '2026-1', 'december', '', null, undefined, 202612]) expect(choiceForMonth(bad, NOW)).toBeNull();
+  });
+
+  it('month keys, and their names', () => {
+    expect(isMonthKey('2026-12')).toBe(true);
+    for (const bad of ['2026-00', '2026-13', '26-12', '1999-12', null]) expect(isMonthKey(bad)).toBe(false);
+    expect(monthName('2026-12')).toBe('December 2026');
+    expect(monthName('2026-12', 'hi')).toContain('2026');
+    expect(monthName('2026-12', 'hi')).not.toBe('December 2026');
+    expect(monthName('nonsense')).toBe('nonsense');
+  });
+
+  it('a hand entry is first offered for today in this month, else the month\'s first day', () => {
+    expect(defaultDayIn('2026-12', NOW)).toBe('2026-12-18');
+    expect(defaultDayIn('2026-11', NOW)).toBe('2026-11-01');
+  });
+});
+
+describe('the sentence to read first on Today', () => {
+  const counts = (over = {}) => ({ total: 50, in: 42, left: 5, not_come: 3, exit_missing: 0, ...over });
+
+  it('"42 of 50 workers are in"', () => {
+    expect(todayHeadline({ counts: counts(), terminals: [terminal()] })).toEqual({ kind: 'in', tone: 'good', in: 42, total: 50 });
+  });
+
+  it('amber when an exit is missing today; grey when nobody is in', () => {
+    expect(todayHeadline({ counts: counts({ exit_missing: 1 }), terminals: [terminal()] }).tone).toBe('warn');
+    expect(todayHeadline({ counts: counts({ in: 0 }), terminals: [terminal()] }).tone).toBe('idle');
+  });
+
+  it('nobody to count says why: no terminal yet, or no finger registered yet', () => {
+    const none = counts({ total: 0, in: 0, left: 0, not_come: 0 });
+    expect(todayHeadline({ counts: none, terminals: [] })).toEqual({ kind: 'no_terminal', tone: 'idle' });
+    expect(todayHeadline({ counts: none, terminals: [terminal()] })).toEqual({ kind: 'nobody_registered', tone: 'idle' });
+  });
+
+  it('each status has its colour', () => {
+    expect(STATUS_TONE).toEqual({ in: 'good', left: 'idle', not_come: 'warn', exit_missing: 'bad' });
+  });
+});
+
+describe('a worker\'s fingers', () => {
+  const finger = (n: number, state = 'registered') => ({ finger: n, device_id: 't1', state, registered_from: '2026-12-01T04:35:00.000Z' });
+
+  it('how many the terminal holds, and how many are on their way off it', () => {
+    expect(fingerCounts({ fingers: [] })).toEqual({ registered: 0, removing: 0 });
+    expect(fingerCounts({ fingers: [finger(34), finger(35, 'removing')] })).toEqual({ registered: 1, removing: 1 });
+  });
+
+  it('one more can be registered while they work here and have fewer than two on the terminal', () => {
+    expect(canRegisterFinger({ status: 'active', fingers: [] })).toBe(true);
+    expect(canRegisterFinger({ status: 'active', fingers: [finger(34)] })).toBe(true);
+    expect(canRegisterFinger({ status: 'active', fingers: [finger(34), finger(35)] })).toBe(false);
+    expect(canRegisterFinger({ status: 'active', fingers: [finger(34), finger(35, 'removing')] })).toBe(false);   // still on the sensor
+    expect(canRegisterFinger({ status: 'left', fingers: [] })).toBe(false);
+  });
+
+  it('a sensor slot is the worker\'s first finger (even) or second', () => {
+    expect(fingerNumber(34)).toBe(1);
+    expect(fingerNumber(35)).toBe(2);
+    expect(fingerNumber(0)).toBe(1);
+  });
+
+  it('who still works here; whether the terminal is the simulated one', () => {
+    expect(isActive({ status: 'active' })).toBe(true);
+    expect(isActive({ status: 'left' })).toBe(false);
+    expect(hasSimulatedTerminal([terminal()])).toBe(false);
+    expect(hasSimulatedTerminal([terminal(), terminal({ simulated: true })])).toBe(true);
+    expect(hasSimulatedTerminal(undefined)).toBe(false);
+  });
+});
+
+describe('a registration, state by state', () => {
+  const request = (over: Partial<TerminalRequest>): TerminalRequest => ({
+    request_id: 'r_8f3a1c', op: 'enrol', worker_id: 'ravi', finger: 35, state: 'sent', step: null, of: null, reason: null, match: null,
+    match_worker: null, ended: false, until: null, created_at: null, updated_at: null, ...over,
+  });
+
+  it('sent: "Sending to the terminal"; ten seconds with nothing from it: "the terminal did not answer"', () => {
+    expect(registrationPhase(request({ state: 'sent' }), 0)).toEqual({ kind: 'sending' });
+    expect(registrationPhase(request({ state: 'sent' }), NO_ANSWER_MS - 1)).toEqual({ kind: 'sending' });
+    expect(registrationPhase(request({ state: 'sent' }), NO_ANSWER_MS)).toEqual({ kind: 'silent' });
+    expect(NO_ANSWER_MS).toBe(10_000);
+  });
+
+  it('waiting: put the finger on the sensor; a terminal that answers late is no longer "silent"', () => {
+    expect(registrationPhase(request({ state: 'waiting', of: 6 }), 3000)).toEqual({ kind: 'touch', of: 6 });
+    expect(registrationPhase(request({ state: 'waiting' }), 60_000)).toEqual({ kind: 'touch', of: null });
+  });
+
+  it('step: "Reading 2 of 6 taken"', () => {
+    expect(registrationPhase(request({ state: 'step', step: 2, of: 6 }), 8000)).toEqual({ kind: 'reading', step: 2, of: 6 });
+    expect(registrationPhase(request({ state: 'step' }), 8000)).toEqual({ kind: 'reading', step: 0, of: null });
+  });
+
+  it('saved and cancelled', () => {
+    expect(registrationPhase(request({ state: 'saved', ended: true }), 20_000)).toEqual({ kind: 'saved' });
+    expect(registrationPhase(request({ state: 'cancelled', ended: true }), 20_000)).toEqual({ kind: 'cancelled' });
+  });
+
+  it.each([
+    ['timeout', 'no_finger'],
+    ['unclear', 'unclear'],
+    ['busy', 'busy'],
+    ['expired', 'no_answer'],
+    ['not_sent', 'no_answer'],
+    ['clock', 'clock'],
+    ['range', 'sensor'],
+    ['sensor', 'sensor'],
+    ['wet', 'other'],        // a reason newer firmware may send: "it did not work"
+  ])('failed with "%s" is %s', (reason, why) => {
+    expect(registrationPhase(request({ state: 'failed', reason, ended: true }), 20_000)).toEqual({ kind: 'failed', why, owner: null });
+  });
+
+  it('failed with no reason at all, or a state the app does not know: it did not work', () => {
+    expect(registrationPhase(request({ state: 'failed', reason: null }), 0)).toEqual({ kind: 'failed', why: 'other', owner: null });
+    expect(registrationPhase(request({ state: 'done' }), 0)).toEqual({ kind: 'failed', why: 'other', owner: null });
+  });
+
+  it('a finger that is already registered names the worker who owns it', () => {
+    const exists = request({ state: 'failed', reason: 'exists', match: 12, match_worker: { worker_id: 'sita', name: 'Sita' }, ended: true });
+    expect(registrationPhase(exists, 20_000)).toEqual({ kind: 'failed', why: 'exists', owner: 'Sita' });
+    expect(registrationPhase({ ...exists, match_worker: null }, 20_000)).toEqual({ kind: 'failed', why: 'exists', owner: null });
+  });
+
+  it('the server gave up waiting: the terminal did not answer', () => {
+    expect(registrationPhase(request({ state: 'no_answer', ended: true }), 95_000)).toEqual({ kind: 'failed', why: 'no_answer', owner: null });
+  });
+
+  it('it can be cancelled while it is on its way or under way, not once it has ended', () => {
+    expect(canCancel({ kind: 'sending' })).toBe(true);
+    expect(canCancel({ kind: 'silent' })).toBe(true);
+    expect(canCancel({ kind: 'touch', of: 6 })).toBe(true);
+    expect(canCancel({ kind: 'reading', step: 1, of: 6 })).toBe(true);
+    expect(canCancel({ kind: 'saved' })).toBe(false);
+    expect(canCancel({ kind: 'cancelled' })).toBe(false);
+    expect(canCancel({ kind: 'failed', why: 'busy', owner: null })).toBe(false);
+  });
+
+  it('it is asked about every 2 seconds, today every half minute', () => {
+    expect(REQUEST_POLL_MS).toBe(2000);
+    expect(TODAY_REFRESH_MS).toBe(30_000);
+  });
+});
+
+describe('refusals', () => {
+  const refused = (status: number, body: unknown) => new ApiError('said by the server', status, body);
+
+  it.each(['terminal_offline', 'terminal_busy', 'no_free_place', 'consent_missing', 'no_terminal', 'worker_left', 'both_fingers', 'subscription_ended'])(
+    'the app has words for "%s"',
+    (code) => {
+      expect(refusalOf(refused(409, { error: 'x', code }))).toBe(code);
+    },
+  );
+
+  it('any other failure is "other"; no failure is none', () => {
+    expect(refusalOf(refused(409, { error: 'x', code: 'something_new' }))).toBe('other');
+    expect(refusalOf(refused(500, null))).toBe('other');
+    expect(refusalOf(new Error('network'))).toBe('other');
+    expect(refusalOf(null)).toBeNull();
+    expect(refusalOf(undefined)).toBeNull();
+  });
+
+  it('a subscription that has ended is told apart, by its status and code', () => {
+    expect(subscriptionEnded(refused(403, { code: 'subscription_ended' }))).toBe(true);
+    expect(subscriptionEnded(refused(403, { code: 'other' }))).toBe(false);
+    expect(subscriptionEnded(refused(409, { code: 'subscription_ended' }))).toBe(false);
+    expect(subscriptionEnded(null)).toBe(false);
+  });
+
+  it('a refusal is not asked again; a fault of the network or the server is, once', () => {
+    expect(retryAttendance(0, refused(404, null))).toBe(false);
+    expect(retryAttendance(0, refused(403, null))).toBe(false);
+    expect(retryAttendance(0, refused(500, null))).toBe(true);
+    expect(retryAttendance(1, refused(500, null))).toBe(false);
+    expect(retryAttendance(0, new Error('network'))).toBe(true);
+  });
+});
+
+describe('the month\'s file is the screen\'s sheet', () => {
+  const sheet: Pick<MonthSheet, 'rows' | 'totals'> = {
+    rows: [
+      { worker_id: 'gita', name: 'Gita', employee_code: null, role: 'operator', status: 'active', days_present: 0, minutes: 0, incomplete_days: 0 },
+      { worker_id: 'ravi', name: 'Ravi, K.', employee_code: 'E-7', role: 'operator', status: 'active', days_present: 3, minutes: 1050, incomplete_days: 1 },
+      { worker_id: 'sita', name: 'Sita', employee_code: 'E-9', role: 'operator', status: 'left', days_present: 1, minutes: 360, incomplete_days: 0 },
+    ],
+    totals: { workers: 3, days_present: 4, minutes: 1410, incomplete_days: 1 },
+  };
+
+  it('one row per worker in the screen\'s order, then the totals; hours twice (9:05 and minutes)', () => {
+    expect(monthCsvRows(sheet)).toEqual([
+      ['', 'Gita', 0, '0:00', 0, 0],
+      ['E-7', 'Ravi, K.', 3, '17:30', 1050, 1],
+      ['E-9', 'Sita', 1, '6:00', 360, 0],
+      ['', 'Total', 4, '23:30', 1410, 1],
+    ]);
+  });
+
+  it('every figure in the file is the sheet\'s own, and the totals are the sums of the rows', () => {
+    const rows = monthCsvRows(sheet, 'कुल');
+    const body = rows.slice(0, -1);
+    const total = rows[rows.length - 1];
+    expect(total[1]).toBe('कुल');
+    expect(body.map((r) => r[2])).toEqual(sheet.rows.map((r) => r.days_present));
+    expect(body.map((r) => r[4])).toEqual(sheet.rows.map((r) => r.minutes));
+    expect(body.reduce((sum, r) => sum + Number(r[2]), 0)).toBe(total[2]);
+    expect(body.reduce((sum, r) => sum + Number(r[4]), 0)).toBe(total[4]);
+    expect(body.reduce((sum, r) => sum + Number(r[5]), 0)).toBe(total[5]);
+  });
+
+  it('an empty month is the totals row alone; the file is named by factory and month', () => {
+    expect(monthCsvRows({ rows: [], totals: { workers: 0, days_present: 0, minutes: 0, incomplete_days: 0 } })).toEqual([['', 'Total', 0, '0:00', 0, 0]]);
+    expect(monthCsvName('inani-marbles', '2026-12')).toBe('attendance-inani-marbles-2026-12.csv');
+  });
+});
+
+describe('what is asked for is kept by factory', () => {
+  it('every list of a factory is under one key, so a change refreshes them all', () => {
+    const all = attendanceKeys.all('f1');
+    for (const key of [attendanceKeys.today('f1'), attendanceKeys.workers('f1'), attendanceKeys.toFix('f1'), attendanceKeys.month('f1', '2026-12'), attendanceKeys.workerDays('f1', 'w1', '2026-12')]) {
+      expect(key.slice(0, all.length)).toEqual([...all]);
+    }
+    expect(attendanceKeys.today('f2').slice(0, 2)).not.toEqual([...all]);
+    // a registration being watched is not one of them: a refresh of the lists never restarts it
+    expect(attendanceKeys.request('f1', 'r_1').slice(0, 2)).not.toEqual([...all]);
+  });
+});
+
+describe('the Team app\'s addresses', () => {
+  it('its base: /attendance for the factory\'s people, the factory\'s long address for our staff, the inner one', () => {
+    expect(TEAM_BASE).toBe('/attendance');
+    expect(TEAM_INNER).toBe('/attendance-app');
+    expect(staffTeamBase('shree-mills')).toBe('/factories/shree-mills/attendance');
+    expect(staffTeamBase('a b')).toBe('/factories/a%20b/attendance');
+    expect(teamBaseOf('/attendance/workers')).toBe('/attendance');
+    expect(teamBaseOf('/factories/shree-mills/attendance/month')).toBe('/factories/shree-mills/attendance');
+    expect(teamBaseOf('/attendance-app')).toBe('/attendance-app');
+    for (const other of ['/', '/inbox', '/team', '/attendances', '/factories/shree-mills/team', '/factories/a/b/attendance', null, undefined]) {
+      expect(teamBaseOf(other), String(other)).toBeNull();
+    }
+  });
+
+  it('an address without its base', () => {
+    expect(teamPath('/attendance')).toBe('/');
+    expect(teamPath('/attendance/')).toBe('/');
+    expect(teamPath('/attendance/workers/wkr-1?month=2026-11')).toBe('/workers/wkr-1');
+    expect(teamPath('/factories/shree-mills/attendance/to-fix')).toBe('/to-fix');
+    expect(teamPath('/attendance-app/month')).toBe('/month');
+    expect(teamPath('/overview')).toBeNull();
+  });
+
+  it('which page an address is, under any of its bases', () => {
+    expect(teamPageOf('/attendance')).toEqual({ page: 'today' });
+    expect(teamPageOf('/attendance/workers')).toEqual({ page: 'workers' });
+    expect(teamPageOf('/attendance/workers/wkr-1a2b')).toEqual({ page: 'worker', workerId: 'wkr-1a2b' });
+    expect(teamPageOf('/attendance/workers/a%20b')).toEqual({ page: 'worker', workerId: 'a b' });
+    expect(teamPageOf('/attendance/to-fix')).toEqual({ page: 'to-fix' });
+    expect(teamPageOf('/factories/shree-mills/attendance/month')).toEqual({ page: 'month' });
+    expect(teamPageOf('/attendance-app/workers/')).toEqual({ page: 'workers' });
+    for (const none of ['/attendance/settings', '/attendance/workers/a/b', '/attendance/workers/%E0%A4%A', '/inbox', null]) {
+      expect(teamPageOf(none), String(none)).toBeNull();
+    }
+  });
+
+  it('a worker\'s month is under the Workers tab; an address that is no page is Attendance', () => {
+    expect(teamTabOf({ page: 'today' })).toBe('today');
+    expect(teamTabOf({ page: 'worker', workerId: 'w1' })).toBe('workers');
+    expect(teamTabOf({ page: 'workers' })).toBe('workers');
+    expect(teamTabOf({ page: 'to-fix' })).toBe('to-fix');
+    expect(teamTabOf({ page: 'month' })).toBe('month');
+    expect(teamTabOf(null)).toBe('today');
+  });
+
+  it('links under a base', () => {
+    expect(teamHref('/attendance', '/')).toBe('/attendance');
+    expect(teamHref('/attendance', '/workers')).toBe('/attendance/workers');
+    expect(teamHref('/attendance/', 'month')).toBe('/attendance/month');
+    expect(teamHref('/factories/shree-mills/attendance', '/to-fix')).toBe('/factories/shree-mills/attendance/to-fix');
+    expect(teamHref('/attendance', '?month=2026-11')).toBe('/attendance?month=2026-11');
+    expect(workerHref('/attendance', 'wkr-1a2b')).toBe('/attendance/workers/wkr-1a2b');
+    expect(workerHref('/attendance', 'wkr-1a2b', '2026-11')).toBe('/attendance/workers/wkr-1a2b?month=2026-11');
+    expect(workerHref('/factories/m/attendance', 'a b', null)).toBe('/factories/m/attendance/workers/a%20b');
+  });
+});

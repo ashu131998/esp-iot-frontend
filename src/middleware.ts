@@ -265,6 +265,9 @@ export async function middleware(req: NextRequest) {
     if (alertsInner) return redirectTo(`/inbox${alertsInner[1] ?? ''}`);
     const stockInner = pathname.match(/^\/ims-app(\/.*)?$/);
     if (stockInner) return redirectTo(`/ims${stockInner[1] ?? ''}`);
+    // the Team app's (attendance) at /attendance
+    const teamInner = pathname.match(/^\/attendance-app(\/.*)?$/);
+    if (teamInner) return redirectTo(`/attendance${teamInner[1] ?? ''}`);
     if (pathname === '/reset-password' || pathname === '/reset-password/') return secured();
     const long = pathname.match(/^\/(f|factories)\/([^/]+)(\/.*)?$/);
     const authPage = /^\/(login|signup|forgot-password)\/?$/.test(pathname);
@@ -296,6 +299,13 @@ export async function middleware(req: NextRequest) {
           if (/^\/login\/?$/.test(page)) return redirectTo(`/factories/${long[2]}/apps`);
           requestHeaders.set(STAFF_FACTORY_HEADER, decodeSegment(long[2]));
           return securedRewrite(`/ims-app${page}`);
+        }
+        // its Team app (attendance from the fingerprint terminal, 2026-12-18): the factory people's own screens,
+        // for the factory named in the address; there only while attendance is on for it (the app's layout)
+        const team = rest.match(/^\/attendance(\/.*)?$/);
+        if (team) {
+          requestHeaders.set(STAFF_FACTORY_HEADER, decodeSegment(long[2]));
+          return securedRewrite(`/attendance-app${team[1] && team[1] !== '/' ? team[1] : ''}`);
         }
         // its alerts: the Alerts app of its own too (the owner, 2026-11-28), the factory's alerts and their
         // settings; the dashboard's Alerts page leads there (in the staff console it stays the dashboard's)
@@ -334,6 +344,10 @@ export async function middleware(req: NextRequest) {
       if (/^\/login\/?$/.test(page)) return redirectTo('/');
       return securedRewrite(`/ims-app${page}`);
     }
+    // the Team app (attendance and the factory's workers) is an app of its own here too: its screens at
+    // /attendance, /attendance/workers…, served from /attendance-app/… inside
+    const team = pathname.match(/^\/attendance(\/.*)?$/);
+    if (team) return securedRewrite(`/attendance-app${team[1] && team[1] !== '/' ? team[1] : ''}`);
     if (long) {
       // their own factory's long address: the same page at its plain address (the factory's apps, where its own
       // address leads, lib/one-app.ts: their home screen at /); another factory's: their home screen

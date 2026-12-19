@@ -71,7 +71,7 @@
         <p class="eyebrow">Security</p>
         <h1 class="page-title">Security at FloorBeat</h1>
         <p class="lead">How we protect your factory's data: where it lives, how it travels, who can reach it, and what we do when something goes wrong. Written for purchasing and IT teams.</p>
-        <p class="legal-date">Last updated: 17 November 2026</p>
+        <p class="legal-date">Last updated: 18 December 2026</p>
       </div>
     </section>
 
@@ -101,7 +101,7 @@
             <ul>
               <li>Hosted in Germany (Hetzner), with a standby copy of the database and encrypted backups in Cloudflare R2; restores are tested.</li>
               <li>Everything travels encrypted: browsers over HTTPS, boards over TLS with our certificate pinned, software updates signed.</li>
-              <li>Passwords hashed with bcrypt, short-lived sign-in tokens, at most three devices per account, sign-in rate limiting.</li>
+              <li>Passwords hashed with bcrypt, short-lived sign-in tokens, a list of the devices each account is signed in on, sign-in rate limiting.</li>
               <li>Each factory at its own address and in its own data; staff actions logged.</li>
               <li>We hold little personal data, and say exactly what in our <a href="/privacy">Privacy Policy</a>.</li>
               <li>Not yet: two-step sign-in, a certification such as ISO 27001. Both are on our list, and we say so rather than pretend.</li>
@@ -127,8 +127,8 @@
           <h2 id="accounts">3. Accounts and sign-in</h2>
           <ul class="legal-list">
             <li>Passwords are stored as bcrypt hashes, never readable by anyone at FloorBeat. At least 8 characters.</li>
-            <li>A sign-in gives a short-lived access token (15 minutes) and a renewal token (7 days, replaced at every use). Both live in httpOnly, secure cookies; forms carry a CSRF token.</li>
-            <li>At most three devices per account at a time (a computer, a phone's browser, the FloorBeat Alerts app): a fourth sign-in ends the one used longest ago.</li>
+            <li>A sign-in gives a short-lived access token (15 minutes) and a renewal token (30 days from its last use, replaced at every use). Both live in httpOnly, secure cookies; forms carry a CSRF token.</li>
+            <li>Every device an account is signed in on is listed in the app (Devices), with when it signed in and when it was last used. Any of them can be signed out from there at once, and a sign-in not used for 30 days ends by itself.</li>
             <li>Sign-in attempts are rate-limited; a forgotten password is reset through an emailed link that works once and expires in 30 minutes.</li>
             <li>A password change or an account's removal signs it out everywhere.</li>
           </ul>

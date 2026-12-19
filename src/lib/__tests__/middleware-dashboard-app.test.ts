@@ -133,6 +133,25 @@ describe('someone of a factory, signed in', () => {
     expect((await visit(`${APP}/ims/stock`, staff)).to).toBe('/');
   });
 
+  it('the Team app (attendance) is an app of its own too, at /attendance (2026-12-18)', async () => {
+    expect(await visit(`${APP}/attendance`, worker)).toMatchObject({ status: 200, to: null, served: '/attendance-app', plain: null, staffFactory: null });
+    expect((await visit(`${APP}/attendance/`, worker)).served).toMatch(/^\/attendance-app\/?$/);
+    expect((await visit(`${APP}/attendance/workers`, owner)).served).toBe('/attendance-app/workers');
+    expect((await visit(`${APP}/attendance/workers/wkr-1a2b?month=2026-11`, owner)).served).toBe('/attendance-app/workers/wkr-1a2b?month=2026-11');
+    expect((await visit(`${APP}/attendance/to-fix`, worker)).served).toBe('/attendance-app/to-fix');
+    expect((await visit(`${APP}/attendance/month`, worker)).served).toBe('/attendance-app/month');
+    // the inner address is never shown; a long one of their factory becomes the plain one
+    expect((await visit(`${APP}/attendance-app/workers`, worker)).to).toBe('/attendance/workers');
+    expect((await visit(`${APP}/attendance-app`, worker)).to).toBe('/attendance');
+    expect((await visit(`${APP}/factories/shree-mills/attendance/month`, worker)).to).toBe('/attendance/month');
+    expect((await visit(`${APP}/factories/other-mill/attendance`, worker)).to).toBe('/');
+    // signed out: the app's sign-in in place; our staff: no factory of their own here
+    expect((await visit(`${APP}/attendance`)).served).toBe('/dashboard-app/login');
+    expect((await visit(`${APP}/attendance`, staff)).to).toBe('/');
+    // the dashboard's own Team page is another thing, and stays where it was
+    expect((await visit(`${APP}/team`, owner)).served).toBe('/factories/shree-mills/team');
+  });
+
   it('signed out, the home screen and the alerts show the app\'s sign-in in place', async () => {
     for (const path of ['/', '/inbox', '/inbox/alerts/ntf-1', '/overview']) {
       expect((await visit(`${APP}${path}`)).served, path).toBe('/dashboard-app/login');
@@ -189,6 +208,22 @@ describe('our staff, a factory picked (2026-11-27: its list of apps next, on a c
     expect((await visit(`${APP}/factories/shree-mills/ims`, staff)).to).toBe('/factories/shree-mills/ims/stock');
     expect((await visit(`${APP}/factories/shree-mills/ims/login`, staff)).to).toBe('/factories/shree-mills/apps');
     expect(await visit(`${APP}/factories/shree-mills/energy`, staff)).toMatchObject({ status: 200, served: null, staffFactory: null });
+  });
+
+  it('its Team app is the factory people\'s own, for that factory: the address names it', async () => {
+    expect(await visit(`${APP}/factories/shree-mills/attendance`, staff)).toMatchObject({
+      status: 200, served: '/attendance-app', staffFactory: 'shree-mills', plain: null,
+    });
+    expect(await visit(`${APP}/factories/shree-mills/attendance/workers/wkr-1a2b?month=2026-11`, staff)).toMatchObject({
+      served: '/attendance-app/workers/wkr-1a2b?month=2026-11', staffFactory: 'shree-mills',
+    });
+    expect((await visit(`${APP}/factories/shree-mills/attendance/to-fix`, staff)).served).toBe('/attendance-app/to-fix');
+    expect((await visit(`${APP}/factories/shree-mills/attendance/month/`, staff)).served).toMatch(/^\/attendance-app\/month\/?$/);
+    // the factory the browser names in a header of its own is never taken
+    const forged = await visit(`${APP}/factories/shree-mills/attendance`, { ...staff, headers: { [STAFF_FACTORY_HEADER]: 'other-mill' } });
+    expect(forged.staffFactory).toBe('shree-mills');
+    const asWorker = await visit(`${APP}/attendance`, { ...worker, headers: { [STAFF_FACTORY_HEADER]: 'other-mill' } });
+    expect(asWorker.staffFactory).toBeNull();
   });
 
   it('its Alerts is the Alerts app of its own, for that factory (2026-11-28): its alerts, its settings; the dashboard\'s page leads there', async () => {

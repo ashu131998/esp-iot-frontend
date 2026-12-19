@@ -17,6 +17,13 @@ export interface BoardChannel {
 export interface BoardSettings {
   channels: BoardChannel[];
   thresholds: { on_amps: number; confirm_samples: number };
+  /** An attendance terminal's own options (the server keeps them through every save; this page does not edit them). */
+  att?: { repeat_s: number; max_h: number };
+}
+
+/** What a terminal starts with when it is claimed: no sensor channel (it has none), the usual thresholds. */
+export function terminalBoardSettings(): BoardSettings {
+  return { channels: [], thresholds: defaultBoardSettings().thresholds };
 }
 
 export const CHANNEL_SLOTS = ['I1', 'I2', 'I3', 'I4', 'P1', 'P2', 'T1', 'T2', 'V1', 'V2'] as const;
@@ -58,10 +65,13 @@ export function freeSlots(settings: BoardSettings): string[] {
   return CHANNEL_SLOTS.filter((s) => !used.has(s));
 }
 
-/** What is wrong with the settings, as messages (empty: good to send). */
-export function settingsProblems(settings: BoardSettings): string[] {
+/**
+ * What is wrong with the settings, as messages (empty: good to send). An attendance terminal (`terminal`) needs no
+ * sensor channel: its fingerprint sensor is not one.
+ */
+export function settingsProblems(settings: BoardSettings, { terminal = false }: { terminal?: boolean } = {}): string[] {
   const problems: string[] = [];
-  if (settings.channels.length === 0) problems.push('Add at least one sensor channel.');
+  if (settings.channels.length === 0 && !terminal) problems.push('Add at least one sensor channel.');
   const seen = new Set<string>();
   for (const c of settings.channels) {
     if (seen.has(c.slot)) problems.push(`Slot ${c.slot} is used twice.`);

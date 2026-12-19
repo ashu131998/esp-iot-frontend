@@ -10,6 +10,10 @@ import { dropReason, signalWord } from '@/lib/wifi';
 
 export interface BoardBeat {
   fw?: string;
+  /** An attendance terminal (firmware 2.10): its fingerprint sensor answers (1) or has gone quiet (0); fingers stored; its room. */
+  fp?: number;
+  fp_n?: number;
+  fp_cap?: number;
   uptime_s?: number;
   synced?: boolean;
   /** Where its time comes from (firmware 2.1.1+): none, estimated, ntp or server. */
@@ -335,6 +339,16 @@ export function isRescueBox(b: Pick<AdminBoard, 'kind' | 'beat'>): boolean {
  */
 export function isCamera(b: Pick<AdminBoard, 'kind' | 'beat'>): boolean {
   return b.kind === 'cam' || b.beat?.hw === 'cam';
+}
+
+/**
+ * An attendance terminal: a board with a fingerprint sensor (it says `fp` in its heartbeats), or one already set up
+ * as one (its settings carry `att`). It needs no sensor channel, and it moves to another factory only while it is on
+ * air with nothing waiting to be sent (the server refuses otherwise).
+ */
+export function isTerminal(b: { beat?: BoardBeat | null; settings?: { att?: unknown } | null }): boolean {
+  const fp = b.beat?.fp;
+  return fp === 0 || fp === 1 || (typeof b.settings?.att === 'object' && b.settings?.att !== null);
 }
 
 /** A rescue box's own WiFi: its name, with the boards on it now and the lists it handed out. */

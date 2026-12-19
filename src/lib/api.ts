@@ -64,6 +64,9 @@ import { boardWifiPath, type BoardWifi, type BoardWifiAction, type WifiScope } f
 import { livePath, type LiveScope, type LiveStart, type LiveStatus } from '@/lib/live';
 import type { ResultsResponse, ResultsSettings, SetupProgress, StopFollowUp } from '@/lib/results';
 import type { StopSummary } from '@/lib/stop-summary';
+import type {
+  AttendanceToday, AttendanceWorkers, CorrectionBody, MonthSheet, TerminalRequest, ToFix, WorkerDays, WorkerFinger,
+} from '@/lib/attendance';
 import type { CameraEvent, CamerasResponse, CamSettings, CamSettingsBody } from '@/lib/cameras';
 import type { PeriodBody, SubscriptionPeriod, SubscriptionResponse } from '@/lib/subscriptions';
 import type {
@@ -635,8 +638,12 @@ export const api = {
       ...options,
     }),
 
+  /**
+   * Delete a worker. One with attendance on record (or in a factory with the Team app on) is never deleted: they
+   * are kept and marked as left, and the answer says so ({ left: true }); else nothing comes back.
+   */
   deleteWorker: (factoryId: string, workerId: string, options?: ApiRequestOptions) =>
-    request<void>(`/v1/factories/${factoryId}/workers/${workerId}`, {
+    request<{ worker_id: string; status: string; left: true } | undefined>(`/v1/factories/${factoryId}/workers/${workerId}`, {
       method: 'DELETE',
       ...options,
     }),
@@ -799,6 +806,75 @@ export const api = {
       `/v1/factories/${factoryId}/stop-summary?day=${encodeURIComponent(params.day)}${params.limit ? `&limit=${params.limit}` : ''}`,
       options,
     ),
+
+  // ── Team: attendance from the fingerprint terminal, and the factory's workers (lib/attendance.ts) ──
+  // Every call answers 404 while the factory's Attendance switch is off, 403 `subscription_ended` after its
+  // subscription has ended; a refusal the app says in plain words carries a `code`.
+  /** Today: the counts and one row per worker. */
+  attendanceToday: (factoryId: string, options?: ApiRequestOptions) =>
+    request<AttendanceToday>(`/v1/factories/${factoryId}/attendance/today`, options),
+
+  /** Each worker with their fingers and consent, and the factory's terminals. */
+  attendanceWorkers: (factoryId: string, options?: ApiRequestOptions) =>
+    request<AttendanceWorkers>(`/v1/factories/${factoryId}/attendance/workers`, options),
+
+  /** Start registering a finger: the request to poll. `consent: true` records the worker's consent with it. */
+  attendanceRegisterFinger: (factoryId: string, workerId: string, body: { consent?: true; board_id?: string } = {}, options?: ApiRequestOptions) =>
+    request<{ request: TerminalRequest }>(`/v1/factories/${factoryId}/attendance/workers/${encodeURIComponent(workerId)}/fingers`, {
+      method: 'POST', body: JSON.stringify(body), ...options,
+    }),
+
+  /** Start removing a finger: it is "removing" until the terminal confirms. */
+  attendanceRemoveFinger: (factoryId: string, workerId: string, finger: number, options?: ApiRequestOptions) =>
+    request<{ finger: WorkerFinger; sent: boolean }>(`/v1/factories/${factoryId}/attendance/workers/${encodeURIComponent(workerId)}/fingers/${finger}`, {
+      method: 'DELETE', ...options,
+    }),
+
+  /** The worker left: kept and marked, their fingers taken off the terminal. */
+  attendanceWorkerLeft: (factoryId: string, workerId: string, options?: ApiRequestOptions) =>
+    request<{ worker_id: string; status: string; fingers_removing: number[] }>(`/v1/factories/${factoryId}/attendance/workers/${encodeURIComponent(workerId)}/left`, {
+      method: 'POST', body: '{}', ...options,
+    }),
+
+  /** A worker's days of a month ('YYYY-MM'), with stays and marks. */
+  attendanceWorkerDays: (factoryId: string, workerId: string, month: string, options?: ApiRequestOptions) =>
+    request<WorkerDays>(`/v1/factories/${factoryId}/attendance/workers/${encodeURIComponent(workerId)}/days?month=${encodeURIComponent(month)}`, options),
+
+  /** Where a registration or a removal stands. */
+  attendanceRequest: (factoryId: string, requestId: string, options?: ApiRequestOptions) =>
+    request<{ request: TerminalRequest }>(`/v1/factories/${factoryId}/attendance/requests/${encodeURIComponent(requestId)}`, options),
+
+  /** Stop a registration on the terminal. */
+  attendanceCancelRequest: (factoryId: string, requestId: string, options?: ApiRequestOptions) =>
+    request<{ request: TerminalRequest }>(`/v1/factories/${factoryId}/attendance/requests/${encodeURIComponent(requestId)}/cancel`, {
+      method: 'POST', body: '{}', ...options,
+    }),
+
+  /** A correction by hand, with its reason: an entry or exit added, a punch turned, cancelled or given to a worker. */
+  attendanceCorrect: (factoryId: string, body: CorrectionBody, options?: ApiRequestOptions) =>
+    request<{ correction: { correction_id: number; kind: string } }>(`/v1/factories/${factoryId}/attendance/corrections`, {
+      method: 'POST', body: JSON.stringify(body), ...options,
+    }),
+
+  /** What an admin has to put right. */
+  attendanceToFix: (factoryId: string, options?: ApiRequestOptions) =>
+    request<ToFix>(`/v1/factories/${factoryId}/attendance/to-fix`, options),
+
+  /** The month's sheet: one row per worker. */
+  attendanceMonth: (factoryId: string, month: string, options?: ApiRequestOptions) =>
+    request<MonthSheet>(`/v1/factories/${factoryId}/attendance/month?month=${encodeURIComponent(month)}`, options),
+
+  /** The same sheet for its file: this call is what the audit log records, so the file is built from its answer alone. */
+  attendanceMonthDownload: (factoryId: string, month: string, options?: ApiRequestOptions) =>
+    request<MonthSheet>(`/v1/factories/${factoryId}/attendance/month/download`, {
+      method: 'POST', body: JSON.stringify({ month }), ...options,
+    }),
+
+  /** Stage only: a touch on the simulated terminal, as this worker. */
+  attendanceSimTouch: (factoryId: string, body: { worker_id: string } | { finger: number }, options?: ApiRequestOptions) =>
+    request<{ board_id: string; finger: number }>(`/v1/factories/${factoryId}/attendance/sim/touch`, {
+      method: 'POST', body: JSON.stringify(body), ...options,
+    }),
 
   // ── Results: what the service gave the factory back ───────────────────────────────
   /** A month's results ('YYYY-MM'; this month when left out). Rupees only for admins and staff. */

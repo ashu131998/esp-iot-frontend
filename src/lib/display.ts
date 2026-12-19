@@ -138,11 +138,12 @@ export function sidebarGroups<T extends { slug: string }>(tabs: readonly T[]): A
 }
 
 /**
- * Our other apps that are pages of the dashboard too (the IMS): shown only when the factory's display says on.
- * A server that says nothing (one from before the IMS) never shows them. Which factories have it on, and the
- * default for a new one, is the backend's (query-api display.js `ims`).
+ * Our other apps (the IMS, which is a page of the dashboard too; the Team app, attendance from a fingerprint
+ * terminal): shown only when the factory's display says on. A server that says nothing (one from before them)
+ * never shows them. Which factories have each on, and the default for a new one, is the backend's (query-api
+ * display.js `ims`, `attendance`).
  */
-export const APP_PAGES: ReadonlySet<string> = new Set(['ims']);
+export const APP_PAGES: ReadonlySet<string> = new Set(['ims', 'attendance']);
 
 /** Whether a page of the factory is on: an app page only when switched on, the rest unless switched off. */
 export function pageOn(display: Display | null | undefined, slug: string): boolean {

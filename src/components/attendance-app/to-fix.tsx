@@ -1,0 +1,188 @@
+'use client';
+
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+
+import { AddEntrySheet, AssignPunchSheet, ReasonSheet } from '@/components/attendance-app/correction-sheets';
+import { LoadProblem } from '@/components/attendance-app/parts';
+import { RegisterFingerSheet, type RegisterFor } from '@/components/attendance-app/register-finger';
+import { ListSkeleton } from '@/components/attendance-app/skeletons';
+import { useTeam } from '@/components/attendance-app/team-context';
+import { Button } from '@/components/ui/button';
+import { ListGroup, SummaryCard } from '@/components/ui/simple';
+import { api } from '@/lib/api';
+import {
+  TO_FIX_REFRESH_MS, attendanceKeys, fingerNumber, retryAttendance, type EntryMissing, type ExitMissing, type LostFinger, type ToFix,
+  type UnknownPunch,
+} from '@/lib/attendance';
+import { useAuth } from '@/lib/auth-context';
+import { dayKeyToDate, formatDateTime, formatFullDate, formatWeekdayDayMonth } from '@/lib/format';
+import { useT } from '@/lib/i18n/context';
+import { JUST_FETCHED_MS } from '@/lib/query-freshness';
+
+type Open =
+  | { kind: 'add'; worker: { worker_id: string; name: string }; day: string; dir: 'in' | 'out' }
+  | { kind: 'assign'; punch: UnknownPunch }
+  | { kind: 'drop'; punch: UnknownPunch }
+  | { kind: 'register'; worker: RegisterFor }
+  | null;
+
+/**
+ * What an admin has to put right (the Team app's third tab), since the first of last month:
+ *   entries with no exit, and exits with no entry   Complete: add what is missing, with a reason
+ *   punches from fingers nobody owned               Assign to a worker, or say it does not count
+ *   fingers the terminal no longer holds            Register again
+ * Each is done in a sheet. Nothing here is ever hidden by time: a forgotten exit stays until someone completes it.
+ * Everyone else of the factory reads the same lists without the buttons.
+ */
+export function TeamToFix() {
+  const { factoryId } = useTeam();
+  const { t, locale } = useT();
+  const { canWriteFactory } = useAuth();
+  const [open, setOpen] = useState<Open>(null);
+  const query = useQuery({
+    queryKey: attendanceKeys.toFix(factoryId),
+    queryFn: ({ signal }) => api.attendanceToFix(factoryId, { signal }),
+    staleTime: JUST_FETCHED_MS,
+    refetchInterval: TO_FIX_REFRESH_MS,
+    refetchOnWindowFocus: true,
+    retry: retryAttendance,
+  });
+  // who has given their consent already: a finger registered again asks for none
+  const workers = useQuery({
+    queryKey: attendanceKeys.workers(factoryId),
+    queryFn: ({ signal }) => api.attendanceWorkers(factoryId, { signal }),
+    enabled: canWriteFactory && (query.data?.fingers_lost.length ?? 0) > 0,
+    staleTime: JUST_FETCHED_MS,
+    retry: retryAttendance,
+  });
+  const data = query.data;
+  if (!data) {
+    return query.isError
+      ? <LoadProblem error={query.error} words={t('Could not load what is to fix.')} onRetry={() => query.refetch()} />
+      : <ListSkeleton />;
+  }
+  if (data.total === 0) {
+    return <SummaryCard tone="good" title={t('Nothing to fix')} subtitle={t('Every entry has its exit, and every punch its worker.')} />;
+  }
+  const registerAgain = (f: LostFinger) => {
+    const known = workers.data?.workers.find((w) => w.worker_id === f.worker_id);
+    // they registered before, so their consent is on record: nothing to ask again
+    setOpen({ kind: 'register', worker: known ?? { worker_id: f.worker_id, name: f.name, consent: { at: f.lost_at ?? '', by: null } } });
+  };
+  return (
+    <div className="space-y-5">
+      <Headline fix={data} />
+
+      {data.exits_missing.length + data.entries_missing.length > 0 && (
+        <ListGroup title={t('Missing exits and entries')} count={data.exits_missing.length + data.entries_missing.length}>
+          {data.exits_missing.map((x) => (
+            <Missing key={`out-${x.worker_id}-${x.in.at}`} item={x} canWrite={canWriteFactory} onComplete={() => setOpen({ kind: 'add', worker: x, day: x.day, dir: 'out' })} />
+          ))}
+          {data.entries_missing.map((x) => (
+            <Missing key={`in-${x.worker_id}-${x.out.at}`} item={x} canWrite={canWriteFactory} onComplete={() => setOpen({ kind: 'add', worker: x, day: x.day, dir: 'in' })} />
+          ))}
+        </ListGroup>
+      )}
+
+      {data.unknown_punches.length > 0 && (
+        <ListGroup title={t('Punches from unknown fingers')} count={data.unknown_punches.length}>
+          {data.unknown_punches.map((p) => (
+            <div key={p.punch_id} className="px-4 py-3.5" data-punch={p.punch_id}>
+              <p className="flex items-baseline justify-between gap-3">
+                <span className="font-medium text-foreground">{formatDateTime(p.at, locale)}</span>
+                <span className="shrink-0 text-sm text-muted">{p.dir === 'in' ? t('Entry') : t('Exit')}</span>
+              </p>
+              <p className="text-sm text-muted">
+                {t('A finger no worker owned then (place {place} on the terminal).', { place: Math.floor(p.finger / 2) + 1 })}
+                {p.uncertain && <span className="ml-1 text-amber-700">{t('Time not certain')}</span>}
+              </p>
+              {canWriteFactory && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button type="button" size="sm" className="h-9" onClick={() => setOpen({ kind: 'assign', punch: p })}>{t('Assign to a worker')}</Button>
+                  <Button type="button" variant="ghost" size="sm" className="h-9 border text-red-600" onClick={() => setOpen({ kind: 'drop', punch: p })}>{t('Do not count')}</Button>
+                </div>
+              )}
+            </div>
+          ))}
+        </ListGroup>
+      )}
+
+      {data.fingers_lost.length > 0 && (
+        <ListGroup title={t('Fingers to register again')} count={data.fingers_lost.length}>
+          {data.fingers_lost.map((f) => (
+            <div key={`${f.worker_id}-${f.finger}`} className="px-4 py-3.5" data-lost={f.finger}>
+              <p className="font-medium text-foreground">{f.name}</p>
+              <p className="text-sm text-muted">
+                {f.lost_at
+                  ? t('Finger {n} is no longer on the terminal (since {date}).', { n: fingerNumber(f.finger), date: formatFullDate(f.lost_at, locale) })
+                  : t('Finger {n} is no longer on the terminal.', { n: fingerNumber(f.finger) })}
+              </p>
+              {canWriteFactory && (
+                <Button type="button" size="sm" className="mt-2 h-9" onClick={() => registerAgain(f)}>{t('Register again')}</Button>
+              )}
+            </div>
+          ))}
+        </ListGroup>
+      )}
+
+      {open?.kind === 'add' && <AddEntrySheet worker={open.worker} day={open.day} dir={open.dir} onClose={() => setOpen(null)} />}
+      {open?.kind === 'assign' && (
+        <AssignPunchSheet
+          punchId={open.punch.punch_id}
+          when={open.punch.dir === 'in'
+            ? t('An entry at {time}.', { time: formatDateTime(open.punch.at, locale) })
+            : t('An exit at {time}.', { time: formatDateTime(open.punch.at, locale) })}
+          onClose={() => setOpen(null)}
+        />
+      )}
+      {open?.kind === 'drop' && (
+        <ReasonSheet
+          title={t('Do not count')}
+          what={t('The punch at {time} will no longer count. It is kept as the terminal recorded it.', { time: formatDateTime(open.punch.at, locale) })}
+          label={t('Do not count')}
+          danger
+          body={(reason) => ({ kind: 'cancel', punch_id: open.punch.punch_id, reason })}
+          onClose={() => setOpen(null)}
+        />
+      )}
+      {open?.kind === 'register' && <RegisterFingerSheet worker={open.worker} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+/** How much there is to put right, in one sentence. */
+function Headline({ fix }: { fix: ToFix }) {
+  const { t, tn } = useT();
+  return (
+    <SummaryCard
+      tone="warn"
+      badge={fix.total}
+      title={tn(fix.total, '{count} thing to fix', '{count} things to fix')}
+      subtitle={t('Since {date}. Wages are worked out from these days: complete each one.', { date: formatFullDate(dayKeyToDate(fix.from_day)) })}
+    />
+  );
+}
+
+/** An entry with no exit, or an exit with no entry: whose, which day, what is there; "Complete" adds what is missing. */
+function Missing({ item, canWrite, onComplete }: { item: ExitMissing | EntryMissing; canWrite: boolean; onComplete: () => void }) {
+  const { t, locale } = useT();
+  const exitMissing = 'in' in item;
+  const there = exitMissing ? item.in : item.out;
+  return (
+    <div className="px-4 py-3.5" data-missing={exitMissing ? 'exit' : 'entry'}>
+      <p className="flex items-baseline justify-between gap-3">
+        <span className="min-w-0 truncate font-medium text-foreground">{item.name}</span>
+        <span className="shrink-0 text-sm text-muted">{formatWeekdayDayMonth(dayKeyToDate(item.day), locale)}</span>
+      </p>
+      <p className="text-sm text-red-600">
+        {exitMissing
+          ? t('In at {time}, no exit', { time: formatDateTime(there.at, locale) })
+          : t('Out at {time}, no entry', { time: formatDateTime(there.at, locale) })}
+      </p>
+      {canWrite && (
+        <Button type="button" size="sm" className="mt-2 h-9" onClick={onComplete}>{exitMissing ? t('Add the exit') : t('Add the entry')}</Button>
+      )}
+    </div>
+  );
+}

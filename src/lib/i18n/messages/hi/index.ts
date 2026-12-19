@@ -3,6 +3,7 @@ import type { Messages } from '../../translate';
 import { alerts } from './alerts';
 import { alerts_app } from './alerts-app';
 import { ims_app } from './ims-app';
+import { attendance } from './attendance';
 import { auth } from './auth';
 import { cameras } from './cameras';
 import { calibration } from './calibration';
@@ -28,6 +29,7 @@ export const HI_NAMESPACES: Record<string, Messages> = {
   alerts,
   alerts_app,
   ims_app,
+  attendance,
   sensors,
   maintenance,
   auth,

@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BellRing, Boxes, LayoutDashboard, MonitorSmartphone } from 'lucide-react';
+import { BellRing, Boxes, Fingerprint, LayoutDashboard, MonitorSmartphone } from 'lucide-react';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 
 import { NotificationsGate } from '@/components/alerts-app/notifications-gate';
@@ -15,6 +15,7 @@ import { alertsApi } from '@/lib/alerts-app/api';
 import { ALERTS_QUERY_KEY } from '@/lib/alerts-app/model';
 import { followAlerts, keepSubscriptionFresh, setBadge } from '@/lib/alerts-app/push-client';
 import { api } from '@/lib/api';
+import { attendanceKeys, retryAttendance, type AttendanceToday } from '@/lib/attendance';
 import { APP_HOME, TILE_HREF, inboxHref, staffTileHref, type AppTile } from '@/lib/dashboard-app';
 import { useLocale, useT } from '@/lib/i18n/context';
 import { imsApi, retryImsCall } from '@/lib/ims/api';
@@ -38,16 +39,34 @@ export function stockLine(byUnit: Array<{ unit: string; qty: number | null }> | 
   return counted.length ? counted.map((u) => `${qtyText(u.qty, locale)} ${u.unit}`).join(' · ') : null;
 }
 
+/**
+ * The Team tile's line: who is in now, of those who can punch. A factory with nobody to count says why: it has no
+ * terminal yet, or no worker has a finger registered. Null until the answer is here.
+ */
+export function teamLine(today: Pick<AttendanceToday, 'counts' | 'terminals'> | undefined): { kind: 'in'; in: number; total: number } | { kind: 'no_terminal' } | { kind: 'nobody' } | null {
+  if (!today) return null;
+  if (today.counts.total > 0) return { kind: 'in', in: today.counts.in, total: today.counts.total };
+  return today.terminals.length === 0 ? { kind: 'no_terminal' } : { kind: 'nobody' };
+}
+
+/** The grid the tiles sit in from a tablet up: two side by side, three in a row, or four (two rows of two, then one row). */
+export function tileGrid(count: number): string {
+  if (count === 3) return 'md:grid-cols-3';
+  return count >= 4 ? 'md:grid-cols-2 xl:grid-cols-4' : 'md:grid-cols-2';
+}
+
 const TILE_LOOK: Record<AppTile, { Icon: typeof BellRing; tint: string }> = {
   alerts: { Icon: BellRing, tint: 'bg-orange-50 text-orange-600' },
   dashboard: { Icon: LayoutDashboard, tint: 'bg-sky-50 text-sky-700' },
   stock: { Icon: Boxes, tint: 'bg-teal-50 text-teal-700' },
+  attendance: { Icon: Fingerprint, tint: 'bg-violet-50 text-violet-700' },
 };
 
 /**
  * The FloorBeat app's home screen (the owner, 2026-11-27: "when user open that app, i want to show three apps inside
  * it: alerts, dashboard, IMS", "like making ps5 homescreen having multiple apps", "same in pwa and desktop"): a big
- * tile for each of the person's apps, each saying something live (new alerts, machines running now, what is in stock),
+ * tile for each of the person's apps, each saying something live (new alerts, machines running now, what is in stock,
+ * who is in: the Team app, 2026-12-18),
  * the same on a phone and a computer. In the installed app it opens only once the phone rings (the alerts' own rule:
  * NotificationsGate installedOnly). A tapped notification that opened the app here still lands on its alert.
  */
@@ -99,7 +118,7 @@ function HomeTiles({ factoryId, factoryName, logoSrc, tiles, staff }: { factoryI
         <SignOutButton factoryId={factoryId} className="shrink-0 text-sm text-muted hover:text-foreground" />
       </header>
 
-      <nav aria-label={t('Apps')} className={cn('mt-6 grid gap-4', tiles.length === 3 ? 'md:grid-cols-3' : 'md:grid-cols-2')}>
+      <nav aria-label={t('Apps')} className={cn('mt-6 grid gap-4', tileGrid(tiles.length))}>
         {tiles.map((tile) => (
           <Tile key={tile} tile={tile} factoryId={factoryId} href={staff ? staffTileHref(tile, factoryId) : TILE_HREF[tile]} staff={staff} />
         ))}
@@ -116,7 +135,8 @@ function HomeTiles({ factoryId, factoryName, logoSrc, tiles, staff }: { factoryI
 function Tile({ tile, factoryId, href, staff }: { tile: AppTile; factoryId: string; href: string; staff: boolean }) {
   const { t } = useT();
   const { Icon, tint } = TILE_LOOK[tile];
-  const name = tile === 'alerts' ? t('Alerts') : tile === 'dashboard' ? t('Dashboard') : t('Stock');
+  // each app by its own name: a tile this screen does not know yet would otherwise be called by another's
+  const name = tile === 'alerts' ? t('Alerts') : tile === 'dashboard' ? t('Dashboard') : tile === 'stock' ? t('Stock') : t('Team');
   return (
     <AppSwitchLink
       href={href}
@@ -129,7 +149,10 @@ function Tile({ tile, factoryId, href, staff }: { tile: AppTile; factoryId: stri
       <span className="min-w-0 flex-1 md:flex-none">
         <span className="block text-xl font-semibold text-foreground md:text-2xl">{name}</span>
         <span className="mt-1 block min-h-5 text-sm text-muted">
-          {tile === 'alerts' ? (staff ? null : <AlertsLine />) : tile === 'dashboard' ? <MachinesLine factoryId={factoryId} /> : <StockLine factoryId={factoryId} />}
+          {tile === 'alerts' && (staff ? null : <AlertsLine />)}
+          {tile === 'dashboard' && <MachinesLine factoryId={factoryId} />}
+          {tile === 'stock' && <StockLine factoryId={factoryId} />}
+          {tile === 'attendance' && <TeamLine factoryId={factoryId} />}
         </span>
       </span>
     </AppSwitchLink>
@@ -204,6 +227,23 @@ function StockLine({ factoryId }: { factoryId: string }) {
       {waiting > 0 && <span className="block font-medium text-amber-700">{tn(waiting, '{count} waiting to send', '{count} waiting to send', { count: waiting })}</span>}
     </>
   );
+}
+
+/** The Team app's line: who is in now. The same answer as its first tab's (one query), so opening it shows at once. */
+function TeamLine({ factoryId }: { factoryId: string }) {
+  const { t } = useT();
+  const today = useQuery({
+    queryKey: attendanceKeys.today(factoryId),
+    queryFn: ({ signal }) => api.attendanceToday(factoryId, { signal }),
+    refetchInterval: HOME_REFRESH_MS,
+    // a refusal (the app switched off meanwhile, a subscription that ended) is not asked again: the tile still opens
+    retry: retryAttendance,
+  });
+  const line = teamLine(today.data);
+  if (!line) return <Placeholder failed={today.isError} />;
+  if (line.kind === 'no_terminal') return <>{t('No terminal yet')}</>;
+  if (line.kind === 'nobody') return <>{t('No worker registered yet')}</>;
+  return <>{t('{in} of {total} workers in', { in: line.in, total: line.total })}</>;
 }
 
 /** A line's place while its figure is on its way (or could not be had: the tile still opens its app). */

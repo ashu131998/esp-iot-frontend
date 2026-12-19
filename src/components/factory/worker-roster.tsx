@@ -76,6 +76,8 @@ export function WorkerRoster({
   const passwordValid = (form.password ?? '').length >= 8;
   const canSubmit = Boolean(form.name && form.email && passwordValid);
 
+  // Deleting a worker who has attendance on record (or in a factory with the Team app) keeps them, marked as left
+  // (the server answers { left: true }): either way the list is read again, and shows them as left or gone.
   const deleteMutation = useMutation({
     mutationFn: (workerId: string) => api.deleteWorker(factoryId, workerId),
     onSuccess: () => router.refresh(),
@@ -144,7 +146,8 @@ export function WorkerRoster({
             id: 'actions',
             header: '',
             enableSorting: false,
-            cell: ({ row }: { row: { original: Worker } }) => (
+            // a worker who left (kept for their attendance, marked "left"): nothing more to do to them here
+            cell: ({ row }: { row: { original: Worker } }) => (row.original.status === 'left' ? null : (
               <span className="flex items-center justify-end gap-1">
                 <Button variant="ghost" size="sm" onClick={() => openLogin(row.original)}>
                   {row.original.user_id ? t('New password') : t('App login')}
@@ -158,7 +161,7 @@ export function WorkerRoster({
                   {t('Delete')}
                 </Button>
               </span>
-            ),
+            )),
           } satisfies ColumnDef<Worker, unknown>,
         ]),
   ], [deleteMutation, readOnly, t]);

@@ -20,8 +20,9 @@ vi.mock('@/lib/auth-context', () => ({ useAuth: () => ({ user: null, loading: fa
 
 const { AppHomeScreen } = await import('@/components/dashboard-app/home-screen');
 
-function render(node: ReactNode, messages: Record<string, string> | null = null) {
+function render(node: ReactNode, messages: Record<string, string> | null = null, seed: (client: QueryClient) => void = () => {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  seed(client);
   return renderToString(
     <QueryClientProvider client={client}>
       <LocaleProvider locale={messages ? 'hi' : 'en'} messages={messages}>{node}</LocaleProvider>
@@ -65,5 +66,40 @@ describe('the home screen for the factory\'s people (as before)', () => {
     expect(hrefs(html)).toEqual(['/devices', '/overview', '/ims/stock']);
     expect(html).not.toContain('All factories');
     expect(html).toContain('FloorBeat');
+  });
+});
+
+describe('the fourth app: Team (attendance from the fingerprint terminal, 2026-12-18)', () => {
+  const tiles = ['alerts', 'dashboard', 'stock', 'attendance'] as const;
+  const today = (counts: { total: number; in: number }, terminals: unknown[] = [{}]) => (client: QueryClient) => {
+    client.setQueryData(['attendance', 'shree-mills', 'today'], { counts: { left: 0, not_come: 0, exit_missing: 0, ...counts }, terminals });
+  };
+
+  it('a tile of its own, named Team, opening at /attendance; four tiles sit two by two, then in one row', () => {
+    const html = render(<AppHomeScreen factoryId="shree-mills" factoryName="Shree Mills" logoSrc={null} tiles={[...tiles]} />);
+    expect(hrefs(html)).toEqual(['/devices', '/inbox', '/overview', '/ims/stock', '/attendance']);
+    for (const name of ['Alerts', 'Dashboard', 'Stock', 'Team']) expect(html).toContain(`>${name}</span>`);
+    expect(html.match(/>Stock<\/span>/g)).toHaveLength(1);   // the new tile is not called by another's name
+    expect(html).toContain('md:grid-cols-2 xl:grid-cols-4');
+  });
+
+  it('its line says who is in now', () => {
+    const html = render(<AppHomeScreen factoryId="shree-mills" factoryName="Shree Mills" logoSrc={null} tiles={[...tiles]} />, null, today({ total: 50, in: 42 }));
+    expect(html).toContain('42 of 50 workers in');
+  });
+
+  it('a factory with nobody to count says why: no terminal yet, or no worker registered yet', () => {
+    const none = render(<AppHomeScreen factoryId="shree-mills" factoryName="Shree Mills" logoSrc={null} tiles={[...tiles]} />, null, today({ total: 0, in: 0 }, []));
+    expect(none).toContain('No terminal yet');
+    const nobody = render(<AppHomeScreen factoryId="shree-mills" factoryName="Shree Mills" logoSrc={null} tiles={[...tiles]} />, null, today({ total: 0, in: 0 }));
+    expect(nobody).toContain('No worker registered yet');
+  });
+
+  it('our staff open the factory\'s own Team app; in Hindi the tile is टीम', () => {
+    const staff = render(<AppHomeScreen factoryId="shree-mills" factoryName="Shree Mills" logoSrc={null} tiles={['dashboard', 'attendance']} staff />);
+    expect(hrefs(staff)).toEqual(['/', '/devices', '/factories/shree-mills', '/factories/shree-mills/attendance']);
+    const hindi = render(<AppHomeScreen factoryId="shree-mills" factoryName="Shree Mills" logoSrc={null} tiles={[...tiles]} />, hi, today({ total: 50, in: 42 }));
+    expect(hindi).toContain('>टीम</span>');
+    expect(hindi).toContain(hi['{in} of {total} workers in'].replace('{total}', '50').replace('{in}', '42'));
   });
 });

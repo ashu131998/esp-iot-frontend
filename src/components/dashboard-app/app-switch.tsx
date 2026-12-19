@@ -3,6 +3,7 @@
 import type { ComponentProps } from 'react';
 
 import { InboxSkeleton } from '@/components/alerts-app/skeletons';
+import { TodaySkeleton } from '@/components/attendance-app/skeletons';
 import { AppLink } from '@/components/ui/app-link';
 import { FactoryPageSkeleton } from '@/components/ui/page-skeletons';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -47,6 +48,7 @@ export function AppSkeleton({ app }: { app: AppKind }) {
   if (app === 'home') return <HomeSkeleton />;
   if (app === 'alerts') return <PhoneAppSkeleton><InboxSkeleton /></PhoneAppSkeleton>;
   if (app === 'stock') return <PhoneAppSkeleton><StockSkeleton /></PhoneAppSkeleton>;
+  if (app === 'attendance') return <PhoneAppSkeleton><TodaySkeleton /></PhoneAppSkeleton>;
   return <DashboardSkeleton />;
 }
 
@@ -68,7 +70,7 @@ function HomeSkeleton() {
   );
 }
 
-/** The alerts and the stock apps: a top bar, a column, a bottom bar of two tabs. */
+/** The alerts, the stock and the Team apps: a top bar, a column, a bottom bar of tabs. */
 function PhoneAppSkeleton({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex h-full flex-col">

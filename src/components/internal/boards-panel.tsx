@@ -18,11 +18,11 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { isSuperAdmin } from '@/lib/auth-types';
 import {
-  CHANNEL_SLOTS, KIND_LABEL, defaultBoardSettings, freeSlots, kindForSlot, newChannel, settingsProblems,
+  CHANNEL_SLOTS, KIND_LABEL, defaultBoardSettings, freeSlots, kindForSlot, newChannel, settingsProblems, terminalBoardSettings,
   type BoardChannel, type BoardSettings,
 } from '@/lib/board-settings';
 import {
-  SHARED_CLIENT_KIND, batteryClock, boxWifi, firmware, isCamera, isRescueBox, loginStatus, onboarded, queue, restrictionPlan, serviceLoginStatus,
+  SHARED_CLIENT_KIND, batteryClock, boxWifi, firmware, isCamera, isRescueBox, isTerminal, loginStatus, onboarded, queue, restrictionPlan, serviceLoginStatus,
   selfTest, serviceName, supply, timeSource, wifi, type AdminBoard, type BrokerLogins,
 } from '@/lib/board-status';
 import { installsRemoteUpdates, targetLabel, boardTargetOf, updateStatus, versionsFor } from '@/lib/firmware';
@@ -33,8 +33,13 @@ const BOARDS_KEY = ['admin-boards'];
 const UNCLAIMED = 'unclaimed';
 
 /** The settings form (channels and thresholds), shared by the Settings and Claim dialogs. */
-function SettingsFields({ draft, setDraft }: { draft: BoardSettings; setDraft: (f: (d: BoardSettings) => BoardSettings) => void }) {
-  const problems = settingsProblems(draft);
+function SettingsFields({ draft, setDraft, terminal = false }: {
+  draft: BoardSettings;
+  setDraft: (f: (d: BoardSettings) => BoardSettings) => void;
+  /** An attendance terminal: it may have no sensor channel at all. */
+  terminal?: boolean;
+}) {
+  const problems = settingsProblems(draft, { terminal });
   const setChannel = (i: number, patch: Partial<BoardChannel>) =>
     setDraft((d) => ({ ...d, channels: d.channels.map((c, j) => (j === i ? { ...c, ...patch } : c)) }));
   const removeChannel = (i: number) => setDraft((d) => ({ ...d, channels: d.channels.filter((_, j) => j !== i) }));
@@ -215,8 +220,10 @@ function ClaimBoardDialog({ board, onClose }: { board: AdminBoard; onClose: () =
   const queryClient = useQueryClient();
   const unclaimed = board.factory_id === UNCLAIMED;
   const camera = isCamera(board);
+  // an attendance terminal (a fingerprint sensor, no sensor channels): claimed with none unless it already has some
+  const terminal = !camera && isTerminal(board);
   const [factoryId, setFactoryId] = useState(unclaimed ? '' : (board.factory_id ?? ''));
-  const [draft, setDraft] = useState<BoardSettings>(() => board.settings ?? defaultBoardSettings());
+  const [draft, setDraft] = useState<BoardSettings>(() => board.settings ?? (terminal ? terminalBoardSettings() : defaultBoardSettings()));
   const factoriesQuery = useQuery({ queryKey: ['admin-factories'], queryFn: ({ signal }) => api.adminFactories({ signal }) });
   const claim = useMutation({
     mutationFn: () => api.adminBoardClaim(board.board_id, { factory_id: factoryId, settings: draft }),
@@ -225,7 +232,7 @@ function ClaimBoardDialog({ board, onClose }: { board: AdminBoard; onClose: () =
       onClose();
     },
   });
-  const ready = Boolean(factoryId) && (camera || settingsProblems(draft).length === 0);
+  const ready = Boolean(factoryId) && (camera || settingsProblems(draft, { terminal }).length === 0);
   return (
     <Modal
       open
@@ -253,8 +260,16 @@ function ClaimBoardDialog({ board, onClose }: { board: AdminBoard; onClose: () =
         </p>
       ) : (
         <>
-          {!board.settings && <DefaultsWarning />}
-          <SettingsFields draft={draft} setDraft={setDraft} />
+          {terminal ? (
+            <p className="mb-3 rounded-md bg-violet-50 p-3 text-xs text-violet-900">
+              An attendance terminal: its fingerprint sensor needs no sensor channel, so it can be claimed with none. After the
+              claim, switch the Team app on for the factory (Pages &amp; branding). It can be moved to another factory only
+              while it is online and has sent every punch it holds.
+            </p>
+          ) : (
+            !board.settings && <DefaultsWarning />
+          )}
+          <SettingsFields draft={draft} setDraft={setDraft} terminal={terminal} />
         </>
       )}
       {claim.isError && <p className="mt-3 text-xs text-red-700">{(claim.error as Error).message}</p>}
@@ -513,6 +528,7 @@ export function BoardsPanel() {
                   <TD className="whitespace-nowrap font-mono text-xs">
                     {b.board_id}
                     {isCamera(b) && <Badge className="ml-2 bg-violet-50 font-sans text-violet-700">Camera</Badge>}
+                    {!isCamera(b) && isTerminal(b) && <Badge className="ml-2 bg-violet-50 font-sans text-violet-700">Attendance terminal</Badge>}
                   </TD>
                   <TD className="text-xs">
                     {b.factory_id === UNCLAIMED

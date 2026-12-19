@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   batteryClock, firmware, formatBytes, loginStatus, onboarded, queue, restrictionPlan, serviceLoginStatus, supply, timeSource,
-  boxWifi, isRescueBox, selfTest, wifi, type BrokerLogins,
+  boxWifi, isRescueBox, isTerminal, selfTest, wifi, type BrokerLogins,
 } from '@/lib/board-status';
 
 describe('batteryClock', () => {
@@ -203,5 +203,16 @@ describe('restrictionPlan', () => {
     expect(restrictionPlan(logins([own, { service: 'mock', username: 'svc-mock', online: true, login: 'shared' }], [])).blockedBy)
       .toEqual(['Demo data producer still uses it']);
     expect(restrictionPlan(logins([own, { service: 'mock', username: 'svc-mock', online: false, login: null }], [])).blockedBy).toEqual([]);
+  });
+});
+
+describe('an attendance terminal', () => {
+  it('is a board that says fp in its heartbeat (its fingerprint sensor answers, or has gone quiet), or is set up as one', () => {
+    expect(isTerminal({ beat: { fp: 1, fp_n: 37, fp_cap: 200 } })).toBe(true);
+    expect(isTerminal({ beat: { fp: 0 } })).toBe(true);
+    expect(isTerminal({ beat: null, settings: { att: { repeat_s: 120, max_h: 16 } } })).toBe(true);
+    expect(isTerminal({ beat: { fw: '2.9.15-base' } })).toBe(false);
+    expect(isTerminal({ beat: null, settings: null })).toBe(false);
+    expect(isTerminal({})).toBe(false);
   });
 });

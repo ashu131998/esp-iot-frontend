@@ -27,6 +27,7 @@ describe('appOfPath: which app an address of the FloorBeat app opens', () => {
     expect(appOfPath('')).toBe('home');
     for (const p of ['/inbox', '/inbox/', '/inbox/alerts/al-1', '/inbox/settings', '/inbox?x=1']) expect(appOfPath(p), p).toBe('alerts');
     for (const p of ['/ims', '/ims/stock', '/ims/add', '/ims/stock?q=red#top']) expect(appOfPath(p), p).toBe('stock');
+    for (const p of ['/attendance', '/attendance/', '/attendance/workers', '/attendance/workers/wkr-1?month=2026-11', '/attendance/to-fix', '/attendance/month']) expect(appOfPath(p), p).toBe('attendance');
     for (const p of ['/overview', '/status-timeline', '/energy', '/alerts', '/team', '/support']) expect(appOfPath(p), p).toBe('dashboard');
   });
 
@@ -35,13 +36,15 @@ describe('appOfPath: which app an address of the FloorBeat app opens', () => {
     expect(appOfPath('/factories/inani-marbles/inbox/settings')).toBe('alerts');
     expect(appOfPath('/factories/inani-marbles/ims/stock')).toBe('stock');
     expect(appOfPath('/factories/inani-marbles/ims')).toBe('dashboard');   // the dashboard's own Stock page
+    expect(appOfPath('/factories/inani-marbles/attendance')).toBe('attendance');
+    expect(appOfPath('/factories/inani-marbles/attendance/workers')).toBe('attendance');
     expect(appOfPath('/factories/inani-marbles')).toBe('dashboard');
     expect(appOfPath('/factories/inani-marbles/status-timeline')).toBe('dashboard');
   });
 
   it('not one of the apps: signing in, the staff console, the API, the routes behind the middleware', () => {
     for (const p of ['/login', '/login?next=/', '/signup', '/forgot-password', '/reset-password', '/f/mill/login', '/internal',
-      '/internal/factories', '/admin', '/api/auth/me', '/dashboard-app/home/mill', '/alerts-app', '/ims-app/stock', '/factories', '/_next/x',
+      '/internal/factories', '/admin', '/api/auth/me', '/dashboard-app/home/mill', '/alerts-app', '/ims-app/stock', '/attendance-app/workers', '/factories', '/_next/x',
       '/devices']) {
       expect(appOfPath(p), p).toBeNull();
     }
@@ -52,6 +55,7 @@ describe('the cover', () => {
   it('a tap to another app: that app\'s skeleton over the whole screen', () => {
     for (const [pending, here, to] of [
       ['/inbox', 'home', 'alerts'], ['/overview', 'home', 'dashboard'], ['/ims/stock', 'home', 'stock'],
+      ['/attendance', 'home', 'attendance'], ['/', 'attendance', 'home'], ['/factories/m/attendance/workers', 'home', 'attendance'], ['/factories/m/apps', 'attendance', 'home'],
       ['/', 'alerts', 'home'], ['/', 'dashboard', 'home'], ['/', 'stock', 'home'], ['/factories/m/apps', 'dashboard', 'home'],
     ] as const) {
       nav.pending = pending;
@@ -64,7 +68,7 @@ describe('the cover', () => {
   });
 
   it('nothing on the way, a move inside the same app, or an address outside the apps: no cover', () => {
-    for (const [pending, here] of [[null, 'home'], ['/inbox/settings', 'alerts'], ['/energy', 'dashboard'], ['/ims/add', 'stock'], ['/login', 'home'], ['/internal', 'dashboard']] as const) {
+    for (const [pending, here] of [[null, 'home'], ['/inbox/settings', 'alerts'], ['/energy', 'dashboard'], ['/ims/add', 'stock'], ['/attendance/workers', 'attendance'], ['/attendance/month', 'attendance'], ['/login', 'home'], ['/internal', 'dashboard']] as const) {
       nav.pending = pending;
       expect(switchingTo(pending, here)).toBeNull();
       expect(html(<AppSwitchCover here={here} />)).toBe('');
@@ -75,6 +79,8 @@ describe('the cover', () => {
     expect(html(<AppSkeleton app="home" />)).toContain('md:grid-cols-3');            // the tiles
     expect(html(<AppSkeleton app="alerts" />)).toContain('max-w-lg');                 // the phone column, with the inbox
     expect(html(<AppSkeleton app="stock" />)).toContain('h-11 w-full rounded-xl');    // the search
+    expect(html(<AppSkeleton app="attendance" />)).toContain('h-24 w-full rounded-2xl');  // the Team app: the four counts of today
+    expect(html(<AppSkeleton app="attendance" />)).toContain('max-w-lg');                // in the phone column
     expect(html(<AppSkeleton app="dashboard" />)).toContain('bg-slate-900');          // the dark menu on a computer
   });
 

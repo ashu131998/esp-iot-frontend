@@ -54,6 +54,18 @@ describe('the roster', () => {
     expect(html).toContain('>Delete<');
   });
 
+  it('a worker who left (kept for their attendance) is shown as left, with nothing more to do to them', () => {
+    const html = render([
+      worker({ worker_id: 'w1', name: 'Ravi', email: 'ravi@mill.in', user_id: 'u-ravi' }),
+      worker({ worker_id: 'w2', name: 'Omar', status: 'left' }),
+    ]);
+    expect(html).toContain('>left</span>');
+    expect(html.match(/>Delete</g)?.length).toBe(1);        // Ravi's only
+    expect(html.match(/>New password</g)?.length).toBe(1);
+    expect(html).not.toContain('>App login<');              // not offered to the one who left
+    expect(render([worker({ worker_id: 'w2', name: 'Omar', status: 'left' })], hi)).toContain(hi.left);
+  });
+
   it('a viewer sees no actions', () => {
     const html = renderToString(
       <QueryClientProvider client={new QueryClient()}>

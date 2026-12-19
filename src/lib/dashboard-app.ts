@@ -9,6 +9,7 @@
  * live. Signed in, the address is the person's own factory (middleware.ts): /overview the dashboard (its other pages
  * at their plain addresses, /energy…), /inbox their alerts (the alerts app's screens), /ims the stock (FloorBeat IMS).
  */
+import { TEAM_BASE, staffTeamBase } from '@/lib/attendance-app';
 import { isShown, pageOn, type Display } from '@/lib/display';
 import { safeNextPath } from '@/lib/auth-redirect';
 
@@ -24,21 +25,27 @@ export const APP_OVERVIEW = '/overview';
 /** Where the alerts' screens are inside the app (on alerts.floorbeat.in they are at its root). */
 export const INBOX_BASE = '/inbox';
 
-/** The apps inside the app, in the order the home screen shows them. */
-export type AppTile = 'alerts' | 'dashboard' | 'stock';
+/**
+ * The apps inside the app, in the order the home screen shows them. `attendance` is the Team app (the owner,
+ * 2026-12-18: "one more app for attendance and team management"): its tile says "Team", its addresses and
+ * switch say attendance.
+ */
+export type AppTile = 'alerts' | 'dashboard' | 'stock' | 'attendance';
 
 /** Where each tile opens. */
-export const TILE_HREF: Record<AppTile, string> = { alerts: INBOX_BASE, dashboard: APP_OVERVIEW, stock: '/ims/stock' };
+export const TILE_HREF: Record<AppTile, string> = { alerts: INBOX_BASE, dashboard: APP_OVERVIEW, stock: '/ims/stock', attendance: TEAM_BASE };
 
 /**
  * The tiles a person's home screen has: the alerts unless our staff switched the Alerts app off for the factory,
- * the dashboard always, the stock where the IMS is on (display.js 'alerts_app' and 'ims', set on ops).
+ * the dashboard always, the stock where the IMS is on, the Team app where attendance is on (display.js
+ * 'alerts_app', 'ims' and 'attendance', set on ops).
  */
 export function appTiles(display: Display | null | undefined): AppTile[] {
   const tiles: AppTile[] = [];
   if (isShown(display, 'alerts_app')) tiles.push('alerts');
   tiles.push('dashboard');
   if (pageOn(display, 'ims')) tiles.push('stock');
+  if (pageOn(display, 'attendance')) tiles.push('attendance');
   return tiles;
 }
 
@@ -76,11 +83,12 @@ export function staffAlertsHref(factoryId: string, page: StaffAlertsPage = 'aler
   return page === 'alerts' ? base : `${base}/${page}`;
 }
 
-/** Where a tile opens for our staff: the factory's Alerts app, its dashboard, its Stock app (as its people have them). */
+/** Where a tile opens for our staff: the factory's Alerts app, its dashboard, its Stock app, its Team app (as its people have them). */
 export function staffTileHref(tile: AppTile, factoryId: string): string {
   const base = `/factories/${encodeURIComponent(factoryId)}`;
   if (tile === 'alerts') return staffAlertsHref(factoryId);
   if (tile === 'stock') return `${base}/ims/stock`;
+  if (tile === 'attendance') return staffTeamBase(factoryId);
   return base;
 }
 
@@ -118,12 +126,12 @@ export type AppKind = 'home' | AppTile;
 /**
  * Which of the FloorBeat app's apps an address of it opens (a pathname, a query or hash after it ignored): the home
  * screen (/, our staff's /factories/<id>/apps), the alerts (/inbox…, …/inbox…), the stock (/ims, /ims/stock|add…,
- * …/ims/stock|add…) or the dashboard (any other page of a factory). Null for an address that is none of them: signing
- * in, the staff console, the API, the routes the middleware serves them from.
+ * …/ims/stock|add…), the Team app (/attendance…, …/attendance…) or the dashboard (any other page of a factory). Null
+ * for an address that is none of them: signing in, the staff console, the API, the routes the middleware serves them from.
  */
 export function appOfPath(path: string): AppKind | null {
   const p = (path.split(/[?#]/)[0] || '/').replace(/(.)\/+$/, '$1');
-  if (/^\/(?:login|signup|forgot-password|reset-password|f|internal|admin|api|dashboard-app|alerts-app|ims-app|_next|devices)(?:\/|$)/.test(p)) return null;
+  if (/^\/(?:login|signup|forgot-password|reset-password|f|internal|admin|api|dashboard-app|alerts-app|ims-app|attendance-app|_next|devices)(?:\/|$)/.test(p)) return null;
   if (p === '/') return 'home';
   const staff = /^\/factories\/[^/]+(\/.*)?$/.exec(p);
   if (p === '/factories' || (p.startsWith('/factories/') && !staff)) return null;
@@ -131,5 +139,6 @@ export function appOfPath(path: string): AppKind | null {
   if (staff && rest === '/apps') return 'home';
   if (rest === '/inbox' || rest.startsWith('/inbox/')) return 'alerts';
   if ((!staff && rest === '/ims') || /^\/ims\/(?:stock|add)(?:\/|$)/.test(rest)) return 'stock';
+  if (rest === '/attendance' || rest.startsWith('/attendance/')) return 'attendance';
   return 'dashboard';
 }

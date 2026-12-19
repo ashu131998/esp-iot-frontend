@@ -103,7 +103,8 @@ describe('the home screen of apps (one app: alerts, dashboard, stock)', () => {
     expect(APP_HOME).toBe('/');
     expect(APP_OVERVIEW).toBe('/overview');
     expect(INBOX_BASE).toBe('/inbox');
-    expect(TILE_HREF).toEqual({ alerts: '/inbox', dashboard: '/overview', stock: '/ims/stock' });   // the stock opens on Available stock
+    // the stock opens on Available stock, the Team app (attendance) on today
+    expect(TILE_HREF).toEqual({ alerts: '/inbox', dashboard: '/overview', stock: '/ims/stock', attendance: '/attendance' });
   });
 
   it('a tile for each app the factory has: alerts unless switched off, the dashboard always, the stock where the IMS is on', () => {
@@ -112,6 +113,16 @@ describe('the home screen of apps (one app: alerts, dashboard, stock)', () => {
     expect(appTiles(null)).toEqual(['alerts', 'dashboard']);
     expect(appTiles({ alerts_app: false, ims: true })).toEqual(['dashboard', 'stock']);
     expect(appTiles({ alerts_app: false, ims: false })).toEqual(['dashboard']);
+  });
+
+  it('a fourth tile, the Team app, only where our staff switched attendance on for the factory (2026-12-18)', () => {
+    expect(appTiles({ ims: true, attendance: true })).toEqual(['alerts', 'dashboard', 'stock', 'attendance']);
+    expect(appTiles({ attendance: true })).toEqual(['alerts', 'dashboard', 'attendance']);
+    expect(appTiles({ ims: true, attendance: false })).toEqual(['alerts', 'dashboard', 'stock']);
+    expect(appTiles({ ims: true })).toEqual(['alerts', 'dashboard', 'stock']);   // said nothing: off (an app page)
+    expect(appTiles({ alerts_app: false, attendance: true })).toEqual(['dashboard', 'attendance']);
+    expect(homeTarget(['alerts', 'dashboard', 'stock', 'attendance'])).toBeNull();
+    expect(homeTarget(['attendance'])).toBe('/attendance');
   });
 
   it('with one app only, the home screen opens it', () => {
@@ -145,6 +156,14 @@ describe('our staff: the factories, then a factory\'s list of apps (2026-11-27)'
     expect(staffTileHref('alerts', 'shree-mills')).toBe('/factories/shree-mills/inbox');   // an app, not the dashboard's page (2026-11-28)
     expect(staffTileHref('dashboard', 'shree-mills')).toBe('/factories/shree-mills');
     expect(staffTileHref('stock', 'shree-mills')).toBe('/factories/shree-mills/ims/stock');
+  });
+
+  it('the Team app for our staff: the factory\'s own, at its long address, while attendance is on for it', () => {
+    expect(staffTiles({ ims: true, attendance: true })).toEqual(['alerts', 'dashboard', 'stock', 'attendance']);
+    expect(staffTiles({ alerts: false, attendance: true })).toEqual(['dashboard', 'attendance']);
+    expect(staffTiles({})).not.toContain('attendance');
+    expect(staffTileHref('attendance', 'shree-mills')).toBe('/factories/shree-mills/attendance');
+    expect(staffTileHref('attendance', 'a b')).toBe('/factories/a%20b/attendance');
   });
 
   it('the Alerts app\'s pages for our staff: the factory\'s alerts, a day\'s stops, their settings', () => {

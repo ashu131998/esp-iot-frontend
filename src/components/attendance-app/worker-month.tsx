@@ -1,0 +1,296 @@
+'use client';
+
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
+import { useState } from 'react';
+
+import { AddEntrySheet, ReasonSheet } from '@/components/attendance-app/correction-sheets';
+import { LoadProblem, MarkBadges, MonthFilter } from '@/components/attendance-app/parts';
+import { MonthSkeleton } from '@/components/attendance-app/skeletons';
+import { useTeam } from '@/components/attendance-app/team-context';
+import { AppLink } from '@/components/ui/app-link';
+import { Button } from '@/components/ui/button';
+import { Sheet } from '@/components/ui/sheet';
+import { ListEmpty, ListGroup, NumberTile, NumberTiles } from '@/components/ui/simple';
+import { api } from '@/lib/api';
+import {
+  attendanceKeys, choiceForMonth, defaultDayIn, hoursText, monthName, monthOfChoice, onAnotherDay, retryAttendance, totalHoursText,
+  type DayRow, type MonthChoice, type PunchEvent, type Stay,
+} from '@/lib/attendance';
+import { teamHref } from '@/lib/attendance-app';
+import { useAuth } from '@/lib/auth-context';
+import { dayKeyToDate, formatDateTime, formatFullDate, formatInt, formatTime, formatWeekdayDayMonth } from '@/lib/format';
+import { useT } from '@/lib/i18n/context';
+import { JUST_FETCHED_MS } from '@/lib/query-freshness';
+import { cn } from '@/lib/utils';
+
+type Open =
+  | { kind: 'day'; day: string }
+  | { kind: 'add'; day: string; dir: 'in' | 'out' }
+  | { kind: 'turn'; event: PunchEvent; day: string }
+  | { kind: 'cancel'; event: PunchEvent; day: string }
+  | null;
+
+/**
+ * One worker's month (the Team app): This month or Last month by one tap (or any month), the totals (days present,
+ * hours), then one row per day with its entry, exit, hours and marks. A day opens to its stays, each entry and exit
+ * with where it came from; the factory's admins add an entry or exit, count a punch as the other direction, or
+ * cancel one there, always with a reason. Hours that are not known are a dash, and are left out of the total.
+ */
+export function WorkerMonth({ workerId }: { workerId: string }) {
+  const { factoryId, base } = useTeam();
+  const { t, locale } = useT();
+  const { canWriteFactory } = useAuth();
+  const asked = useSearchParams()?.get('month') ?? null;
+  const [choice, setChoice] = useState<MonthChoice>(() => choiceForMonth(asked) ?? { kind: 'this' });
+  const [open, setOpen] = useState<Open>(null);
+  const month = monthOfChoice(choice);
+  const query = useQuery({
+    queryKey: attendanceKeys.workerDays(factoryId, workerId, month),
+    queryFn: ({ signal }) => api.attendanceWorkerDays(factoryId, workerId, month, { signal }),
+    placeholderData: keepPreviousData,
+    staleTime: JUST_FETCHED_MS,
+    refetchOnWindowFocus: true,
+    retry: retryAttendance,
+  });
+  const data = query.data;
+  const stale = query.isPlaceholderData;
+  const back = (
+    <AppLink href={teamHref(base, '/workers')} className="inline-flex items-center gap-1 text-sm font-medium text-primary">
+      <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+      {t('Workers')}
+    </AppLink>
+  );
+  if (!data) {
+    return (
+      <div className="space-y-5">
+        {back}
+        {query.isError
+          ? <LoadProblem error={query.error} words={t('Could not load this worker\'s attendance.')} onRetry={() => query.refetch()} />
+          : <MonthSkeleton />}
+      </div>
+    );
+  }
+  const worker = data.worker;
+  const days = [...data.days].reverse();   // newest first: today is at the top
+  const shown = open?.kind === 'day' ? data.days.find((d) => d.day === open.day) ?? null : null;
+  return (
+    <div className="space-y-5">
+      <div>
+        {back}
+        <h2 className="mt-2 truncate text-xl font-semibold text-foreground">
+          {worker.name}
+          {worker.employee_code && <span className="ml-2 text-sm font-normal text-muted">{worker.employee_code}</span>}
+        </h2>
+        {worker.status !== 'active' && <p className="text-sm text-muted">{t('Left the factory')}</p>}
+      </div>
+
+      <MonthFilter choice={choice} month={month} onChoose={setChoice} />
+
+      <div className={cn('space-y-5 transition-opacity', stale && 'opacity-60')} aria-busy={stale}>
+        <NumberTiles>
+          <NumberTile label={t('Days present')} value={formatInt(data.totals.days_present, locale)} />
+          <NumberTile label={t('Hours')} value={totalHoursText(data.totals, t)} />
+          {data.totals.incomplete_days > 0 && (
+            <NumberTile label={t('Days not complete')} value={formatInt(data.totals.incomplete_days, locale)} tone="bad" hint={t('Left out of the hours')} />
+          )}
+        </NumberTiles>
+
+        {canWriteFactory && (
+          <Button type="button" variant="secondary" className="h-11 w-full" onClick={() => setOpen({ kind: 'add', day: defaultDayIn(data.month), dir: 'in' })}>
+            {t('Add an entry or exit')}
+          </Button>
+        )}
+
+        <ListGroup title={monthName(data.month, locale)} count={days.length}>
+          {days.length === 0
+            ? <ListEmpty>{t('No entry or exit in this month.')}</ListEmpty>
+            : days.map((d) => <DayButton key={d.day} day={d} onOpen={() => setOpen({ kind: 'day', day: d.day })} />)}
+        </ListGroup>
+      </div>
+
+      {open?.kind === 'day' && shown && (
+        <DaySheet
+          day={shown}
+          name={worker.name}
+          canWrite={canWriteFactory}
+          onAdd={(dir) => setOpen({ kind: 'add', day: shown.day, dir })}
+          onTurn={(event) => setOpen({ kind: 'turn', event, day: shown.day })}
+          onCancel={(event) => setOpen({ kind: 'cancel', event, day: shown.day })}
+          onClose={() => setOpen(null)}
+        />
+      )}
+      {open?.kind === 'add' && (
+        <AddEntrySheet worker={{ worker_id: worker.worker_id, name: worker.name }} day={open.day} dir={open.dir} onClose={() => setOpen(null)} />
+      )}
+      {open?.kind === 'turn' && open.event.punch_id !== null && (
+        <TurnSheet event={open.event} name={worker.name} onClose={() => setOpen(null)} />
+      )}
+      {open?.kind === 'cancel' && <CancelSheet event={open.event} name={worker.name} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+/** An entry's or exit's time, with its date when it is on another day than the row's (a night shift's exit). */
+function useTimeOn(day: string): (iso: string) => string {
+  const { locale } = useT();
+  return (iso) => (onAnotherDay(iso, day) ? formatDateTime(iso, locale) : formatTime(iso, locale));
+}
+
+/** A day's row: the date, its first entry and last exit, its hours, its marks. Opens the day. */
+function DayButton({ day, onOpen }: { day: DayRow; onOpen: () => void }) {
+  const { t, locale } = useT();
+  const at = useTimeOn(day.day);
+  const line = day.in_at && day.out_at
+    ? t('{from} to {to}', { from: at(day.in_at), to: at(day.out_at) })
+    : day.in_at
+      ? t('In at {time}', { time: at(day.in_at) })
+      : day.out_at
+        ? t('Out at {time}', { time: at(day.out_at) })
+        : '—';
+  return (
+    <button type="button" className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-gray-50 active:bg-gray-100" onClick={onOpen} data-day={day.day}>
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-medium text-foreground">{formatWeekdayDayMonth(dayKeyToDate(day.day), locale)}</p>
+        <p className="truncate text-sm text-muted">{line}</p>
+        <MarkBadges marks={day.marks} className="mt-1" />
+      </div>
+      <span className="shrink-0 text-base font-semibold tabular-nums text-foreground">{hoursText(day.minutes, t)}</span>
+      <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" aria-hidden="true" />
+    </button>
+  );
+}
+
+/** One entry or exit in a day's sheet: which, when, where it came from, and what an admin can do with it. */
+function EventLine({ event, day, canWrite, onTurn, onCancel }: {
+  event: PunchEvent;
+  day: string;
+  canWrite: boolean;
+  onTurn: (event: PunchEvent) => void;
+  onCancel: (event: PunchEvent) => void;
+}) {
+  const { t } = useT();
+  const at = useTimeOn(day);
+  const why = event.reason ? (event.by ? t('{name}: {reason}', { name: event.by, reason: event.reason }) : event.reason) : null;
+  return (
+    <div className="px-3 py-2.5" data-event={event.dir}>
+      <p className="flex items-baseline justify-between gap-3 text-sm">
+        <span className="font-medium text-foreground">{event.dir === 'in' ? t('Entry') : t('Exit')}</span>
+        <span className="tabular-nums text-foreground">{at(event.at)}</span>
+      </p>
+      <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+        <span>{event.by_hand ? t('By hand') : event.changed ? t('From the terminal, changed by hand') : t('From the terminal')}</span>
+        {event.uncertain && <span className="rounded-full bg-amber-50 px-2 py-0.5 font-medium text-amber-800">{t('Time not certain')}</span>}
+      </p>
+      {why && <p className="mt-0.5 text-xs text-muted">{why}</p>}
+      {canWrite && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {event.punch_id !== null && (
+            <Button type="button" variant="ghost" size="sm" className="h-8 border" onClick={() => onTurn(event)}>
+              {event.dir === 'in' ? t('Count as an exit') : t('Count as an entry')}
+            </Button>
+          )}
+          <Button type="button" variant="ghost" size="sm" className="h-8 border text-red-600" onClick={() => onCancel(event)}>
+            {t('Do not count')}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A stay's own line: whole (its hours), still inside, or what is missing. */
+function StayState({ stay }: { stay: Stay }) {
+  const { t } = useT();
+  if (stay.state === 'complete') return <>{hoursText(stay.minutes, t)}</>;
+  if (stay.state === 'open') return <span className="text-emerald-700">{t('In now')}</span>;
+  return <span className="text-red-600">{stay.state === 'exit_missing' ? t('Exit missing') : t('Entry missing')}</span>;
+}
+
+/** A day opened: its stays, each with its entry and exit; what is missing can be added by an admin. */
+function DaySheet({ day, name, canWrite, onAdd, onTurn, onCancel, onClose }: {
+  day: DayRow;
+  name: string;
+  canWrite: boolean;
+  onAdd: (dir: 'in' | 'out') => void;
+  onTurn: (event: PunchEvent) => void;
+  onCancel: (event: PunchEvent) => void;
+  onClose: () => void;
+}) {
+  const { t, locale } = useT();
+  return (
+    <Sheet title={`${name} · ${formatFullDate(dayKeyToDate(day.day), locale)}`} onClose={onClose}>
+      <div className="space-y-4">
+        {day.stays.map((stay, i) => (
+          <div key={`${stay.in?.at ?? ''}-${stay.out?.at ?? ''}-${i}`} className="overflow-hidden rounded-xl border" data-stay={stay.state}>
+            <p className="flex items-center justify-between gap-3 bg-slate-50 px-3 py-2 text-sm font-semibold text-foreground">
+              <span>{t('Stay {n}', { n: i + 1 })}</span>
+              <span className="tabular-nums"><StayState stay={stay} /></span>
+            </p>
+            <div className="divide-y divide-gray-100">
+              {stay.in && <EventLine event={stay.in} day={day.day} canWrite={canWrite} onTurn={onTurn} onCancel={onCancel} />}
+              {stay.out && <EventLine event={stay.out} day={day.day} canWrite={canWrite} onTurn={onTurn} onCancel={onCancel} />}
+              {canWrite && stay.state === 'exit_missing' && (
+                <div className="px-3 py-2.5">
+                  <Button type="button" size="sm" className="h-9" onClick={() => onAdd('out')}>{t('Add the exit')}</Button>
+                </div>
+              )}
+              {canWrite && stay.state === 'entry_missing' && (
+                <div className="px-3 py-2.5">
+                  <Button type="button" size="sm" className="h-9" onClick={() => onAdd('in')}>{t('Add the entry')}</Button>
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+        <p className="flex items-center justify-between gap-3 px-1 text-sm">
+          <span className="text-muted">{t('Hours on this day')}</span>
+          <span className="text-base font-semibold tabular-nums text-foreground">{hoursText(day.minutes, t)}</span>
+        </p>
+        <div className="flex gap-2">
+          {canWrite && <Button type="button" variant="secondary" className="h-11 flex-1" onClick={() => onAdd('in')}>{t('Add an entry or exit')}</Button>}
+          <Button type="button" variant="ghost" className="h-11 border" onClick={onClose}>{t('Close')}</Button>
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+/** A punch counted as the other direction: an entry the terminal took for an exit, or the other way round. */
+function TurnSheet({ event, name, onClose }: { event: PunchEvent; name: string; onClose: () => void }) {
+  const { t, locale } = useT();
+  const to: 'in' | 'out' = event.dir === 'in' ? 'out' : 'in';
+  const when = formatDateTime(event.at, locale);
+  return (
+    <ReasonSheet
+      title={to === 'out' ? t('Count as an exit') : t('Count as an entry')}
+      what={to === 'out'
+        ? t('{name}\'s punch at {time} will count as an exit. The punch itself is kept as the terminal recorded it.', { name, time: when })
+        : t('{name}\'s punch at {time} will count as an entry. The punch itself is kept as the terminal recorded it.', { name, time: when })}
+      label={t('Save')}
+      body={(reason) => ({ kind: 'direction', punch_id: event.punch_id as number, dir: to, reason })}
+      onClose={onClose}
+    />
+  );
+}
+
+/** An entry or exit that should not count: a terminal's punch (kept, readable) or one added by hand. */
+function CancelSheet({ event, name, onClose }: { event: PunchEvent; name: string; onClose: () => void }) {
+  const { t, locale } = useT();
+  const when = formatDateTime(event.at, locale);
+  return (
+    <ReasonSheet
+      title={t('Do not count')}
+      what={event.by_hand
+        ? t('{name}\'s entry by hand at {time} will no longer count.', { name, time: when })
+        : t('{name}\'s punch at {time} will no longer count. It is kept as the terminal recorded it.', { name, time: when })}
+      label={t('Do not count')}
+      danger
+      body={(reason) => (event.punch_id !== null
+        ? { kind: 'cancel', punch_id: event.punch_id, reason }
+        : { kind: 'cancel', ref_id: event.correction_id as number, reason })}
+      onClose={onClose}
+    />
+  );
+}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  defaultBoardSettings, freeSlots, kindForSlot, newChannel, settingsProblems, type BoardSettings,
+  defaultBoardSettings, freeSlots, kindForSlot, newChannel, settingsProblems, terminalBoardSettings, type BoardSettings,
 } from '@/lib/board-settings';
 
 describe('board settings (Boards page)', () => {
@@ -41,5 +41,17 @@ describe('board settings (Boards page)', () => {
     ]);
     expect(settingsProblems({ channels: [], thresholds: { on_amps: 0.12, confirm_samples: 5 } }))
       .toEqual(['Add at least one sensor channel.']);
+  });
+
+  it('an attendance terminal needs no sensor channel: it is claimed with none, and the rest is still checked', () => {
+    const t = terminalBoardSettings();
+    expect(t.channels).toEqual([]);
+    expect(t.thresholds).toEqual(defaultBoardSettings().thresholds);
+    expect(settingsProblems(t, { terminal: true })).toEqual([]);
+    expect(settingsProblems(t)).toEqual(['Add at least one sensor channel.']);            // any other board
+    expect(settingsProblems({ ...t, thresholds: { on_amps: 0, confirm_samples: 5 } }, { terminal: true }))
+      .toEqual(['On threshold must be between 0 and 100 A.']);
+    // a terminal that also has sensors: its channels are checked as any board's
+    expect(settingsProblems({ ...t, channels: [newChannel('I1'), newChannel('I1')] }, { terminal: true })).toEqual(['Slot I1 is used twice.']);
   });
 });

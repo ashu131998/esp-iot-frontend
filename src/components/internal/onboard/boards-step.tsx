@@ -5,11 +5,12 @@ import { useQuery } from '@tanstack/react-query';
 import { StatusBadge, StatusText } from '@/components/internal/board-status-cells';
 import { Button } from '@/components/ui/button';
 import { CardHeader } from '@/components/ui/card';
+import { PlantPick } from '@/components/internal/onboard/plants-step';
 import { Field, Select } from '@/components/ui/input';
 import { api } from '@/lib/api';
 import { firmware, isCamera, isRescueBox, selfTest, type AdminBoard } from '@/lib/board-status';
 import {
-  SETUP_BOARD_SLOTS, boardProblems, newBoard, slotSensor, type BoardDraft, type LineDraft, type MachineDraft,
+  SETUP_BOARD_SLOTS, boardProblems, newBoard, slotSensor, type BoardDraft, type LineDraft, type MachineDraft, plantOf, type PlantDraft,
 } from '@/lib/onboarding';
 
 /** Where a new board reports until it is claimed (query-api boards.js). */
@@ -27,8 +28,10 @@ function online(b: AdminBoard) {
  * sensors measures, set in the same go as the factory, then the boards claimed (the server picks the line).
  * A super admin's: anyone else claims them later on the Boards page.
  */
-export function BoardsStep({ value, lines, machines, onChange, canClaim }: {
+export function BoardsStep({ value, lines, machines, plants = [], onChange, canClaim }: {
   value: BoardDraft[];
+  /** The client's plants: with several, each board says which plant it goes to; its machines are that plant's. */
+  plants?: PlantDraft[];
   /** For grouping the machines by line in the sensor pickers. */
   lines: LineDraft[];
   machines: MachineDraft[];
@@ -45,7 +48,8 @@ export function BoardsStep({ value, lines, machines, onChange, canClaim }: {
   const waiting = (boardsQuery.data?.boards ?? []).filter((b) => b.factory_id === UNCLAIMED && !isCamera(b));
   const waitingIds = new Set(waiting.map((b) => b.board_id));
   const picked = new Set(value.map((b) => b.board_id));
-  const problems = boardProblems(value, machines);
+  const problems = boardProblems(value, machines, lines, plants);
+  const several = plants.length > 1;
   const named = machines.filter((m) => m.name.trim());
   const set = (k: string, patch: Partial<BoardDraft>) => onChange(value.map((b) => (b.key === k ? { ...b, ...patch } : b)));
   const pickMachine = (b: BoardDraft, slot: string, machineKey: string) => {
@@ -91,6 +95,13 @@ export function BoardsStep({ value, lines, machines, onChange, canClaim }: {
                   </span>
                   <Button type="button" size="sm" variant="ghost" onClick={() => onChange(value.filter((x) => x.key !== b.key))}>Remove</Button>
                 </div>
+                {several && (
+                  <div className="mb-2 max-w-xs">
+                    <Field label="Plant">
+                      <PlantPick plants={plants} value={b.plant_key} onChange={(plant_key) => set(b.key, { plant_key, channels: {} })} label={`Plant of ${b.board_id}`} />
+                    </Field>
+                  </div>
+                )}
                 {gone && (
                   <p className="mb-2 text-xs text-amber-700">
                     Not waiting any more: claimed meanwhile, or no longer reporting as new. Remove it, or it is refused on Create.
@@ -108,7 +119,7 @@ export function BoardsStep({ value, lines, machines, onChange, canClaim }: {
                         <Field key={slot} label={`${slot} · ${slotSensor(slot) === 'current' ? 'current (CT)' : 'proximity'}`}>
                           <Select aria-label={`${b.board_id} ${slot}`} value={b.channels[slot] ?? ''} onChange={(e) => pickMachine(b, slot, e.target.value)}>
                             <option value="">Not used</option>
-                            {lines.map((l) => {
+                            {lines.filter((l) => !several || plantOf(l, plants)?.key === plantOf(b, plants)?.key).map((l) => {
                               const onLine = named.filter((m) => m.line_key === l.key);
                               return onLine.length === 0 ? null : (
                                 <optgroup key={l.key} label={l.name.trim() || l.line_id.trim()}>

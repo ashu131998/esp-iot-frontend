@@ -23,7 +23,6 @@ const None = ({ children }: { children: ReactNode }) => <span className="text-mu
 
 /** Everything filled in, one row per step, each with a way back to change it. No passwords shown. */
 export function ReviewStep({ d, onEdit }: { d: SetupDraft; onEdit: (i: number) => void }) {
-  const f = d.factory;
   const s = d.subscription;
   const featureChanges = Object.keys(d.look.features).length;
   const appLogins = d.workers.filter((w) => w.email.trim() && w.password).length;
@@ -41,10 +40,14 @@ export function ReviewStep({ d, onEdit }: { d: SetupDraft; onEdit: (i: number) =
             <span className="text-muted">{d.company.mode === 'existing' ? ' · a plant added to it' : ' · new'}</span>
           </div>
         </Row>
-        <Row label="Factory" step="factory" onEdit={onEdit}>
-          <div><span className="font-medium">{f.name.trim()}</span>{f.location.trim() && <span className="text-muted"> · {f.location.trim()}</span>}</div>
-          <div className="font-mono text-xs text-muted">{f.factory_id.trim()}</div>
-          {(f.referred_by ?? '').trim() && <div className="text-muted">Referred by {(f.referred_by ?? '').trim()}</div>}
+        <Row label={d.plants.length > 1 ? `Plants (${d.plants.length})` : 'Plant'} step="plants" onEdit={onEdit}>
+          {d.plants.map((p) => (
+            <div key={p.key} className="mb-1 last:mb-0">
+              <div><span className="font-medium">{p.name.trim()}</span>{p.location.trim() && <span className="text-muted"> · {p.location.trim()}</span>}</div>
+              <div className="font-mono text-xs text-muted">{p.factory_id.trim()}</div>
+            </div>
+          ))}
+          {d.referred_by.trim() && <div className="text-muted">Referred by {d.referred_by.trim()}</div>}
         </Row>
         <Row label="Look" step="look" onEdit={onEdit}>
           {!d.look.logo && !d.look.accent_color && featureChanges === 0 && <None>FloorBeat defaults</None>}

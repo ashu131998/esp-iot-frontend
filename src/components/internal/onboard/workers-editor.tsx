@@ -4,15 +4,18 @@ import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/input';
-import { WORKER_ROLES, generatePassword, newWorker, workerProblems, type WorkerDraft } from '@/lib/onboarding';
+import { PlantPick } from '@/components/internal/onboard/plants-step';
+import { WORKER_ROLES, generatePassword, newWorker, workerProblems, type PlantDraft, type WorkerDraft } from '@/lib/onboarding';
 
 /**
  * The factory's workers, all optional: a name each; role, phone and employee code if known; an
  * email and password give them their own sign-in to the FloorBeat app at this factory (never an
  * admin's email: `adminLogins`). Workers can also be added later on the factory's Scheduling page.
  */
-export function WorkersEditor({ value, onChange, tried, adminLogins = [] }: {
+export function WorkersEditor({ value, plants = [], onChange, tried, adminLogins = [] }: {
   value: WorkerDraft[];
+  /** The client's plants: with several, each worker is asked for theirs (the owner, 2026-12-20). */
+  plants?: PlantDraft[];
   onChange: (next: WorkerDraft[]) => void;
   tried: boolean;
   adminLogins?: string[];
@@ -40,6 +43,11 @@ export function WorkersEditor({ value, onChange, tried, adminLogins = [] }: {
                 <Button type="button" size="sm" variant="ghost" onClick={() => onChange(value.filter((x) => x.key !== w.key))}>Remove</Button>
               </div>
               <div className="grid gap-2 sm:grid-cols-3">
+                {plants.length > 1 && (
+                  <Field label="Plant">
+                    <PlantPick plants={plants} value={w.plant_key} onChange={(plant_key) => set(w.key, { plant_key })} label={`Plant of ${w.name.trim() || `worker ${i + 1}`}`} />
+                  </Field>
+                )}
                 <Field label="Name">
                   <Input aria-label="Worker name" value={w.name} onChange={(e) => set(w.key, { name: e.target.value })} />
                   {tried && p.name && <p className="text-xs text-red-600">{p.name}</p>}

@@ -59,6 +59,16 @@ describe('the page of plant cards after an app\'s tile', () => {
     expect(hrefs(html)).toContain(`/overall/${app}`);
   });
 
+  it('a long plant name stays inside its card: up to two lines, never one line running out of it (2026-12-20)', () => {
+    const name = 'Demo Textile Mill – Ichalkaranji Weaving Unit';
+    const html = render(<PlantsScreen app="dashboard" companyName="Demo Textiles" logoSrc={null} plants={[{ factory_id: 'p1', name }, { factory_id: 'p2', name: 'B' }]} sessionPlant="p1" />);
+    const label = new RegExp(`<span class="([^"]*)">${name}</span>`).exec(html)?.[1] ?? '';
+    expect(label).toContain('line-clamp-2');
+    expect(label).toContain('md:w-full');
+    expect(label).not.toContain('truncate');
+    expect(label).not.toContain('whitespace-nowrap');
+  });
+
   it('a card is its icon and its name, nothing under it', () => {
     const html = page('dashboard');
     for (const words of ['machines running', 'workers', 'In stock', 'new alert']) expect(html).not.toContain(words);

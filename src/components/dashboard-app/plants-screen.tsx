@@ -108,7 +108,8 @@ export function PlantsScreen({ app, companyName, logoSrc, plants, sessionPlant }
   const { open, opening, failed, cover } = useOpenPlant(app, sessionPlant);
   const card = 'group flex min-h-28 w-full items-center gap-4 rounded-3xl bg-white p-5 text-left shadow-sm ring-1 ring-gray-100 transition hover:shadow-md active:scale-[0.99] disabled:opacity-60 md:min-h-52 md:flex-col md:items-start md:justify-between md:p-6';
   const icon = 'grid h-16 w-16 shrink-0 place-items-center rounded-2xl md:h-20 md:w-20';
-  const label = 'min-w-0 flex-1 truncate text-xl font-semibold text-foreground md:flex-none md:text-2xl';
+  // a plant's name in full, on up to two lines inside its card (a long name never runs out of it: 2026-12-20)
+  const label = 'min-w-0 flex-1 line-clamp-2 break-words text-xl font-semibold leading-tight text-foreground [overflow-wrap:anywhere] md:w-full md:flex-none md:text-2xl';
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col px-4 pb-8 pt-[max(1.5rem,env(safe-area-inset-top))] sm:px-6">
       <AppSwitchCover here="home" />

@@ -3,7 +3,7 @@ import { headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 
 import { AppHomeScreen } from '@/components/dashboard-app/home-screen';
-import { appTiles, homeTarget, plantsHref, staffTileHref, staffTiles } from '@/lib/dashboard-app';
+import { appTiles, homeTarget, homeTitle, plantsHref, staffTileHref, staffTiles } from '@/lib/dashboard-app';
 import { logoUrl } from '@/lib/branding';
 import { displayOf } from '@/lib/display';
 import { isInternalStaff } from '@/lib/internal-auth';
@@ -52,7 +52,7 @@ export default async function AppHomePage({ params }: { params: Promise<{ factor
   const screen = (
     <AppHomeScreen
       factoryId={factoryId}
-      factoryName={multi ? (factory.company?.name ?? factory.name ?? factoryId) : (factory.name ?? factoryId)}
+      factoryName={homeTitle(factory, factoryId, staff)}
       logoSrc={logoUrl(factoryId, factory.branding)}
       tiles={tiles}
       staff={staff}

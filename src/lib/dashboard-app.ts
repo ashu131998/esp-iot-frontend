@@ -66,6 +66,16 @@ export function appTiles(display: Display | null | undefined): AppTile[] {
   return tiles;
 }
 
+/**
+ * The home screen's title: the client, by its company's name when the factory is a plant of a company (one plant or
+ * several: Inani Marbles' one plant is called "Main Plant", 2026-12-20, and its home still says Inani Marbles), else the
+ * factory's own name. Our staff, who opened one factory among many, see that factory's name.
+ */
+export function homeTitle(factory: { name?: string | null; company?: { name: string } | null }, factoryId: string, staff = false): string {
+  if (staff) return factory.name ?? factoryId;
+  return factory.company?.name ?? factory.name ?? factoryId;
+}
+
 /** Where /home goes: nowhere (it shows the tiles) with two or more, straight to the one app with one. */
 export function homeTarget(tiles: readonly AppTile[]): string | null {
   return tiles.length === 1 ? TILE_HREF[tiles[0]] : null;

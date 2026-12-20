@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
+import { PlantField, usePlants } from '@/components/factory/plant-field';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/input';
 import { Sheet } from '@/components/ui/sheet';
@@ -12,6 +13,7 @@ import type { AuthUser } from '@/lib/auth-types';
 import { useT } from '@/lib/i18n/context';
 import { indianMobile, localMobile, showMobile } from '@/lib/indian-mobile';
 import { generatePassword } from '@/lib/onboarding';
+import { isMultiPlant } from '@/lib/plants';
 
 type Role = 'admin' | 'employee';
 const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -77,13 +79,16 @@ export function AddPersonForm({ factoryId, onDone }: { factoryId: string; onDone
   const [role, setRole] = useState<Role>('employee');
   const [password, setPassword] = useState(() => generatePassword());
   const [shown, setShown] = useState(true);
+  // which plant an employee belongs to (a company's admin with several plants is asked: PlantField); an admin is every plant's
+  const [plant, setPlant] = useState(factoryId);
   const create = useMutation({
-    mutationFn: () => api.factoryCreateUser(factoryId, { username: username.trim(), email: email.trim() || null, phone: indianMobile(phone), password, role }),
+    mutationFn: () => api.factoryCreateUser(role === 'employee' ? plant : factoryId, { username: username.trim(), email: email.trim() || null, phone: indianMobile(phone), password, role }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['factory-users-list', factoryId] });
+      void qc.invalidateQueries({ queryKey: ['factory-users-list'] });
       router.refresh();
     },
   });
+  const plants = usePlants();
 
   if (create.data) {
     const added = create.data;
@@ -140,6 +145,9 @@ export function AddPersonForm({ factoryId, onDone }: { factoryId: string; onDone
         </Select>
         <p className="text-xs text-muted">{t('Admins can change everything on the dashboard; employees can only look.')}</p>
       </Field>
+      {role === 'employee'
+        ? <PlantField value={plant} onChange={setPlant} here={factoryId} />
+        : isMultiPlant(plants) && <p className="text-xs text-muted">{t('An admin has every plant of the company.')}</p>}
       <Field label={t('Password')}>
         <div className="flex gap-2">
           <Input type={shown ? 'text' : 'password'} autoComplete="new-password" className="font-mono" value={password} minLength={8} required onChange={(e) => setPassword(e.target.value)} />

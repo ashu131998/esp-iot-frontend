@@ -17,6 +17,8 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
 }));
 
+vi.mock('@/lib/auth-context', () => ({ useAuth: () => ({ user: null, loading: false, logout: vi.fn(async () => {}), refresh: vi.fn(async () => {}) }), getClientCsrf: () => 'csrf' }));
+
 const { StaffAlertsShell, staffAlertsTab } = await import('@/components/alerts-app/staff-alerts-shell');
 
 const render = (messages: Record<string, string> | null = null) => renderToString(
@@ -25,12 +27,14 @@ const render = (messages: Record<string, string> | null = null) => renderToStrin
   </LocaleProvider>,
 ).replace(/<!-- -->/g, '');
 const hrefs = (html: string) => [...html.matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) => m[1]);
+/** The phone's parts of a frame (its top bar, its page, its bottom bar): the computer's sidebar taken out. */
+const phone = (html: string) => html.replace(/<aside data-frame="sidebar"[\s\S]*?<\/aside>/, '');
 
 describe('our staff\'s Alerts app', () => {
   it('its own look: Home back to the factory\'s apps, "Alerts", the factory\'s name, three tabs; no dashboard around it', () => {
     nav.pathname = '/factories/shree-mills/inbox';
     const html = render();
-    expect(hrefs(html)).toEqual([
+    expect(hrefs(phone(html))).toEqual([
       '/factories/shree-mills/apps', '/factories/shree-mills/inbox', '/factories/shree-mills/inbox/stops', '/factories/shree-mills/inbox/settings',
     ]);
     expect(html).toContain('Stop summary');
@@ -38,15 +42,15 @@ describe('our staff\'s Alerts app', () => {
     expect(html).toContain('>Alerts</p>');
     expect(html).toContain('Shree Mills');
     expect(html).toContain('the factory&#x27;s alerts');
-    expect(html).not.toContain('All apps');      // the dashboard's sidebar
-    expect(html).not.toContain('Status Timeline');
+    expect(phone(html)).not.toContain('All apps');   // on a phone: the way back is the Home button on top
+    expect(html).not.toContain('Status Timeline');    // no dashboard around it
   });
 
   it('the Stop summary tab lit on its page, and only it', () => {
     nav.pathname = '/factories/shree-mills/inbox/stops';
     const html = render();
     expect(html).toMatch(/aria-current="page"[^>]*href="\/factories\/shree-mills\/inbox\/stops"|href="\/factories\/shree-mills\/inbox\/stops"[^>]*aria-current="page"/);
-    expect(html.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(phone(html).match(/aria-current="page"/g)).toHaveLength(1);
     expect(staffAlertsTab('/dashboard-app/alerts/shree-mills/stops')).toBe('stops');
     expect(staffAlertsTab('/factories/shree-mills/inbox/stops/')).toBe('stops');
     expect(staffAlertsTab('/factories/stops/inbox')).toBe('alerts');   // a factory that happens to be called "stops"
@@ -69,5 +73,20 @@ describe('our staff\'s Alerts app', () => {
     expect(html).toContain(`>${hi.Alerts}</p>`);
     expect(html).toContain(hi.Settings);
     expect(html).toContain(hi['Stop summary']);
+  });
+
+  it('on a computer: the dashboard\'s dark sidebar (the app, the factory, All apps, its pages), no bottom bar', () => {
+    nav.pathname = '/factories/shree-mills/inbox/stops';
+    const html = render();
+    const side = html.slice(html.indexOf('<aside data-frame="sidebar"'), html.indexOf('</aside>'));
+    expect(side).toContain('hidden');
+    expect(side).toContain('lg:flex');
+    expect(side).toContain('Shree Mills');
+    expect(side).toMatch(/href="\/factories\/shree-mills\/apps"[^>]*>[\s\S]*?All apps/);
+    expect([...side.matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) => m[1])).toEqual([
+      '/factories/shree-mills/apps', '/factories/shree-mills/inbox', '/factories/shree-mills/inbox/stops', '/factories/shree-mills/inbox/settings',
+    ]);
+    expect(side.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(html).toMatch(/<nav aria-label="Main pages" data-frame="bottom-bar" class="[^"]*lg:hidden/);
   });
 });

@@ -7,6 +7,7 @@ import { TEAM_BASE, TEAM_INNER, staffTeamBase } from '@/lib/attendance-app';
 import { staffAppsHref } from '@/lib/dashboard-app';
 import { inFloorBeatApp } from '@/lib/server/floorbeat-app';
 import { requireFactoryPage } from '@/lib/server/page-guard';
+import { plantNameInApp } from '@/lib/server/plants';
 import { serverApi } from '@/lib/server-api';
 import { sessionUser } from '@/lib/server/session-user';
 import { STAFF_FACTORY_HEADER, imsFactoryOf } from '@/lib/staff-factory';
@@ -30,10 +31,12 @@ export default async function TeamSignedInLayout({ children }: { children: React
   // our staff, at the factory's long address: its name beside the title, Home back to that factory's apps
   const forStaff = !user?.factory_id;
   const factory = forStaff ? await serverApi.factory(factoryId).catch(() => null) : null;
+  // a company's admin with several plants came by a plant's card: which plant this is
+  const plant = forStaff ? null : await plantNameInApp(user, factoryId);
   return (
     <TeamAppShell
       factoryId={factoryId}
-      factoryName={forStaff ? (factory?.name ?? factoryId) : null}
+      factoryName={forStaff ? (factory?.name ?? factoryId) : plant}
       base={forStaff ? staffTeamBase(factoryId) : inFloorBeat ? TEAM_BASE : TEAM_INNER}
       home={forStaff ? staffAppsHref(factoryId) : undefined}
     >

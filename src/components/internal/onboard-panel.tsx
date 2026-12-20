@@ -5,8 +5,8 @@ import { useMemo, useState } from 'react';
 
 import { BoardsStep } from '@/components/internal/onboard/boards-step';
 import { CompanyStep } from '@/components/internal/onboard/company-step';
-import { FactoryIdHint } from '@/components/internal/onboard/factory-id-hint';
 import { LinesStep } from '@/components/internal/onboard/lines-step';
+import { PlantsStep } from '@/components/internal/onboard/plants-step';
 import { LookStep } from '@/components/internal/onboard/look-step';
 import { OnboardDone, type OnboardResult } from '@/components/internal/onboard/onboard-done';
 import { ReportsStep } from '@/components/internal/onboard/reports-step';
@@ -33,7 +33,7 @@ import {
   emailList,
   emptyAdmin,
   emptySetupDraft,
-  factoryProblems,
+  reviveSetupDraft,
   generatePassword,
   setAdminEmail,
   setAdminUsername,
@@ -41,7 +41,7 @@ import {
   shiftLabel,
   shiftProblem,
   stepOfSection,
-  suggestFactoryId,
+  suggestPlantId,
   type AdminDraft,
   type SetupDraft,
   type SetupRequest,
@@ -58,29 +58,6 @@ const newAdmin = () => emptyAdmin(crypto.randomUUID());
 
 type Problem = { section: string; message: string };
 
-/** A draft saved by an older version of this page: today's shape, filled from what was kept. */
-function reviveDraft(stored: unknown, fresh: SetupDraft): SetupDraft {
-  if (!stored || typeof stored !== 'object') return fresh;
-  const s = stored as Partial<SetupDraft>;
-  const list = <T,>(v: unknown, fallback: T[]): T[] => (Array.isArray(v) ? (v as T[]) : fallback);
-  return {
-    ...fresh,
-    step: typeof s.step === 'number' ? s.step : 0,
-    idEdited: Boolean(s.idEdited),
-    company: { ...fresh.company, ...(s.company ?? {}) },
-    factory: { ...fresh.factory, ...(s.factory ?? {}) },
-    look: { ...fresh.look, ...(s.look ?? {}) },
-    subscription: { ...fresh.subscription, ...(s.subscription ?? {}) },
-    reports: { ...fresh.reports, ...(s.reports ?? {}) },
-    shifts: list(s.shifts, fresh.shifts),
-    lines: list(s.lines, fresh.lines),
-    machines: list(s.machines, fresh.machines),
-    wifi: list(s.wifi, fresh.wifi),
-    boards: list(s.boards, fresh.boards),
-    admins: list(s.admins, fresh.admins),
-    workers: list(s.workers, fresh.workers),
-  };
-}
 
 function FieldError({ children }: { children?: string }) {
   return children ? <p className="text-xs text-red-600">{children}</p> : null;
@@ -118,7 +95,7 @@ function Stepper({ step, bad, onJump }: { step: number; bad: boolean[]; onJump: 
 export function OnboardPanel() {
   const qc = useQueryClient();
   const { user } = useAuth();
-  const stored = useStoredState<SetupDraft>(DRAFT_KEY, () => emptySetupDraft(todayKey()), reviveDraft);
+  const stored = useStoredState<SetupDraft>(DRAFT_KEY, () => emptySetupDraft(todayKey()), reviveSetupDraft);
   const d = stored.value;
   const set = stored.set;
   const step = Math.min(Math.max(d.step, 0), SETUP_STEPS.length - 1);
@@ -137,7 +114,6 @@ export function OnboardPanel() {
 
   const ok = setupStepsOk(d, takenIds, draftProblems, companies);
   const bad = ok.map((x) => !x);
-  const fProblems = factoryProblems(d.factory, takenIds);
   const sProblem = shiftProblem(d.shifts);
   const aProblems = adminProblems(d.admins);
 
@@ -167,10 +143,10 @@ export function OnboardPanel() {
   const next = () => {
     setTried(true);
     if (!ok[step]) return;
-    // A new customer's first factory is usually named like the company: start the name from it.
-    if (current === 'company' && d.company.mode === 'new' && !d.factory.name.trim()) {
+    // A new customer's first plant is usually named like the company: start its name from it.
+    if (current === 'company' && d.company.mode === 'new' && d.plants.length === 1 && !d.plants[0].name.trim()) {
       const name = d.company.name.replace(/\s+/g, ' ').trim();
-      set((x) => ({ ...x, factory: { ...x.factory, name, factory_id: x.idEdited ? x.factory.factory_id : suggestFactoryId(name) } }));
+      set((x) => ({ ...x, plants: x.plants.map((p, i) => (i === 0 ? { ...p, name, factory_id: p.idEdited ? p.factory_id : suggestPlantId(name, name) } : p)) }));
     }
     goTo(step + 1);
   };
@@ -235,49 +211,15 @@ export function OnboardPanel() {
             />
           )}
 
-          {current === 'factory' && (
-            <>
-              <CardHeader title="Factory" description="This plant, as it will appear in its dashboard at its own address. Required, like the company and one admin." />
-              <div className="grid gap-4 md:grid-cols-2">
-                <Field label="Factory name">
-                  <Input
-                    autoFocus
-                    value={d.factory.name}
-                    placeholder="Shree Ganesh Textiles"
-                    onChange={(e) => {
-                      const name = e.target.value;
-                      set((x) => ({ ...x, factory: { ...x.factory, name, factory_id: x.idEdited ? x.factory.factory_id : suggestFactoryId(name) } }));
-                    }}
-                  />
-                  {tried && <FieldError>{fProblems.name}</FieldError>}
-                </Field>
-                <Field label="Location">
-                  <Input value={d.factory.location} placeholder="Surat, Gujarat" onChange={(e) => patch({ factory: { ...d.factory, location: e.target.value } })} />
-                </Field>
-                <div className="md:col-span-2">
-                  <Field label="Factory ID">
-                    <Input
-                      value={d.factory.factory_id}
-                      placeholder="shree-ganesh-textiles"
-                      className="font-mono"
-                      onChange={(e) => patch({ idEdited: true, factory: { ...d.factory, factory_id: e.target.value.toLowerCase() } })}
-                    />
-                    {(tried || (d.factory.factory_id && fProblems.factory_id)) && <FieldError>{fProblems.factory_id}</FieldError>}
-                    <FactoryIdHint id={d.factory.factory_id} />
-                  </Field>
-                </div>
-                <div className="md:col-span-2">
-                  <Field label="Referred by (partner, optional)">
-                    <Input
-                      value={d.factory.referred_by ?? ''}
-                      maxLength={120}
-                      placeholder="Patel Engineering Works, Surat"
-                      onChange={(e) => patch({ factory: { ...d.factory, referred_by: e.target.value } })}
-                    />
-                  </Field>
-                </div>
-              </div>
-            </>
+          {current === 'plants' && (
+            <PlantsStep
+              plants={d.plants}
+              referredBy={d.referred_by}
+              companyName={d.company.name}
+              takenIds={takenIds}
+              tried={tried}
+              onChange={(next) => patch(next)}
+            />
           )}
 
           {current === 'look' && <LookStep value={d.look} onChange={(look) => patch({ look })} tried={tried} />}
@@ -324,7 +266,7 @@ export function OnboardPanel() {
           )}
 
           {current === 'lines' && (
-            <LinesStep lines={d.lines} machines={d.machines} onChange={({ lines, machines }) => patch({ lines, machines })} tried={tried} />
+            <LinesStep lines={d.lines} machines={d.machines} plants={d.plants} onChange={({ lines, machines }) => patch({ lines, machines })} tried={tried} />
           )}
 
           {current === 'wifi' && <WifiStep value={d.wifi} onChange={(wifi) => patch({ wifi })} tried={tried} />}
@@ -334,6 +276,7 @@ export function OnboardPanel() {
               value={d.boards}
               lines={d.lines}
               machines={d.machines}
+              plants={d.plants}
               onChange={(boards) => patch({ boards })}
               canClaim={isSuperAdmin(user)}
             />
@@ -410,7 +353,7 @@ export function OnboardPanel() {
               <Button type="button" size="sm" variant="secondary" className="mt-3" disabled={d.admins.length >= MAX_ONBOARD_ADMINS} onClick={() => setAdmins((l) => [...l, newAdmin()])}>
                 + Add another admin
               </Button>
-              <WorkersEditor value={d.workers} onChange={(workers) => patch({ workers })} tried={tried} adminLogins={adminLoginsOf(d, companies)} />
+              <WorkersEditor value={d.workers} plants={d.plants} onChange={(workers) => patch({ workers })} tried={tried} adminLogins={adminLoginsOf(d, companies)} />
             </>
           )}
 

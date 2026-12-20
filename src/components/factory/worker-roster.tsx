@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 
+import { PlantField } from '@/components/factory/plant-field';
 import { Badge } from '@/components/ui/badge';
 import { Sheet } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
@@ -62,12 +63,15 @@ export function WorkerRoster({
   });
   const loginValid = loginForm.password.length >= 8 && (Boolean(loginFor?.user_id) || loginForm.email.trim().includes('@'));
 
+  // which plant a new worker belongs to (a company's admin with several plants is asked: PlantField); this one to start with
+  const [plant, setPlant] = useState(factoryId);
   const createMutation = useMutation({
-    mutationFn: () => api.createWorker(factoryId, form),
+    mutationFn: () => api.createWorker(plant, form),
     onSuccess: () => {
       router.refresh();
       setOpen(false);
       setForm(emptyForm);
+      setPlant(factoryId);
     },
   });
 
@@ -182,6 +186,7 @@ export function WorkerRoster({
 
       {open && (
         <Sheet title={t('Add Worker')} onClose={() => setOpen(false)}>
+          <div className="mb-4 empty:hidden"><PlantField value={plant} onChange={setPlant} here={factoryId} /></div>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={t('Name')}>
               <Input

@@ -95,6 +95,57 @@ export function factoryProblems(f: FactoryDraft, takenIds: string[] = []): Facto
   return out;
 }
 
+// ── Plants ──────────────────────────────────────────────────────────────────
+// A client with several plants (the owner, 2026-12-20: "one client has different plant, so when onboarding each
+// factory, we should ask details of plant also in a one more tab than existing"): the form lists them, each made a
+// factory of the company with its own ID (its address). Lines, workers and boards each pick their plant.
+
+/** One of the client's plants on the form's Plants step. `key` keeps a row's lines and workers with it while its ID is typed. */
+export interface PlantDraft {
+  key: string;
+  factory_id: string;
+  name: string;
+  location: string;
+  /** False until someone edits the ID: until then it follows the company's and the plant's names. */
+  idEdited: boolean;
+}
+
+export const MAX_SETUP_PLANTS = 10;
+
+/**
+ * A plant's suggested ID, from the company's name and the plant's ("Inani Marbles" + "Kishangarh" →
+ * inani-marbles-kishangarh); a plant named like the company (or starting with its name) keeps its own alone.
+ */
+export function suggestPlantId(company: string, plant: string): string {
+  const c = suggestFactoryId(company);
+  const p = suggestFactoryId(plant);
+  if (!p) return c;
+  if (!c || p === c || p.startsWith(`${c}-`)) return p;
+  return suggestFactoryId(`${c}-${p}`);
+}
+
+/** Per plant, in order: what is wrong with its name and ID (the factory's rules, and no two plants with one ID). */
+export function plantProblems(plants: PlantDraft[], takenIds: string[] = []): FactoryProblems[] {
+  const seen = new Set<string>();
+  return plants.map((p) => {
+    const out = factoryProblems({ factory_id: p.factory_id, name: p.name, location: p.location }, takenIds);
+    if (out.name) out.name = 'Enter the plant name';
+    if (out.factory_id === 'Enter a factory ID') out.factory_id = 'Enter a plant ID';
+    const id = p.factory_id.trim().toLowerCase();
+    if (!out.factory_id && id && seen.has(id)) out.factory_id = 'Same ID as another plant';
+    if (id) seen.add(id);
+    return out;
+  });
+}
+
+/** The plant a line, worker or board is at: the one it picked, else the first (one picked that was removed: the first). */
+export function plantOf<T extends { plant_key?: string }>(row: T, plants: PlantDraft[]): PlantDraft | null {
+  return plants.find((p) => p.key === row.plant_key) ?? plants[0] ?? null;
+}
+
+/** A plant's name for a list, its ID while it has none. */
+export const plantLabel = (p: PlantDraft | null, i = 0): string => (p ? p.name.trim() || p.factory_id.trim() || `Plant ${i + 1}` : '');
+
 // ── Shifts ──────────────────────────────────────────────────────────────────
 
 export interface ShiftDraft {
@@ -345,7 +396,7 @@ export function signInDetailsText(
 
 export const SETUP_STEPS = [
   { key: 'company', label: 'Company' },
-  { key: 'factory', label: 'Factory' },
+  { key: 'plants', label: 'Plants' },
   { key: 'look', label: 'Look' },
   { key: 'subscription', label: 'Subscription' },
   { key: 'shifts', label: 'Shifts' },
@@ -358,9 +409,10 @@ export const SETUP_STEPS = [
 ] as const;
 export type SetupStepKey = (typeof SETUP_STEPS)[number]['key'];
 
-/** The step a server problem belongs to (its `section`). */
+/** The step a server problem belongs to (its `section`); an older server's 'factory' is the Plants step. */
 export function stepOfSection(section: string): number {
-  const i = SETUP_STEPS.findIndex((s) => s.key === section);
+  const key = section === 'factory' ? 'plants' : section;
+  const i = SETUP_STEPS.findIndex((s) => s.key === key);
   return i < 0 ? 0 : i;
 }
 
@@ -387,7 +439,8 @@ export interface SubscriptionDraft extends PeriodDraft {
   enabled: boolean;
 }
 
-export interface LineDraft { key: string; line_id: string; name: string; idEdited: boolean }
+/** A line; `plant_key`: the plant it is at (the first when none or a removed one). */
+export interface LineDraft { key: string; line_id: string; name: string; idEdited: boolean; plant_key?: string }
 
 export interface MachineDraft {
   key: string;
@@ -420,6 +473,8 @@ export interface BoardDraft {
   rescue: boolean;
   /** Channel slot → the machine it measures (the machine's key); not there: not used. */
   channels: Record<string, string>;
+  /** The plant it goes to (with several): its machines are picked from that plant's. */
+  plant_key?: string;
 }
 
 export interface WorkerDraft {
@@ -430,6 +485,8 @@ export interface WorkerDraft {
   phone: string;
   email: string;
   password: string;
+  /** The plant they work at (with several: the owner, 2026-12-20, "while onboarding new employee also, we will ask for this plant"). */
+  plant_key?: string;
 }
 
 export interface ContactDraft { key: string; name: string; phone: string }
@@ -449,8 +506,10 @@ export interface ReportsDraft {
 export interface SetupDraft {
   step: number;
   company: CompanyDraft;
-  factory: FactoryDraft;
-  idEdited: boolean;
+  /** The client's plants, one at least; the first is the main one. */
+  plants: PlantDraft[];
+  /** The partner who brought the client in (every plant's). */
+  referred_by: string;
   look: LookDraft;
   subscription: SubscriptionDraft;
   shifts: ShiftDraft[];
@@ -469,8 +528,8 @@ export function emptySetupDraft(today: string): SetupDraft {
   return {
     step: 0,
     company: { mode: 'new', company_id: '', name: '' },
-    factory: { factory_id: '', name: '', location: '', referred_by: '' },
-    idEdited: false,
+    plants: [newPlant()],
+    referred_by: '',
     look: { accent_color: '', logo: null, features: {} },
     subscription: {
       enabled: false, starts_on: today, ends_on: '', plan: '', machines: '', monthly_amount: '', notes: '',
@@ -489,13 +548,56 @@ export function emptySetupDraft(today: string): SetupDraft {
   };
 }
 
-export const newLine = (line_id = '', name = ''): LineDraft => ({ key: key(), line_id, name, idEdited: Boolean(line_id) });
+export const newPlant = (name = '', factory_id = ''): PlantDraft => ({ key: key(), factory_id, name, location: '', idEdited: Boolean(factory_id) });
+export const newLine = (line_id = '', name = '', plant_key?: string): LineDraft => ({
+  key: key(), line_id, name, idEdited: Boolean(line_id), ...(plant_key ? { plant_key } : {}),
+});
 export const newMachine = (line_key: string, name = ''): MachineDraft => ({
   key: key(), line_key, name, machine_id: '', type: '', target_units_per_hour: '', target_cycle_time_sec: '', voltage_v: '', unit_label: '',
 });
 export const newWifi = (): WifiDraft => ({ key: key(), ssid: '', pass: '' });
-export const newBoard = (board_id: string, rescue = false): BoardDraft => ({ key: key(), board_id, rescue, channels: {} });
-export const newWorker = (): WorkerDraft => ({ key: key(), name: '', role: WORKER_ROLES[0], employee_code: '', phone: '', email: '', password: '' });
+export const newBoard = (board_id: string, rescue = false, plant_key?: string): BoardDraft => ({
+  key: key(), board_id, rescue, channels: {}, ...(plant_key ? { plant_key } : {}),
+});
+export const newWorker = (plant_key?: string): WorkerDraft => ({
+  key: key(), name: '', role: WORKER_ROLES[0], employee_code: '', phone: '', email: '', password: '', ...(plant_key ? { plant_key } : {}),
+});
+
+/**
+ * A draft kept on this device by an older version of the form, in today's shape: what was kept filled in, the rest
+ * fresh. Before the Plants step (2026-12-20) the form had one factory: it becomes the first plant.
+ */
+export function reviveSetupDraft(stored: unknown, fresh: SetupDraft): SetupDraft {
+  if (!stored || typeof stored !== 'object') return fresh;
+  const s = stored as Partial<SetupDraft> & { factory?: Partial<FactoryDraft>; idEdited?: boolean };
+  const list = <T,>(v: unknown, fallback: T[]): T[] => (Array.isArray(v) ? (v as T[]) : fallback);
+  const isPlant = (p: unknown): p is PlantDraft => Boolean(p) && typeof p === 'object' && typeof (p as PlantDraft).key === 'string';
+  const kept = list<unknown>(s.plants, []).filter(isPlant).map((p) => ({ ...newPlant(), ...p }));
+  const old = s.factory && typeof s.factory === 'object' ? s.factory : null;
+  const plants = kept.length > 0 ? kept : old
+    ? [{
+      ...fresh.plants[0],
+      factory_id: String(old.factory_id ?? ''), name: String(old.name ?? ''), location: String(old.location ?? ''), idEdited: Boolean(s.idEdited),
+    }]
+    : fresh.plants;
+  return {
+    ...fresh,
+    step: typeof s.step === 'number' ? s.step : 0,
+    company: { ...fresh.company, ...(s.company ?? {}) },
+    plants,
+    referred_by: typeof s.referred_by === 'string' ? s.referred_by : String(old?.referred_by ?? ''),
+    look: { ...fresh.look, ...(s.look ?? {}) },
+    subscription: { ...fresh.subscription, ...(s.subscription ?? {}) },
+    reports: { ...fresh.reports, ...(s.reports ?? {}) },
+    shifts: list(s.shifts, fresh.shifts),
+    lines: list(s.lines, fresh.lines),
+    machines: list(s.machines, fresh.machines),
+    wifi: list(s.wifi, fresh.wifi),
+    boards: list(s.boards, fresh.boards),
+    admins: list(s.admins, fresh.admins),
+    workers: list(s.workers, fresh.workers),
+  };
+}
 export const newContact = (): ContactDraft => ({ key: key(), name: '', phone: '' });
 
 /**
@@ -604,17 +706,25 @@ export type BoardProblems = Partial<Record<'channels', string>>;
 /**
  * Each board's channels on machines that are still in the form (a rescue box has none). A machine
  * may have several sensors of a kind: the first current sensor listed decides whether it runs, and
- * every proximity sensor's pulses count towards it.
+ * every proximity sensor's pulses count towards it. With several plants (`lines`, `plants`), a board is in
+ * one plant: its machines must be that plant's.
  */
-export function boardProblems(boards: BoardDraft[], machines: MachineDraft[]): BoardProblems[] {
+export function boardProblems(boards: BoardDraft[], machines: MachineDraft[], lines: LineDraft[] = [], plants: PlantDraft[] = []): BoardProblems[] {
   const machineName = new Map(machines.map((m) => [m.key, m.name.trim()]));
+  const lineOf = new Map(lines.map((l) => [l.key, l]));
+  const plantOfMachine = new Map(machines.map((m) => {
+    const line = lineOf.get(m.line_key);
+    return [m.key, line ? plantOf(line, plants)?.key ?? null : null];
+  }));
   return boards.map((b) => {
     const out: BoardProblems = {};
     if (b.rescue) return out;
+    const boardPlant = plants.length > 1 ? plantOf(b, plants)?.key ?? null : null;
     for (const slot of SETUP_BOARD_SLOTS) {
       const machineKey = b.channels[slot];
       if (!machineKey) continue;
       if (!machineName.get(machineKey)) out.channels ??= `${slot}: its machine was removed; pick another`;
+      else if (boardPlant && plantOfMachine.get(machineKey) !== boardPlant) out.channels ??= `${slot}: its machine is at another plant; pick one of this plant's`;
     }
     return out;
   });
@@ -663,13 +773,13 @@ export function setupStepsOk(
   return SETUP_STEPS.map(({ key: step }) => {
     switch (step) {
       case 'company': return !hasProblems(companyProblems(d.company, companies));
-      case 'factory': return !hasProblems(factoryProblems(d.factory, takenIds));
+      case 'plants': return d.plants.length > 0 && !hasProblems(plantProblems(d.plants, takenIds));
       case 'look': return !hasProblems(lookProblems(d.look));
       case 'subscription': return !d.subscription.enabled || !hasProblems(periodProblems(d.subscription));
       case 'shifts': return shiftProblem(d.shifts) === null;
       case 'lines': return !hasProblems(lineProblems(d.lines)) && !hasProblems(machineProblems(d.machines, d.lines));
       case 'wifi': return !hasProblems(wifiProblems(d.wifi));
-      case 'boards': return !hasProblems(boardProblems(d.boards, d.machines));
+      case 'boards': return !hasProblems(boardProblems(d.boards, d.machines, d.lines, d.plants));
       case 'people': return !hasProblems(adminProblems(adminRows(d, companies))) && !hasProblems(workerProblems(d.workers, adminLoginsOf(d, companies)));
       case 'reports': return !hasProblems(reportsProblems(d.reports));
       default: return true;
@@ -680,16 +790,21 @@ export function setupStepsOk(
 export interface SetupRequest {
   /** The company picked, or a new one (query-api companies.js). */
   company: { company_id: string } | { name: string };
+  /** The client's plants (query-api factory-setup.js parsePlants); the first is the main one. */
+  plants: { factory_id: string; name: string; location: string }[];
+  /** The first plant, as a server from before the Plants step takes it (a newer one reads `plants`). */
   factory: { factory_id: string; name: string; location: string; referred_by?: string };
+  referred_by?: string;
   shifts: ShiftDraft[];
   admins: { email: string; username: string; password: string }[];
   look?: { accent_color?: string; logo?: { type: string; data: string }; features?: Record<string, boolean> };
   subscription?: { starts_on: string; ends_on: string; plan: string | null; machines: number | null; monthly_amount: number | null; notes: string | null };
-  lines?: { line_id: string; name: string }[];
+  /** `plant`: the plant's ID, with several plants (a line, a worker or a board without one is at the first). */
+  lines?: { line_id: string; name: string; plant?: string }[];
   machines?: Record<string, string | number>[];
   wifi?: { ssid: string; pass: string }[];
-  boards?: { board_id: string; line_id?: string; channels?: { slot: string; machine: string }[] }[];
-  workers?: { name: string; role: string; employee_code?: string; phone?: string; email?: string; password?: string }[];
+  boards?: { board_id: string; line_id?: string; plant?: string; channels?: { slot: string; machine: string }[] }[];
+  workers?: { name: string; role: string; employee_code?: string; phone?: string; email?: string; password?: string; plant?: string }[];
   reports?: { enabled: boolean; recipient_emails: string[] };
   alerts?: { mobile_enabled: boolean; notify_owner_on_down: boolean; owner_contacts: { name: string; phone: string }[] };
   results?: { value_per_loom_hour?: number; fee_per_machine_month?: number; setup_fee?: number; monthly_email: boolean };
@@ -700,12 +815,14 @@ export interface SetupResponse {
   factory: import('./types').Factory;
   admins: import('./auth-types').AuthUser[];
   emails: { username: string; email: string; sent: boolean; error?: string }[];
+  /** Every plant made (the first is `factory`), each with its own address; absent from servers before the Plants step. */
+  plants?: { factory_id: string; name: string; dashboard_url: string }[];
   lines: number;
   machines: number;
   wifi: number;
-  workers: { worker_id: string; name: string; app_login: string }[];
+  workers: { worker_id: string; name: string; app_login: string; plant?: string }[];
   /** Each board's claim: "claimed", or "failed: …" (claim it again on the Boards page). */
-  boards?: { board_id: string; rescue: boolean; line_id: string | null; channels: number; claim: string }[];
+  boards?: { board_id: string; plant?: string; rescue: boolean; line_id: string | null; channels: number; claim: string }[];
   dashboard_url: string;
   /** Where the welcome email says to sign in (the FloorBeat app) and to get the phone app; absent from older servers. */
   sign_in_url?: string;
@@ -717,13 +834,22 @@ const clean = (v: string) => v.replace(/\s+/g, ' ').trim();
 /** The form as the API takes it: required parts always, the rest only when filled in. */
 export function buildSetupRequest(d: SetupDraft, body: (p: PeriodDraft) => SetupRequest['subscription']): SetupRequest {
   // An empty admin row is never sent (it only passes the checks when the company's admins cover it).
-  const base = buildOnboardRequest(d.factory, d.shifts, d.admins.filter((a) => !isBlankAdmin(a)));
+  const first = d.plants[0] ?? newPlant();
+  const base = buildOnboardRequest(
+    { factory_id: first.factory_id, name: first.name, location: first.location, referred_by: d.referred_by }, d.shifts, d.admins.filter((a) => !isBlankAdmin(a)),
+  );
+  const plants = d.plants.map((p) => ({ factory_id: p.factory_id.trim(), name: clean(p.name), location: clean(p.location) }));
+  // With several plants each line, worker and board says which; with one, nothing (as before the Plants step).
+  const several = d.plants.length > 1;
+  const plantIdOf = (row: { plant_key?: string }) => (several ? { plant: plantOf(row, d.plants)?.factory_id.trim() ?? '' } : {});
   const req: SetupRequest = {
     company: d.company.mode === 'existing' ? { company_id: d.company.company_id } : { name: tidyName(d.company.name) },
+    plants,
     factory: {
       factory_id: base.factory_id, name: base.name, location: base.location,
       ...(base.referred_by ? { referred_by: base.referred_by } : {}),
     },
+    ...(base.referred_by ? { referred_by: base.referred_by } : {}),
     shifts: base.shifts,
     admins: base.admins,
   };
@@ -734,7 +860,7 @@ export function buildSetupRequest(d: SetupDraft, body: (p: PeriodDraft) => Setup
   if (Object.keys(look).length > 0) req.look = look;
   if (d.subscription.enabled) req.subscription = body(d.subscription);
   const lineIdOf = new Map(d.lines.map((l) => [l.key, l.line_id.trim()]));
-  if (d.lines.length > 0) req.lines = d.lines.map((l) => ({ line_id: l.line_id.trim(), name: clean(l.name) }));
+  if (d.lines.length > 0) req.lines = d.lines.map((l) => ({ line_id: l.line_id.trim(), name: clean(l.name), ...plantIdOf(l) }));
   if (d.machines.length > 0) {
     req.machines = d.machines.map((m) => {
       const out: Record<string, string | number> = { line_id: lineIdOf.get(m.line_key) ?? '', name: clean(m.name) };
@@ -756,8 +882,8 @@ export function buildSetupRequest(d: SetupDraft, body: (p: PeriodDraft) => Setup
       const channels = SETUP_BOARD_SLOTS
         .filter((slot) => machineName.has(b.channels[slot] ?? ''))
         .map((slot) => ({ slot, machine: machineName.get(b.channels[slot]) ?? '' }));
-      // No line: the server puts each board on the line its machines are on.
-      return { board_id: b.board_id, ...(channels.length > 0 ? { channels } : {}) };
+      // No line: the server puts each board on the line its machines are on (at their plant).
+      return { board_id: b.board_id, ...plantIdOf(b), ...(channels.length > 0 ? { channels } : {}) };
     });
   }
   if (d.workers.length > 0) {
@@ -768,6 +894,7 @@ export function buildSetupRequest(d: SetupDraft, body: (p: PeriodDraft) => Setup
       ...(w.phone.trim() ? { phone: w.phone.trim() } : {}),
       ...(w.email.trim() ? { email: w.email.trim().toLowerCase() } : {}),
       ...(w.password ? { password: w.password } : {}),
+      ...plantIdOf(w),
     }));
   }
   const emails = emailList(d.reports.emails);

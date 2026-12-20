@@ -64,27 +64,33 @@ function HomeSkeleton() {
         </div>
       </div>
       <div className="mt-6 grid gap-4 md:grid-cols-3">
-        {[0, 1, 2].map((i) => <Skeleton key={i} className="h-32 w-full rounded-3xl md:h-56" />)}
+        {[0, 1, 2].map((i) => <Skeleton key={i} className="h-28 w-full rounded-3xl md:h-52" />)}
       </div>
     </div>
   );
 }
 
-/** The alerts, the stock and the Team apps: a top bar, a column, a bottom bar of tabs. */
+/**
+ * The alerts, the stock and the Team apps as they load: on a phone a top bar, a column and a bottom bar of tabs; on a
+ * computer the dark sidebar and the column, no bottom bar (components/layout/app-frame.tsx, 2026-12-20).
+ */
 function PhoneAppSkeleton({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex h-full flex-col">
-      <div className="border-b bg-white pt-[env(safe-area-inset-top)]">
-        <div className="mx-auto flex h-14 max-w-lg items-center gap-3 px-4">
-          <Skeleton className="h-8 w-8 rounded-xl" />
-          <Skeleton className="h-4 w-24" />
+    <div className="flex h-full">
+      <div className="hidden w-64 shrink-0 bg-slate-900 lg:block" data-skeleton="sidebar" />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="border-b bg-white pt-[env(safe-area-inset-top)] lg:hidden">
+          <div className="mx-auto flex h-14 max-w-lg items-center gap-3 px-4">
+            <Skeleton className="h-8 w-8 rounded-xl" />
+            <Skeleton className="h-4 w-24" />
+          </div>
         </div>
-      </div>
-      <div className="mx-auto w-full max-w-lg flex-1 px-4 pt-4">{children}</div>
-      <div className="border-t bg-white pb-[env(safe-area-inset-bottom)]">
-        <div className="mx-auto flex h-14 max-w-lg items-center justify-around">
-          <Skeleton className="h-6 w-14" />
-          <Skeleton className="h-6 w-14" />
+        <div className="mx-auto w-full max-w-lg flex-1 px-4 pt-4 lg:max-w-3xl lg:px-8 lg:pt-8">{children}</div>
+        <div className="border-t bg-white pb-[env(safe-area-inset-bottom)] lg:hidden">
+          <div className="mx-auto flex h-14 max-w-lg items-center justify-around">
+            <Skeleton className="h-6 w-14" />
+            <Skeleton className="h-6 w-14" />
+          </div>
         </div>
       </div>
     </div>

@@ -25,6 +25,7 @@ import type {
   WorkerSchedule,
 } from '@/lib/types';
 import type { AuthUser } from '@/lib/auth-types';
+import type { Plant } from '@/lib/plants';
 import type { ResultsResponse, SetupProgress, StopFollowUp } from '@/lib/results';
 import { sortByMachineName } from '@/lib/machine-sort';
 
@@ -87,6 +88,8 @@ export const serverApi = {
     serverRequest<PlatformOverview>(`/v1/overview${qs(params)}`),
   ),
   factories: cache(() => serverRequest<{ factories: Factory[] }>('/v1/factories')),
+  /** The plants this account can be at (a company's admin: every plant of the company) and the one the session is at. */
+  authPlants: cache(() => serverRequest<{ plants: Plant[]; current: string | null }>('/v1/auth/plants')),
   factory: cache(async (factoryId: string) => {
     const data = await serverRequest<Factory & { machines: Machine[] }>(
       `/v1/factories/${factoryId}`,

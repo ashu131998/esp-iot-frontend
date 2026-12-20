@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   SETUP_STEPS, adminLoginsOf, adminRows, boardProblems, buildSetupRequest, bulkMachines, companyAdminsOf, companyProblems, emailList, emptySetupDraft, emptyAdmin, isBlankAdmin, lineProblems, lookProblems,
-  machineProblems, newBoard, newContact, newLine, newMachine, newWifi, newWorker, reportsProblems, setAdminEmail,
-  setupStepsOk, stepOfSection, wifiProblems, workerProblems, type SetupDraft,
+  machineProblems, newBoard, newContact, newLine, newMachine, newPlant, newWifi, newWorker, plantProblems, reportsProblems, reviveSetupDraft, setAdminEmail,
+  setupStepsOk, stepOfSection, suggestPlantId, wifiProblems, workerProblems, type SetupDraft,
 } from '@/lib/onboarding';
 import { draftBody, draftProblems } from '@/lib/subscriptions';
 
@@ -11,14 +11,14 @@ import { draftBody, draftProblems } from '@/lib/subscriptions';
 function minimal(): SetupDraft {
   const d = emptySetupDraft('2026-11-03');
   d.company = { mode: 'new', company_id: '', name: 'Shree Group' };
-  d.factory = { factory_id: 'shree-mills', name: 'Shree Mills', location: 'Surat', referred_by: '' };
+  d.plants = [{ ...d.plants[0], factory_id: 'shree-mills', name: 'Shree Mills', location: 'Surat', idEdited: true }];
   d.admins = [{ ...setAdminEmail(d.admins[0], 'owner@shree.in'), password: 'password1' }];
   return d;
 }
 
 describe('the steps', () => {
   it('in order, and server problems map to their step', () => {
-    expect(SETUP_STEPS.map((s) => s.key)).toEqual(['company', 'factory', 'look', 'subscription', 'shifts', 'lines', 'wifi', 'boards', 'people', 'reports', 'review']);
+    expect(SETUP_STEPS.map((s) => s.key)).toEqual(['company', 'plants', 'look', 'subscription', 'shifts', 'lines', 'wifi', 'boards', 'people', 'reports', 'review']);
     expect(stepOfSection('company')).toBe(0);
     expect(stepOfSection('lines')).toBe(5);
     expect(stepOfSection('boards')).toBe(7);
@@ -203,7 +203,8 @@ describe('boards', () => {
 describe('buildSetupRequest: what goes to the API', () => {
   it('just the required parts (and the alert defaults) when nothing else was filled in', () => {
     const req = buildSetupRequest(minimal(), draftBody);
-    expect(Object.keys(req).sort()).toEqual(['admins', 'alerts', 'company', 'factory', 'shifts']);
+    expect(Object.keys(req).sort()).toEqual(['admins', 'alerts', 'company', 'factory', 'plants', 'shifts']);
+    expect(req.plants).toEqual([{ factory_id: 'shree-mills', name: 'Shree Mills', location: 'Surat' }]);
     expect(req.factory).toEqual({ factory_id: 'shree-mills', name: 'Shree Mills', location: 'Surat' });
     expect(req.alerts).toEqual({ mobile_enabled: true, notify_owner_on_down: true, owner_contacts: [] });
   });
@@ -228,5 +229,91 @@ describe('buildSetupRequest: what goes to the API', () => {
     expect(req.reports).toEqual({ enabled: true, recipient_emails: ['owner@shree.in'] });
     expect(req.alerts?.owner_contacts).toEqual([{ name: 'Mr Shah', phone: '+919876543210' }]);
     expect(req.results).toEqual({ monthly_email: false, value_per_loom_hour: 350 });
+  });
+});
+
+describe('a client with several plants (2026-12-20)', () => {
+  const two = () => {
+    const d = minimal();
+    d.plants = [
+      { ...newPlant('Kishangarh', 'inani-kishangarh'), location: 'Kishangarh' },
+      { ...newPlant('Makrana', 'inani-makrana'), location: 'Makrana' },
+    ];
+    return d;
+  };
+
+  it('a plant\'s ID is suggested from the company and the plant; a plant named like the company keeps its own', () => {
+    expect(suggestPlantId('Inani Marbles', 'Kishangarh')).toBe('inani-marbles-kishangarh');
+    expect(suggestPlantId('Inani Marbles', 'Inani Marbles')).toBe('inani-marbles');
+    expect(suggestPlantId('Inani Marbles', 'Inani Marbles Unit 2')).toBe('inani-marbles-unit-2');
+    expect(suggestPlantId('', 'Makrana')).toBe('makrana');
+    expect(suggestPlantId('Inani Marbles', '')).toBe('inani-marbles');
+  });
+
+  it('each plant needs a name and an ID of its own: none taken, no two the same', () => {
+    expect(plantProblems(two().plants)).toEqual([{}, {}]);
+    const same = two();
+    same.plants[1].factory_id = 'Inani-Kishangarh';
+    expect(plantProblems(same.plants)[1].factory_id).toBe('Same ID as another plant');
+    expect(plantProblems(two().plants, ['inani-makrana'])[1].factory_id).toBe('A factory with this ID already exists');
+    expect(plantProblems([newPlant()])[0]).toMatchObject({ name: 'Enter the plant name', factory_id: 'Enter a plant ID' });
+    const d = two();
+    d.plants[1].name = '';
+    expect(setupStepsOk(d, [], draftProblems)[stepOfSection('plants')]).toBe(false);
+    expect(setupStepsOk(two(), [], draftProblems)[stepOfSection('plants')]).toBe(true);
+  });
+
+  it('the request names every plant; each line, worker and board says its plant, and with one plant none does', () => {
+    const d = two();
+    const [kishangarh, makrana] = d.plants;
+    const cutting = newLine('cutting', 'Cutting', kishangarh.key);
+    const polishing = newLine('polishing', 'Polishing', makrana.key);
+    d.lines = [cutting, polishing];
+    d.machines = [newMachine(cutting.key, 'Cutter 1'), newMachine(polishing.key, 'Polisher 1')];
+    d.workers = [{ ...newWorker(makrana.key), name: 'Ravi' }, { ...newWorker(), name: 'Sita' }];
+    d.boards = [{ ...newBoard('revb-aaaaaa', false, makrana.key), channels: { I1: d.machines[1].key } }];
+    const req = buildSetupRequest(d, draftBody);
+    expect(req.plants).toEqual([
+      { factory_id: 'inani-kishangarh', name: 'Kishangarh', location: 'Kishangarh' },
+      { factory_id: 'inani-makrana', name: 'Makrana', location: 'Makrana' },
+    ]);
+    expect(req.factory).toMatchObject({ factory_id: 'inani-kishangarh' });   // the first, for a server from before
+    expect(req.lines?.map((l) => [l.line_id, l.plant])).toEqual([['cutting', 'inani-kishangarh'], ['polishing', 'inani-makrana']]);
+    expect(req.workers?.map((w) => [w.name, w.plant])).toEqual([['Ravi', 'inani-makrana'], ['Sita', 'inani-kishangarh']]);   // none picked: the first
+    expect(req.boards?.[0]).toMatchObject({ board_id: 'revb-aaaaaa', plant: 'inani-makrana' });
+
+    const one = minimal();
+    one.lines = [newLine('line-1', 'Line 1')];
+    one.workers = [{ ...newWorker(), name: 'Ravi' }];
+    const single = buildSetupRequest(one, draftBody);
+    expect(single.lines?.[0]).not.toHaveProperty('plant');
+    expect(single.workers?.[0]).not.toHaveProperty('plant');
+  });
+
+  it('a board is at one plant: a machine of another plant is refused there', () => {
+    const d = two();
+    const [kishangarh, makrana] = d.plants;
+    const cutting = newLine('cutting', 'Cutting', kishangarh.key);
+    const polishing = newLine('polishing', 'Polishing', makrana.key);
+    const machines = [newMachine(cutting.key, 'Cutter 1'), newMachine(polishing.key, 'Polisher 1')];
+    const board = { ...newBoard('revb-aaaaaa', false, makrana.key), channels: { I1: machines[0].key } };
+    expect(boardProblems([board], machines, [cutting, polishing], d.plants)[0].channels).toContain('another plant');
+    expect(boardProblems([{ ...board, channels: { I1: machines[1].key } }], machines, [cutting, polishing], d.plants)[0]).toEqual({});
+  });
+
+  it('a draft kept by the form before the Plants step: its one factory is the first plant, the rest as kept', () => {
+    const fresh = emptySetupDraft('2026-12-20');
+    const old = { step: 3, idEdited: true, factory: { factory_id: 'shree-mills', name: 'Shree Mills', location: 'Surat', referred_by: 'Patel Looms' }, company: { mode: 'new', company_id: '', name: 'Shree Group' }, lines: [newLine('line-1', 'Line 1')] };
+    const revived = reviveSetupDraft(old, fresh);
+    expect(revived.plants).toHaveLength(1);
+    expect(revived.plants[0]).toMatchObject({ factory_id: 'shree-mills', name: 'Shree Mills', location: 'Surat', idEdited: true });
+    expect(revived.referred_by).toBe('Patel Looms');
+    expect(revived.step).toBe(3);
+    expect(revived.lines).toHaveLength(1);
+    expect(revived.company.name).toBe('Shree Group');
+    // today's drafts come back as they are; nothing kept: a fresh one
+    const now = { ...fresh, plants: [newPlant('Makrana', 'inani-makrana')], referred_by: '' };
+    expect(reviveSetupDraft(now, fresh).plants[0]).toMatchObject({ name: 'Makrana', factory_id: 'inani-makrana' });
+    expect(reviveSetupDraft(null, fresh)).toBe(fresh);
   });
 });

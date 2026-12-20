@@ -46,10 +46,9 @@ describe('the home screen for our staff, on the factory they picked', () => {
     for (const name of ['Alerts', 'Dashboard', 'Stock']) expect(html).toContain(`>${name}</span>`);
   });
 
-  it('no alerts of their own: no unread count, no inbox line, no asking to ring', () => {
+  it('no alerts of their own: no unread count, no asking to ring', () => {
     const html = staff();
     expect(html).not.toContain('unread');
-    expect(html).not.toContain('No new alerts');
     expect(html).not.toContain('Turn on notifications');
   });
 
@@ -83,16 +82,20 @@ describe('the fourth app: Team (attendance from the fingerprint terminal, 2026-1
     expect(html).toContain('md:grid-cols-2 xl:grid-cols-4');
   });
 
-  it('its line says who is in now', () => {
+  it('a card is its icon and its name, nothing under it (the owner, 2026-12-20: "no need of sub text")', () => {
     const html = render(<AppHomeScreen factoryId="shree-mills" factoryName="Shree Mills" logoSrc={null} tiles={[...tiles]} />, null, today({ total: 50, in: 42 }));
-    expect(html).toContain('42 of 50 workers in');
+    expect(html).not.toContain('workers in');
+    expect(html).not.toContain('No terminal yet');
+    expect(html).not.toContain('machines running');
+    expect(html).not.toContain('In stock');
+    expect(html).not.toContain('new alert');
+    expect(html.match(/data-tile="/g)).toHaveLength(4);
   });
 
-  it('a factory with nobody to count says why: no terminal yet, or no worker registered yet', () => {
-    const none = render(<AppHomeScreen factoryId="shree-mills" factoryName="Shree Mills" logoSrc={null} tiles={[...tiles]} />, null, today({ total: 0, in: 0 }, []));
-    expect(none).toContain('No terminal yet');
-    const nobody = render(<AppHomeScreen factoryId="shree-mills" factoryName="Shree Mills" logoSrc={null} tiles={[...tiles]} />, null, today({ total: 0, in: 0 }));
-    expect(nobody).toContain('No worker registered yet');
+  it('a client with several plants: every tile opens its page of plant cards (2026-12-20)', () => {
+    const html = render(<AppHomeScreen factoryId="shree-mills" factoryName="Shree Group" logoSrc={null} tiles={[...tiles]} plantCards />);
+    expect(hrefs(html)).toEqual(['/devices', '/plants/alerts', '/plants/dashboard', '/plants/stock', '/plants/attendance']);
+    expect(html).toContain('Shree Group');
   });
 
   it('our staff open the factory\'s own Team app; in Hindi the tile is टीम', () => {
@@ -100,6 +103,5 @@ describe('the fourth app: Team (attendance from the fingerprint terminal, 2026-1
     expect(hrefs(staff)).toEqual(['/', '/devices', '/factories/shree-mills', '/factories/shree-mills/attendance']);
     const hindi = render(<AppHomeScreen factoryId="shree-mills" factoryName="Shree Mills" logoSrc={null} tiles={[...tiles]} />, hi, today({ total: 50, in: 42 }));
     expect(hindi).toContain('>टीम</span>');
-    expect(hindi).toContain(hi['{in} of {total} workers in'].replace('{total}', '50').replace('{in}', '42'));
   });
 });

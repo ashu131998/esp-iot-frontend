@@ -2,7 +2,7 @@ import 'server-only';
 
 import { dehydrate, QueryClient, type DehydratedState } from '@tanstack/react-query';
 
-import { ALERTS_QUERY_KEY, alertQueryKey } from '@/lib/alerts-app/model';
+import { alertQueryKey, inboxQueryKey } from '@/lib/alerts-app/model';
 import type { MyAlert, MyAlertsPage } from '@/lib/alerts-app/types';
 import { internalApiFetch } from '@/lib/internal-api-fetch';
 
@@ -29,15 +29,16 @@ async function quick<T>(path: string): Promise<T | null> {
 /**
  * The inbox (the first 100, as the inbox asks: alertsApi.alerts({ limit: 100 })) and, for an alert's own page,
  * that alert: what the page's queries start with (`inbox: false` where the layout sends the inbox already).
+ * `plant`: one plant's inbox (a company's admin inside a plant's Alerts: lib/alerts-app/model.ts inboxPlant).
  * Never throws; an empty state when nothing came.
  */
-export async function alertsAhead({ alertId, inbox: withInbox = true }: { alertId?: string; inbox?: boolean } = {}): Promise<DehydratedState> {
+export async function alertsAhead({ alertId, inbox: withInbox = true, plant = null }: { alertId?: string; inbox?: boolean; plant?: string | null } = {}): Promise<DehydratedState> {
   const client = new QueryClient();
   const [inbox, alert] = await Promise.all([
-    withInbox ? quick<MyAlertsPage>('/v1/me/alerts?limit=100') : Promise.resolve(null),
+    withInbox ? quick<MyAlertsPage>(`/v1/me/alerts?limit=100${plant ? `&factory_id=${encodeURIComponent(plant)}` : ''}`) : Promise.resolve(null),
     alertId ? quick<MyAlert>(`/v1/me/alerts/${encodeURIComponent(alertId)}`) : Promise.resolve(null),
   ]);
-  if (inbox) client.setQueryData(ALERTS_QUERY_KEY, inbox);
+  if (inbox) client.setQueryData(inboxQueryKey(plant), inbox);
   if (alert && alertId) client.setQueryData(alertQueryKey(alertId), alert);
   return dehydrate(client);
 }

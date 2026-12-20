@@ -11,15 +11,18 @@ import { AlertsSettings } from '@/components/alerts-app/settings';
 import { InboxSkeleton } from '@/components/alerts-app/skeletons';
 import { AlertsStops } from '@/components/alerts-app/stops';
 import { AppSwitchCover } from '@/components/dashboard-app/app-switch';
+import { usePlants } from '@/components/factory/plant-field';
 import { AppFrame, type FrameTab } from '@/components/layout/app-frame';
 import { BrandMark } from '@/components/layout/brand-mark';
 import { ALERTS_QUERY_KEY, appBase, appPageOf, appPath, tabActive, type AppTab } from '@/lib/alerts-app/model';
 import { followAlerts, keepSubscriptionFresh, setBadge } from '@/lib/alerts-app/push-client';
-import { useAppHref, useMyAlerts, useStopsTab } from '@/lib/alerts-app/queries';
+import { useAppHref, useInboxPlant, useMyAlerts, useStopsTab } from '@/lib/alerts-app/queries';
 import { useAuth } from '@/lib/auth-context';
 import { APP_HOME } from '@/lib/dashboard-app';
 import { useT } from '@/lib/i18n/context';
 import { PageSwap, PageSwapScope, useNavigate } from '@/lib/navigation-context';
+import { isMultiPlant, plantName } from '@/lib/plants';
+import { cn } from '@/lib/utils';
 
 /**
  * The signed-in app's frame: on a phone a slim top bar with the unread count, the page, and a bottom bar with
@@ -43,6 +46,10 @@ export function AlertsAppShell({ children }: { children: React.ReactNode }) {
   // inside a plant's Alerts (a company's admin): that plant's count here; the app's icon keeps every plant's
   const unread = alerts.data?.unread_here ?? alerts.data?.unread ?? 0;
   const unreadInAll = alerts.data?.unread ?? 0;
+  // a company's admin with several plants came by a plant's card: which plant's alerts these are
+  const plants = usePlants();
+  const inboxPlant = useInboxPlant();
+  const plant = isMultiPlant(plants) && inboxPlant ? plantName(plants, inboxPlant) || null : null;
   // inside the FloorBeat app (/inbox): its Alerts, with the way back to the app's home screen
   const inFloorBeat = appBase(pathname) === '/inbox';
 
@@ -85,11 +92,17 @@ export function AlertsAppShell({ children }: { children: React.ReactNode }) {
         title={inFloorBeat ? t('Alerts') : t('FloorBeat Alerts')}
         home={inFloorBeat ? APP_HOME : null}
         mark={<BrandMark className="h-8 w-8" />}
-        headerEnd={unread > 0 ? (
-          <span className="ml-auto rounded-full bg-red-500 px-2 py-0.5 text-xs font-semibold text-white" aria-label={t('{count} unread', { count: unread })}>
-            {unread}
-          </span>
-        ) : null}
+        subtitle={plant}
+        headerEnd={(
+          <>
+            {plant && <p className="ml-auto min-w-0 truncate text-sm text-muted">{plant}</p>}
+            {unread > 0 && (
+              <span className={cn('rounded-full bg-red-500 px-2 py-0.5 text-xs font-semibold text-white', !plant && 'ml-auto')} aria-label={t('{count} unread', { count: unread })}>
+                {unread}
+              </span>
+            )}
+          </>
+        )}
         tabs={tabs}
         width="max-w-lg"
         factoryId={user?.factory_id ?? undefined}

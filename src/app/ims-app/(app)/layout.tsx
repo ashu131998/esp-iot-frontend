@@ -7,6 +7,7 @@ import { staffAppsHref } from '@/lib/dashboard-app';
 import { getT } from '@/lib/i18n/server';
 import { inFloorBeatApp } from '@/lib/server/floorbeat-app';
 import { requireFactoryPage } from '@/lib/server/page-guard';
+import { plantNameInApp } from '@/lib/server/plants';
 import { sessionUser } from '@/lib/server/session-user';
 import { STAFF_FACTORY_HEADER, imsFactoryOf } from '@/lib/staff-factory';
 
@@ -38,10 +39,12 @@ export default async function ImsSignedInLayout({ children }: { children: React.
   if (inFloorBeat) await requireFactoryPage(factoryId, 'ims');
   // our staff, at the factory's long address
   const forStaff = inFloorBeat && !user?.factory_id;
+  // a company's admin with several plants came by a plant's card: which plant this is
+  const plant = inFloorBeat && !forStaff ? await plantNameInApp(user, factoryId) : null;
   return (
     <ImsAppShell
       factoryId={factoryId}
-      factoryName={null}
+      factoryName={plant}
       inFloorBeat={inFloorBeat}
       base={forStaff ? `/factories/${encodeURIComponent(factoryId)}/ims` : undefined}
       home={forStaff ? staffAppsHref(factoryId) : undefined}

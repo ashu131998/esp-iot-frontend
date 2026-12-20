@@ -112,7 +112,7 @@ export function PlantsScreen({ app, companyName, logoSrc, plants, sessionPlant }
   const label = 'min-w-0 flex-1 line-clamp-2 break-words text-xl font-semibold leading-tight text-foreground [overflow-wrap:anywhere] md:w-full md:flex-none md:text-2xl';
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col px-4 pb-8 pt-[max(1.5rem,env(safe-area-inset-top))] sm:px-6">
-      <AppSwitchCover here="home" />
+      <AppSwitchCover here="plants" />
       {cover}
       <Heading title={name} companyName={companyName} logoSrc={logoSrc} back={APP_HOME} backLabel={t('All apps')} />
       <nav aria-label={t('Plants')} className={cn('mt-6 grid gap-4', tileGrid(plants.length + 1))}>
@@ -163,7 +163,7 @@ function OverallFrame({ app, companyName, logoSrc, plants, sessionPlant, summary
   const { open, opening, failed, cover } = useOpenPlant(app, sessionPlant);
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-5 px-4 pb-8 pt-[max(1.5rem,env(safe-area-inset-top))] sm:px-6">
-      <AppSwitchCover here="home" />
+      <AppSwitchCover here="overall" />
       {cover}
       <Heading title={`${name} · ${t('Overall')}`} companyName={companyName} logoSrc={logoSrc} back={plantsHref(app)} backLabel={t('Plants')} />
       <section aria-label={t('All plants')} className="space-y-3">{summary}</section>

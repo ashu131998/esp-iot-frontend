@@ -181,3 +181,19 @@ export function appOfPath(path: string): AppKind | null {
   if (rest === '/attendance' || rest.startsWith('/attendance/')) return 'attendance';
   return 'dashboard';
 }
+
+/** A screen of the FloorBeat app as its skeleton draws it: one of the apps, or a client's plant cards or Overall page. */
+export type ScreenKind = AppKind | 'plants' | 'overall';
+
+/**
+ * The screen an address opens, for the skeleton shown the moment it is tapped (components/dashboard-app/app-switch.tsx):
+ * a client's page of plant cards ("/plants/stock") and its Overall page ("/overall/stock") each in their own shape (the
+ * owner, 2026-12-21: "as soon as i click on any app, i should redirect to plant selection page, call the api async but
+ * atleast show skeleton"); any other address as appOfPath says.
+ */
+export function screenOfPath(path: string): ScreenKind | null {
+  const p = (path.split(/[?#]/)[0] || '/').replace(/(.)\/+$/, '$1');
+  if (/^\/plants\/[^/]+$/.test(p)) return 'plants';
+  if (/^\/overall\/[^/]+$/.test(p)) return 'overall';
+  return appOfPath(path);
+}

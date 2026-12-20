@@ -9,7 +9,7 @@ import type { ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
-import { appOfPath } from '@/lib/dashboard-app';
+import { appOfPath, screenOfPath } from '@/lib/dashboard-app';
 
 const nav: { pending: string | null } = { pending: null };
 vi.mock('@/lib/navigation-context', () => ({ usePendingPath: () => nav.pending, useNavigate: () => vi.fn(), useInSwapScope: () => false }));
@@ -51,12 +51,30 @@ describe('appOfPath: which app an address of the FloorBeat app opens', () => {
   });
 });
 
+describe('screenOfPath: the screen an address opens, for its skeleton', () => {
+  it('a client\'s page of plant cards and its Overall page, each its own; the plain /plants and /overall the home screen', () => {
+    for (const p of ['/plants/dashboard', '/plants/alerts', '/plants/stock/', '/plants/attendance?x=1']) expect(screenOfPath(p), p).toBe('plants');
+    for (const p of ['/overall/dashboard', '/overall/alerts#top', '/overall/stock/']) expect(screenOfPath(p), p).toBe('overall');
+    expect(screenOfPath('/plants')).toBe('home');
+    expect(screenOfPath('/overall')).toBe('home');
+  });
+
+  it('any other address: as appOfPath says', () => {
+    for (const p of ['/', '/inbox', '/ims/stock', '/attendance/workers', '/overview', '/factories/m/apps', '/factories/m/inbox', '/login', '/internal', '/plants/a/b']) {
+      expect(screenOfPath(p), p).toBe(appOfPath(p));
+    }
+  });
+});
+
 describe('the cover', () => {
   it('a tap to another app: that app\'s skeleton over the whole screen', () => {
     for (const [pending, here, to] of [
       ['/inbox', 'home', 'alerts'], ['/overview', 'home', 'dashboard'], ['/ims/stock', 'home', 'stock'],
       ['/attendance', 'home', 'attendance'], ['/', 'attendance', 'home'], ['/factories/m/attendance/workers', 'home', 'attendance'], ['/factories/m/apps', 'attendance', 'home'],
       ['/', 'alerts', 'home'], ['/', 'dashboard', 'home'], ['/', 'stock', 'home'], ['/factories/m/apps', 'dashboard', 'home'],
+      // a client with several plants (2026-12-21): a tile's plant cards, Overall from them and back, a plant's app, home
+      ['/plants/dashboard', 'home', 'plants'], ['/plants/stock', 'home', 'plants'], ['/overall/dashboard', 'plants', 'overall'],
+      ['/plants/dashboard', 'overall', 'plants'], ['/overview', 'plants', 'dashboard'], ['/inbox', 'plants', 'alerts'], ['/', 'plants', 'home'],
     ] as const) {
       nav.pending = pending;
       expect(switchingTo(pending, here)).toBe(to);
@@ -68,7 +86,7 @@ describe('the cover', () => {
   });
 
   it('nothing on the way, a move inside the same app, or an address outside the apps: no cover', () => {
-    for (const [pending, here] of [[null, 'home'], ['/inbox/settings', 'alerts'], ['/energy', 'dashboard'], ['/ims/add', 'stock'], ['/attendance/workers', 'attendance'], ['/attendance/month', 'attendance'], ['/login', 'home'], ['/internal', 'dashboard']] as const) {
+    for (const [pending, here] of [[null, 'home'], ['/inbox/settings', 'alerts'], ['/energy', 'dashboard'], ['/ims/add', 'stock'], ['/attendance/workers', 'attendance'], ['/attendance/month', 'attendance'], ['/login', 'home'], ['/internal', 'dashboard'], [null, 'plants'], ['/devices', 'plants']] as const) {
       nav.pending = pending;
       expect(switchingTo(pending, here)).toBeNull();
       expect(html(<AppSwitchCover here={here} />)).toBe('');
@@ -82,6 +100,21 @@ describe('the cover', () => {
     expect(html(<AppSkeleton app="attendance" />)).toContain('h-24 w-full rounded-2xl');  // the Team app: the four counts of today
     expect(html(<AppSkeleton app="attendance" />)).toContain('max-w-lg');                // in the phone column
     expect(html(<AppSkeleton app="dashboard" />)).toContain('bg-slate-900');          // the dark menu on a computer
+    const plants = html(<AppSkeleton app="plants" />);                                   // the Overall card and the plants'
+    expect(plants).toContain('data-skeleton="plants"');
+    expect(plants).toContain('h-28 w-full rounded-3xl md:h-52');
+    expect(plants).toContain('max-w-5xl');
+    const overall = html(<AppSkeleton app="overall" />);                                 // all plants on top, then a row each
+    expect(overall).toContain('data-skeleton="overall"');
+    expect(overall).toContain('max-w-3xl');
+    expect(overall).toContain('h-16 w-full rounded-xl');
+  });
+
+  it('the plant pages\' loading pages draw the same skeleton as the tap did', async () => {
+    const { default: PlantCardsLoading } = await import('@/app/dashboard-app/plants/[app]/loading');
+    const { default: OverallLoading } = await import('@/app/dashboard-app/overall/[app]/loading');
+    expect(html(<PlantCardsLoading />)).toBe(html(<AppSkeleton app="plants" />));
+    expect(html(<OverallLoading />)).toBe(html(<AppSkeleton app="overall" />));
   });
 
   it('the link is an ordinary link to the app, fetched only when tapped', () => {

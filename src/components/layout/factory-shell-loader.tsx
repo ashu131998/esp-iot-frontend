@@ -9,6 +9,7 @@ import { sortByMachineName } from '@/lib/machine-sort';
 import { onDashboardApp, onFactoryAddress } from '@/lib/server/factory-links';
 import { factoryHrefFor } from '@/lib/factory-links';
 import { DEFAULT_SHIFTS } from '@/lib/shifts';
+import { plantTitle } from '@/lib/dashboard-app';
 
 export async function FactoryShellLoader({
   factoryId,
@@ -47,7 +48,8 @@ export async function FactoryShellLoader({
   return (
     <FactoryShell
       factoryId={factoryId}
-      factoryName={factory.name ?? config.name}
+      // "Inani Marbles - Main Plant": the organisation's name, then the plant's (lib/dashboard-app.ts plantTitle)
+      factoryName={factory.name ? plantTitle(factory, factoryId) : config.name}
       location={factory.location}
       shifts={shifts}
       tabs={factoryTabs(factoryId, display).map((tab) => ({ ...tab, href: link(tab.href) }))}

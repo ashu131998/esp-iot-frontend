@@ -67,13 +67,24 @@ export function appTiles(display: Display | null | undefined): AppTile[] {
 }
 
 /**
- * The home screen's title: the client, by its company's name when the factory is a plant of a company (one plant or
- * several: Inani Marbles' one plant is called "Main Plant", 2026-12-20, and its home still says Inani Marbles), else the
- * factory's own name. Our staff, who opened one factory among many, see that factory's name.
+ * A plant's heading: its organisation's name, then its own (the owner, 2026-12-20: "it should show, Inani marbels -
+ * Main plant in the heading, do string concatenation"): "Inani Marbles - Main Plant". A factory under no organisation,
+ * or one whose name already says its organisation, by its own name.
  */
-export function homeTitle(factory: { name?: string | null; company?: { name: string } | null }, factoryId: string, staff = false): string {
-  if (staff) return factory.name ?? factoryId;
-  return factory.company?.name ?? factory.name ?? factoryId;
+export function plantTitle(factory: { name?: string | null; company?: { name: string } | null }, factoryId: string): string {
+  const own = factory.name?.trim() || factoryId;
+  const org = factory.company?.name?.trim();
+  if (!org || own.toLowerCase().startsWith(org.toLowerCase())) return own;
+  return `${org} - ${own}`;
+}
+
+/**
+ * The home screen's title: a client with several plants by its organisation's name (the home screen is every plant's),
+ * one plant by its heading (plantTitle). Our staff, who opened one factory among many, see that factory's heading too.
+ */
+export function homeTitle(factory: { name?: string | null; company?: { name: string } | null }, factoryId: string, { multi = false }: { multi?: boolean } = {}): string {
+  if (multi && factory.company?.name) return factory.company.name;
+  return plantTitle(factory, factoryId);
 }
 
 /** Where /home goes: nowhere (it shows the tiles) with two or more, straight to the one app with one. */

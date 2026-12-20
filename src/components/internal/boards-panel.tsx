@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Field, Input, Select } from '@/components/ui/input';
+import { FactoryPicker } from '@/components/internal/factory-picker';
 import { Modal } from '@/components/ui/modal';
 import { TableSkeleton } from '@/components/ui/page-skeletons';
 import { Table, TBody, TD, TH, THead, TR } from '@/components/ui/table';
@@ -194,14 +195,7 @@ function ClaimBoxDialog({ box, onClose }: { box: AdminBoard; onClose: () => void
       title={`${unclaimed ? 'Claim' : 'Move'} rescue box · ${box.board_id}`}
       description="It serves every board of the factory: it gets the factory's WiFi list signed by the server, starts its own WiFi with the factory's rescue password, and gets a PIN for its setup page and a login of its own."
     >
-      <Field label="Factory">
-        <Select value={factoryId} onChange={(e) => setFactoryId(e.target.value)}>
-          <option value="">Choose…</option>
-          {(factoriesQuery.data?.factories ?? []).map((f) => (
-            <option key={f.factory_id} value={f.factory_id}>{f.name ?? f.factory_id}</option>
-          ))}
-        </Select>
-      </Field>
+      <FactoryPicker factories={factoriesQuery.data?.factories ?? []} value={factoryId} onChange={setFactoryId} skip={[UNCLAIMED]} />
       {!unclaimed && factoryId !== box.factory_id && (
         <p className="mt-3 text-xs text-amber-800">Moved to another factory, it gets that factory&apos;s WiFi and a new PIN.</p>
       )}
@@ -243,15 +237,8 @@ function ClaimBoardDialog({ board, onClose }: { board: AdminBoard; onClose: () =
         : 'The board gets its factory, these settings and a login of its own (firmware 2.1+), all at once.'}
       className="max-w-3xl"
     >
-      <div className="mb-4 max-w-sm">
-        <Field label="Factory">
-          <Select value={factoryId} onChange={(e) => setFactoryId(e.target.value)}>
-            <option value="">Choose…</option>
-            {(factoriesQuery.data?.factories ?? []).map((f) => (
-              <option key={f.factory_id} value={f.factory_id}>{f.name ?? f.factory_id}</option>
-            ))}
-          </Select>
-        </Field>
+      <div className="mb-4 max-w-xl">
+        <FactoryPicker factories={factoriesQuery.data?.factories ?? []} value={factoryId} onChange={setFactoryId} skip={[UNCLAIMED]} />
       </div>
       {camera ? (
         <p className="rounded-md bg-violet-50 p-3 text-xs text-violet-900">

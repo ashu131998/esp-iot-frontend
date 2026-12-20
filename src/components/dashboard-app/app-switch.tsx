@@ -7,7 +7,7 @@ import { TodaySkeleton } from '@/components/attendance-app/skeletons';
 import { AppLink } from '@/components/ui/app-link';
 import { FactoryPageSkeleton } from '@/components/ui/page-skeletons';
 import { Skeleton } from '@/components/ui/skeleton';
-import { appOfPath, type AppKind } from '@/lib/dashboard-app';
+import { screenOfPath, type ScreenKind } from '@/lib/dashboard-app';
 import { usePendingPath } from '@/lib/navigation-context';
 
 /**
@@ -17,6 +17,11 @@ import { usePendingPath } from '@/lib/navigation-context';
  * frame: AppSwitchLink says where it goes (navigate(), lib/navigation-context.tsx), and the AppSwitchCover of the
  * app being left draws the app asked for as its skeleton over the whole screen until it is here. Going back to an
  * app seen in the last two minutes takes no server at all (next.config.ts staleTimes).
+ *
+ * A client with several plants: a tile opens its page of plant cards, which has its own skeleton, shown on the frame of
+ * the tap like an app's, as is the Overall page's (the owner, 2026-12-21: "as soon as i click on any app, i should
+ * redirect to plant selection page, call the api async but atleast show skeleton"); their loading pages draw the same
+ * (app/dashboard-app/plants|overall/[app]/loading.tsx) while the plants are looked up.
  */
 
 type LinkProps = Omit<ComponentProps<typeof AppLink>, 'switchesApp'>;
@@ -26,14 +31,14 @@ export function AppSwitchLink(props: LinkProps) {
   return <AppLink {...props} switchesApp />;
 }
 
-/** Which app a cover shows: the one asked for, while it is on its way, when it is another than `here`; else none. */
-export function switchingTo(pendingPath: string | null, here: AppKind): AppKind | null {
-  const to = pendingPath === null ? null : appOfPath(pendingPath);
+/** Which screen a cover shows: the one asked for, while it is on its way, when it is another than `here`; else none. */
+export function switchingTo(pendingPath: string | null, here: ScreenKind): ScreenKind | null {
+  const to = pendingPath === null ? null : screenOfPath(pendingPath);
   return to && to !== here ? to : null;
 }
 
-/** In each app (`here`): the app being moved to, as its skeleton over the whole screen, until it is here. */
-export function AppSwitchCover({ here }: { here: AppKind }) {
+/** In each app and screen (`here`): the one being moved to, as its skeleton over the whole screen, until it is here. */
+export function AppSwitchCover({ here }: { here: ScreenKind }) {
   const to = switchingTo(usePendingPath(), here);
   if (!to) return null;
   return (
@@ -43,9 +48,11 @@ export function AppSwitchCover({ here }: { here: AppKind }) {
   );
 }
 
-/** An app as it looks while it loads: its frame, its first screen's shape. */
-export function AppSkeleton({ app }: { app: AppKind }) {
+/** An app (or a client's plant cards or Overall page) as it looks while it loads: its frame, its first screen's shape. */
+export function AppSkeleton({ app }: { app: ScreenKind }) {
   if (app === 'home') return <HomeSkeleton />;
+  if (app === 'plants') return <PlantCardsSkeleton />;
+  if (app === 'overall') return <OverallSkeleton />;
   if (app === 'alerts') return <PhoneAppSkeleton><InboxSkeleton /></PhoneAppSkeleton>;
   if (app === 'stock') return <PhoneAppSkeleton><StockSkeleton /></PhoneAppSkeleton>;
   if (app === 'attendance') return <PhoneAppSkeleton><TodaySkeleton /></PhoneAppSkeleton>;
@@ -65,6 +72,49 @@ function HomeSkeleton() {
       </div>
       <div className="mt-6 grid gap-4 md:grid-cols-3">
         {[0, 1, 2].map((i) => <Skeleton key={i} className="h-28 w-full rounded-3xl md:h-52" />)}
+      </div>
+    </div>
+  );
+}
+
+/** The heading of the plant cards and Overall pages: the logo, the way back above the title, the company on the right. */
+function PlantPageHeading() {
+  return (
+    <div className="flex items-center gap-3">
+      <Skeleton className="h-10 w-10 rounded-xl" />
+      <div className="flex-1 space-y-2">
+        <Skeleton className="h-3 w-16" />
+        <Skeleton className="h-5 w-36" />
+      </div>
+      <Skeleton className="hidden h-4 w-28 sm:block" />
+    </div>
+  );
+}
+
+/** A client's page of plant cards (components/dashboard-app/plants-screen.tsx PlantsScreen): the Overall card and the plants'. */
+function PlantCardsSkeleton() {
+  return (
+    <div className="mx-auto flex w-full max-w-5xl flex-col px-4 pt-[max(1.5rem,env(safe-area-inset-top))] sm:px-6" data-skeleton="plants">
+      <PlantPageHeading />
+      <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-28 w-full rounded-3xl md:h-52" />)}
+      </div>
+    </div>
+  );
+}
+
+/** An Overall page (plants-screen.tsx OverallFrame): every plant together on top, then a row for each plant. */
+function OverallSkeleton() {
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 pt-[max(1.5rem,env(safe-area-inset-top))] sm:px-6" data-skeleton="overall">
+      <PlantPageHeading />
+      <Skeleton className="h-20 w-full rounded-2xl" />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-20 w-full rounded-2xl" />)}
+      </div>
+      <div className="space-y-2">
+        <Skeleton className="h-4 w-20" />
+        {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-16 w-full rounded-xl" />)}
       </div>
     </div>
   );

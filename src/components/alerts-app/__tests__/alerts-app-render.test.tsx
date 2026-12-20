@@ -194,6 +194,19 @@ describe('the inbox', () => {
     expect(html).not.toContain('Shree Mills');   // one factory: not repeated on every row
   });
 
+  it('a question waiting from another day says its date with its time; a row under its day\'s heading the time only', () => {
+    const at = '2026-12-07T13:21:00.000Z';   // 7 Dec, 06:51 PM in the factory
+    const oldQuestion = alert({ notification_id: 'ntf-old', title: 'Cutter 1 stopped', machine_name: 'Cutter 1', created_at: at, read_at: at, payload: QUESTION });
+    const oldNews = alert({ notification_id: 'ntf-older', title: 'Cutter 1 is running again', machine_name: 'Cutter 1', created_at: at, read_at: at, resolved_at: at });
+    const html = render(<AlertsInbox />, seedInbox([DOWN, oldQuestion, oldNews]));
+    const answer = html.slice(html.indexOf('Needs your answer'), html.indexOf('>7 Dec<'));
+    expect(answer).toMatch(/7 Dec, 0?6:51\s?(PM|pm)/);                      // the old question: its date and time
+    expect(answer).toMatch(/Today, \d{1,2}:\d{2}/);                           // today's: "Today, …"
+    const day = html.slice(html.indexOf('>7 Dec<'));
+    expect(day).toMatch(/>0?6:51\s?(PM|pm)</);                                // under "7 Dec": the time alone
+    expect(day).not.toContain('7 Dec, ');
+  });
+
   it('names the factory on each row when the alerts come from several', () => {
     const html = render(<AlertsInbox />, seedInbox([DOWN, alert({ notification_id: 'ntf-9', factory_id: 'other', factory_name: 'Surat Unit' })]));
     expect(html).toContain('Loom 3 · Shree Mills');

@@ -10,7 +10,7 @@ import { AppLink } from '@/components/ui/app-link';
 import { Button } from '@/components/ui/button';
 import { ListGroup, SummaryCard, TONE_DOT } from '@/components/ui/simple';
 import { alertsApi } from '@/lib/alerts-app/api';
-import { ALERTS_QUERY_KEY, asksQuestion, dayLabel, factoriesIn, groupAlerts, severityTone, whereLabel } from '@/lib/alerts-app/model';
+import { ALERTS_QUERY_KEY, asksQuestion, dayKeyOf, dayLabel, factoriesIn, groupAlerts, severityTone, whereLabel } from '@/lib/alerts-app/model';
 import { alertWords } from '@/lib/alerts-app/view';
 import { useAppHref, useInboxPlant, useMyAlerts } from '@/lib/alerts-app/queries';
 import type { MyAlert } from '@/lib/alerts-app/types';
@@ -47,6 +47,11 @@ export function AlertsInbox() {
   const groups = groupAlerts(items);
   const many = factoriesIn(items) > 1;
   const now = new Date();
+  /** A day by its name: Today, Yesterday, else its date ("7 Dec"). */
+  const dayWords = (key: string, at: Date) => {
+    const label = dayLabel(key, at);
+    return label === 'Today' ? t('Today') : label === 'Yesterday' ? t('Yesterday') : formatDayMonth(dayKeyToDate(key), locale);
+  };
 
   return (
     <div className="space-y-5">
@@ -76,15 +81,15 @@ export function AlertsInbox() {
 
       {groups.needsAnswer.length > 0 && (
         <ListGroup title={t('Needs your answer')} count={groups.needsAnswer.length}>
+          {/* questions from any day: each says its day too (the owner, 2026-12-21: "i need date also, not just time") */}
           {groups.needsAnswer.map((a) => (
-            <AlertRow key={a.notification_id} alert={a} href={href(`/alerts/${encodeURIComponent(a.notification_id)}`)} many={many} locale={locale} />
+            <AlertRow key={a.notification_id} alert={a} href={href(`/alerts/${encodeURIComponent(a.notification_id)}`)} many={many} locale={locale} day={dayWords(dayKeyOf(a.created_at), now)} />
           ))}
         </ListGroup>
       )}
 
       {groups.days.map((day) => {
-        const label = dayLabel(day.key, now);
-        const title = label === 'Today' ? t('Today') : label === 'Yesterday' ? t('Yesterday') : formatDayMonth(dayKeyToDate(day.key), locale);
+        const title = dayWords(day.key, now);
         return (
           <ListGroup key={day.key} title={title} count={day.items.length}>
             {day.items.map((a) => (
@@ -97,8 +102,11 @@ export function AlertsInbox() {
   );
 }
 
-/** One alert: its colour, its title (bold while unread), where it is from, when; a question mark while it waits for an answer. */
-function AlertRow({ alert, href, many, locale }: { alert: MyAlert; href: string; many: boolean; locale: Locale }) {
+/**
+ * One alert: its colour, its title (bold while unread), where it is from, when (with its `day` where the list is not by
+ * day: "7 Dec, 06:51 PM"); a question mark while it waits for an answer.
+ */
+function AlertRow({ alert, href, many, locale, day }: { alert: MyAlert; href: string; many: boolean; locale: Locale; day?: string }) {
   const tr = useT();
   const { t } = tr;
   const unread = !alert.read_at;
@@ -119,7 +127,7 @@ function AlertRow({ alert, href, many, locale }: { alert: MyAlert; href: string;
           {title}
         </p>
         <p className="mt-0.5 truncate text-sm text-muted">
-          <span className="tabular-nums">{formatTime(alert.created_at, locale)}</span>
+          <span className="tabular-nums">{day ? `${day}, ` : ''}{formatTime(alert.created_at, locale)}</span>
           {where && <span> · {where}</span>}
         </p>
       </div>

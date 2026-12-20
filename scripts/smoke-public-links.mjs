@@ -29,7 +29,9 @@ const STAFF = (process.env.STAFF_ORIGIN ?? 'https://ops.floorbeat.in').replace(/
 const IMS = (process.env.IMS_ORIGIN ?? `https://ims${SUFFIX}`).replace(/\/$/, '');
 /** The factory in the app: its apps (signed out, the app's sign-in in place). */
 const IN_APP = `${DASHBOARD}/factories/${ID}`;
-const SIGN_IN = 'Sign in with your work email';
+// The FloorBeat app's sign-in says how it signs in: by a code on WhatsApp where that is on (production since
+// 2026-12-19), else by work email (components/dashboard-app/login-form.tsx). Either one is the sign-in page.
+const SIGN_IN = ['Sign in with your mobile number', 'Sign in with your work email'];
 const WWW = SITE.replace('://', '://www.');
 const UPPER = ID.toUpperCase();
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
@@ -93,12 +95,12 @@ const CHECKS = [
   { part: 'app', name: 'Android asset link', url: `${ALERTS}/.well-known/assetlinks.json`, status: 200, contains: 'in.floorbeat.alerts' },
   { part: 'app', name: 'the staff console is not the app', url: `${ALERTS}/internal/login`, status: 404 },
   // The FloorBeat app (the dashboard on a phone): signed out, the address asked for shows its sign-in in place.
-  { part: 'app', name: 'dashboard app while signed out', url: `${DASHBOARD}/`, status: 200, endsAt: `${DASHBOARD}/`, contains: 'Sign in with your work email' },
-  { part: 'app', name: 'dashboard app, a page asked for while signed out', url: `${DASHBOARD}/alerts`, status: 200, endsAt: `${DASHBOARD}/alerts`, contains: 'Sign in with your work email' },
+  { part: 'app', name: 'dashboard app while signed out', url: `${DASHBOARD}/`, status: 200, endsAt: `${DASHBOARD}/`, contains: SIGN_IN },
+  { part: 'app', name: 'dashboard app, a page asked for while signed out', url: `${DASHBOARD}/alerts`, status: 200, endsAt: `${DASHBOARD}/alerts`, contains: SIGN_IN },
   { part: 'app', name: 'dashboard app old sign-in link', url: `${DASHBOARD}/login`, status: 200, firstHop: `${DASHBOARD}/`, endsAt: `${DASHBOARD}/` },
   { part: 'app', name: 'dashboard app manifest', url: `${DASHBOARD}/dashboard-app.webmanifest`, status: 200, contains: '"FloorBeat"' },
   { part: 'app', name: 'dashboard app Android asset link (the one app, FloorBeat 3.0.0)', url: `${DASHBOARD}/.well-known/assetlinks.json`, status: 200, contains: 'in.floorbeat.alerts' },
-  { part: 'app', name: 'the app\'s alerts while signed out', url: `${DASHBOARD}/inbox`, status: 200, endsAt: `${DASHBOARD}/inbox`, contains: 'Sign in with your work email' },
+  { part: 'app', name: 'the app\'s alerts while signed out', url: `${DASHBOARD}/inbox`, status: 200, endsAt: `${DASHBOARD}/inbox`, contains: SIGN_IN },
   { part: 'site', name: 'app download page', url: `${SITE}/app`, status: 200, contains: 'Download FloorBeat for Android' },
   { part: 'site', name: 'Android APK download (the one app)', url: `${SITE}/downloads/floorbeat.apk`, status: 200 },
   // the two apps' downloads from before they became one, in emails and messages already sent
@@ -111,7 +113,9 @@ function verdict(check, got) {
   if (got.status !== check.status) problems.push(`ended with ${got.status}, expected ${check.status}`);
   if (check.firstHop && got.hops[0]?.to !== check.firstHop) problems.push(`first went to ${got.hops[0]?.to ?? 'nowhere'}, expected ${check.firstHop}`);
   if (check.endsAt && got.url !== check.endsAt) problems.push(`ended at ${got.url}, expected ${check.endsAt}`);
-  if (check.contains && !got.body.includes(check.contains)) problems.push(`page lacks "${check.contains}"`);
+  // `contains`: a text the page must show, or a list of which it must show one
+  const wanted = check.contains === undefined ? [] : [check.contains].flat();
+  if (wanted.length > 0 && !wanted.some((text) => got.body.includes(text))) problems.push(`page lacks "${wanted.join('" or "')}"`);
   if (check.lacks && got.body.includes(check.lacks)) problems.push(`page shows "${check.lacks}"`);
   return problems;
 }

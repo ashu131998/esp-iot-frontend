@@ -6,8 +6,9 @@ import { Button } from '@/components/ui/button';
 import { CardHeader } from '@/components/ui/card';
 import { Field, Input, Select } from '@/components/ui/input';
 import { PHONE_HIDDEN, Table, TBody, TD, TH, THead, TR } from '@/components/ui/table';
+import { PlantPick } from '@/components/internal/onboard/plants-step';
 import {
-  bulkMachines, lineProblems, machineProblems, newLine, newMachine, suggestFactoryId, type LineDraft, type MachineDraft,
+  bulkMachines, lineProblems, machineProblems, newLine, newMachine, suggestFactoryId, type LineDraft, type MachineDraft, type PlantDraft,
 } from '@/lib/onboarding';
 import { cn } from '@/lib/utils';
 
@@ -17,10 +18,12 @@ import { cn } from '@/lib/utils';
  * edited one by one.
  */
 export function LinesStep({
-  lines, machines, onChange, tried,
+  lines, machines, plants = [], onChange, tried,
 }: {
   lines: LineDraft[];
   machines: MachineDraft[];
+  /** The client's plants: with several, each line says which plant it is at (its machines are there too). */
+  plants?: PlantDraft[];
   onChange: (next: { lines: LineDraft[]; machines: MachineDraft[] }) => void;
   tried: boolean;
 }) {
@@ -37,6 +40,7 @@ export function LinesStep({
   const removeLine = (k: string) => onChange({ lines: lines.filter((l) => l.key !== k), machines: machines.filter((m) => m.line_key !== k) });
   const setMachine = (k: string, patch: Partial<MachineDraft>) => onChange({ lines, machines: machines.map((m) => (m.key === k ? { ...m, ...patch } : m)) });
   const lineName = (l: LineDraft, i: number) => l.name.trim() || l.line_id.trim() || `Line ${i + 1}`;
+  const several = plants.length > 1;
 
   return (
     <>
@@ -48,7 +52,7 @@ export function LinesStep({
       <h4 className="text-sm font-semibold">Lines</h4>
       <div className="mt-2 space-y-2">
         {lines.map((l, i) => (
-          <div key={l.key} className="grid grid-cols-[1fr_auto] gap-2 rounded-lg border p-2 sm:grid-cols-[1fr_12rem_auto] sm:items-start sm:border-0 sm:p-0">
+          <div key={l.key} className={cn('grid grid-cols-[1fr_auto] gap-2 rounded-lg border p-2 sm:items-start sm:border-0 sm:p-0', several ? 'sm:grid-cols-[1fr_11rem_12rem_auto]' : 'sm:grid-cols-[1fr_12rem_auto]')}>
             <div>
               <Input
                 aria-label="Line name"
@@ -58,6 +62,11 @@ export function LinesStep({
               />
               {tried && lp[i].name && <p className="text-xs text-red-600">{lp[i].name}</p>}
             </div>
+            {several && (
+              <div className="order-2 col-span-2 sm:order-none sm:col-span-1">
+                <PlantPick plants={plants} value={l.plant_key} onChange={(plant_key) => setLine(l.key, { plant_key })} label={`Plant of ${lineName(l, i)}`} />
+              </div>
+            )}
             <div className="order-3 col-span-2 sm:order-none sm:col-span-1">
               <Input
                 aria-label="Line ID"

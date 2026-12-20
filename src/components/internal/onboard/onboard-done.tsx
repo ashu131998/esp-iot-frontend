@@ -13,6 +13,8 @@ export type OnboardResult = SetupResponse & { request: SetupRequest };
 export function OnboardDone({ result, onAnother }: { result: OnboardResult; onAnother: () => void }) {
   const [copied, setCopied] = useState<string | null>(null);
   const { factory, emails, dashboard_url: dashboardUrl, request, workers } = result;
+  // every plant made in this go (a client with several, 2026-12-20); an older server names the one factory only
+  const plants = result.plants ?? [];
   const boards = result.boards ?? [];
   // where the welcome email says to sign in: the copied details say the same
   const links = signInLinks(result, factory.factory_id);
@@ -43,7 +45,7 @@ export function OnboardDone({ result, onAnother }: { result: OnboardResult; onAn
     <div className="mx-auto max-w-3xl">
       <Card className="p-6">
         <CardHeader
-          title={`${factory.name} is set up`}
+          title={plants.length > 1 ? `${result.company?.name ?? factory.name}: ${plants.length} plants are set up` : `${factory.name} is set up`}
           description={emails.length === 0
             ? `No new admin: the admins of ${result.company?.name ?? 'its company'} sign in here too.${made.length > 0 ? ` Also created: ${made.join(', ')}.` : ''}`
             : failed.length === 0
@@ -51,6 +53,16 @@ export function OnboardDone({ result, onAnother }: { result: OnboardResult; onAn
               : `${failed.length} of ${emails.length} welcome emails did not go: copy those sign-in details and send them yourself.`}
         />
         {result.company && <p className="-mt-2 mb-4 text-sm text-muted">Company: <span className="font-medium text-foreground">{result.company.name}</span></p>}
+        {plants.length > 1 && (
+          <ul className="mb-4 divide-y rounded-lg border text-sm" data-plants>
+            {plants.map((p) => (
+              <li key={p.factory_id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
+                <span><span className="font-medium">{p.name}</span> <span className="font-mono text-xs text-muted">{p.factory_id}</span></span>
+                <AppLink href={`/internal/factories/${encodeURIComponent(p.factory_id)}`} className="text-xs text-primary hover:underline">Open in the console</AppLink>
+              </li>
+            ))}
+          </ul>
+        )}
         <ul className="divide-y rounded-lg border text-sm">
           {emails.map((e) => (
             <li key={e.email} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
@@ -124,7 +136,7 @@ export function OnboardDone({ result, onAnother }: { result: OnboardResult; onAn
         </div>
 
         <div className="mt-6 border-t pt-4">
-          <Button type="button" variant="secondary" onClick={onAnother}>Set up another factory</Button>
+          <Button type="button" variant="secondary" onClick={onAnother}>Set up another client or plant</Button>
         </div>
       </Card>
     </div>

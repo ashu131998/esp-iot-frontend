@@ -28,6 +28,7 @@ const { WorkersEditor } = await import('@/components/internal/onboard/workers-ed
 const { ReportsStep } = await import('@/components/internal/onboard/reports-step');
 const { ReviewStep } = await import('@/components/internal/onboard/review-step');
 const { CompanyStep } = await import('@/components/internal/onboard/company-step');
+const { PlantsStep } = await import('@/components/internal/onboard/plants-step');
 const { OnboardDone } = await import('@/components/internal/onboard/onboard-done');
 
 const noop = () => {};
@@ -42,7 +43,8 @@ function render(node: ReactNode, catalog?: DisplayPage[], boards?: Partial<Admin
 function filled(): SetupDraft {
   const d = emptySetupDraft('2026-11-03');
   d.company = { mode: 'existing', company_id: 'shree-group', name: 'Shree Group' };
-  d.factory = { factory_id: 'shree-mills', name: 'Shree Mills', location: 'Surat', referred_by: 'Patel Looms' };
+  d.plants = [{ ...d.plants[0], factory_id: 'shree-mills', name: 'Shree Mills', location: 'Surat', idEdited: true }];
+  d.referred_by = 'Patel Looms';
   d.admins = [{ ...setAdminEmail(d.admins[0], 'owner@shree.in'), password: 'AdminPass123' }];
   const line = newLine('line-1', 'Weaving A');
   d.lines = [line];
@@ -186,7 +188,7 @@ describe('wizard steps', () => {
         lines: 1, machines: 2, wifi: 2,
         workers: [{ worker_id: 'w1', name: 'Ravi', app_login: 'failed: AlertOps down' }, { worker_id: 'w2', name: 'Sita', app_login: 'none' }],
         dashboard_url: 'https://app.floorbeat.in/f/shree-mills',
-        request: { company: { name: 'Shree Group' }, factory: { factory_id: 'shree-mills', name: 'Shree Mills', location: '' }, shifts: [], admins: [] },
+        request: { company: { name: 'Shree Group' }, factory: { factory_id: 'shree-mills', name: 'Shree Mills', location: '' }, plants: [{ factory_id: 'shree-mills', name: 'Shree Mills', location: '' }], shifts: [], admins: [] },
       }}
     />);
     expect(html).toContain('Shree Mills is set up');
@@ -205,7 +207,7 @@ describe('wizard steps', () => {
         factory: { factory_id: 'shree-pune', name: 'Shree Pune' } as never,
         admins: [], emails: [], lines: 0, machines: 0, wifi: 0, workers: [],
         dashboard_url: 'https://shree-pune.floorbeat.in/',
-        request: { company: { company_id: 'shree-group' }, factory: { factory_id: 'shree-pune', name: 'Shree Pune', location: '' }, shifts: [], admins: [] },
+        request: { company: { company_id: 'shree-group' }, factory: { factory_id: 'shree-pune', name: 'Shree Pune', location: '' }, plants: [{ factory_id: 'shree-pune', name: 'Shree Pune', location: '' }], shifts: [], admins: [] },
       }}
     />);
     expect(html).toContain('No new admin: the admins of Shree Group sign in here too.');
@@ -227,7 +229,7 @@ describe('wizard steps', () => {
           { board_id: 'rescue-a1b2c3', rescue: true, line_id: 'rescue', channels: 0, claim: 'claimed' },
         ],
         dashboard_url: 'https://app.floorbeat.in/f/shree-mills',
-        request: { company: { name: 'Shree Group' }, factory: { factory_id: 'shree-mills', name: 'Shree Mills', location: '' }, shifts: [], admins: [] },
+        request: { company: { name: 'Shree Group' }, factory: { factory_id: 'shree-mills', name: 'Shree Mills', location: '' }, plants: [{ factory_id: 'shree-mills', name: 'Shree Mills', location: '' }], shifts: [], admins: [] },
       }}
     />);
     expect(html).toContain('Also created: 1 line, 2 machines, 2 boards claimed.');
@@ -238,5 +240,77 @@ describe('wizard steps', () => {
     expect(html).toMatch(/rescue-a1b2c3<\/span><span[^>]*> · rescue box/);
     expect(html).toContain('Claim those on the Boards page');
     expect(html).toContain('Its boards');
+  });
+});
+
+describe('a client with several plants on the form (2026-12-20)', () => {
+  const plant = (name: string, id: string, location = '') => ({ key: `k-${id}`, factory_id: id, name, location, idEdited: true });
+  const KISHANGARH = plant('Kishangarh', 'inani-kishangarh', 'Kishangarh');
+  const MAKRANA = plant('Makrana', 'inani-makrana', 'Makrana');
+
+  it('the Plants step with one plant: its name, location and ID, and a way to add another; nothing to remove', () => {
+    const html = render(<PlantsStep plants={[KISHANGARH]} referredBy="" companyName="Inani Marbles" takenIds={[]} tried={false} onChange={noop} />);
+    expect(html).toContain('>Plants<');
+    for (const label of ['Plant name', 'Location', 'Plant ID', 'Referred by (partner, optional)']) expect(html).toContain(label);
+    expect(html).toContain('value="inani-kishangarh"');
+    expect(html).toContain('+ Add another plant');
+    expect(html).not.toContain('>Remove<');
+    expect(html).not.toContain('>Plant 1<');   // one plant is not numbered
+  });
+
+  it('with several: each numbered and removable, and what the next steps will ask is said; problems show once Next was tried', () => {
+    const html = render(<PlantsStep plants={[KISHANGARH, MAKRANA]} referredBy="Patel Looms" companyName="Inani Marbles" takenIds={[]} tried={false} onChange={noop} />);
+    expect(html).toContain('>Plant 1<');
+    expect(html).toContain('>Plant 2<');
+    expect(html.match(/>Remove</g)).toHaveLength(2);
+    expect(html).toContain('the next steps ask each line, board and worker for its plant');
+    expect(html).toContain('value="Patel Looms"');
+    const clash = render(<PlantsStep plants={[KISHANGARH, { ...MAKRANA, factory_id: 'inani-kishangarh' }]} referredBy="" companyName="Inani Marbles" takenIds={[]} tried onChange={noop} />);
+    expect(clash).toContain('Same ID as another plant');
+    const taken = render(<PlantsStep plants={[KISHANGARH]} referredBy="" companyName="Inani Marbles" takenIds={['inani-kishangarh']} tried onChange={noop} />);
+    expect(taken).toContain('A factory with this ID already exists');
+  });
+
+  it('lines and workers are asked for their plant only when there are several', () => {
+    const line = newLine('cutting', 'Cutting', MAKRANA.key);
+    const many = render(<LinesStep lines={[line]} machines={[]} plants={[KISHANGARH, MAKRANA]} onChange={noop} tried={false} />);
+    expect(many).toContain('data-plant-pick');
+    expect(many).toMatch(/<option value="k-inani-makrana" selected="">Makrana<\/option>/);
+    expect(render(<LinesStep lines={[line]} machines={[]} plants={[KISHANGARH]} onChange={noop} tried={false} />)).not.toContain('data-plant-pick');
+    expect(render(<LinesStep lines={[line]} machines={[]} onChange={noop} tried={false} />)).not.toContain('data-plant-pick');
+
+    const worker = { ...newWorker(), name: 'Ravi' };
+    const asked = render(<WorkersEditor value={[worker]} plants={[KISHANGARH, MAKRANA]} onChange={noop} tried={false} />);
+    expect(asked).toContain('data-plant-pick');
+    expect(asked).toMatch(/<option value="k-inani-kishangarh" selected="">Kishangarh<\/option>/);   // none picked: the first
+    expect(render(<WorkersEditor value={[worker]} plants={[KISHANGARH]} onChange={noop} tried={false} />)).not.toContain('data-plant-pick');
+  });
+
+  it('Review lists every plant; Done names them all', () => {
+    const d = filled();
+    d.plants = [KISHANGARH, MAKRANA];
+    const review = render(<ReviewStep d={d} onEdit={noop} />);
+    expect(review).toContain('Plants (2)');
+    expect(review).toContain('inani-kishangarh');
+    expect(review).toContain('inani-makrana');
+    const one = render(<ReviewStep d={filled()} onEdit={noop} />);
+    expect(one).toContain('>Plant<');
+    expect(one).not.toContain('Plants (');
+
+    const done = render(<OnboardDone
+      onAnother={noop}
+      result={{
+        company: { company_id: 'inani', name: 'Inani Marbles' },
+        factory: { factory_id: 'inani-kishangarh', name: 'Kishangarh' } as never,
+        plants: [{ factory_id: 'inani-kishangarh', name: 'Kishangarh', dashboard_url: 'https://dashboard.floorbeat.in' }, { factory_id: 'inani-makrana', name: 'Makrana', dashboard_url: 'https://dashboard.floorbeat.in' }],
+        admins: [], emails: [{ username: 'owner@inani.in', email: 'owner@inani.in', sent: true }], lines: 2, machines: 3, wifi: 0, workers: [],
+        dashboard_url: 'https://dashboard.floorbeat.in',
+        request: { company: { name: 'Inani Marbles' }, factory: { factory_id: 'inani-kishangarh', name: 'Kishangarh', location: '' }, plants: [{ factory_id: 'inani-kishangarh', name: 'Kishangarh', location: '' }, { factory_id: 'inani-makrana', name: 'Makrana', location: '' }], shifts: [], admins: [] },
+      }}
+    />);
+    expect(done).toContain('Inani Marbles: 2 plants are set up');
+    expect(done).toContain('data-plants');
+    expect(done).toContain('inani-makrana');
+    expect(done).toContain('Set up another client or plant');
   });
 });

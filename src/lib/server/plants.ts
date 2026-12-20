@@ -41,3 +41,16 @@ export async function companyPlants(app: AppTile): Promise<{ plants: AppPlant[];
     logoSrc: own ? logoUrl(own.factory_id, own.branding) : null,
   };
 }
+
+/**
+ * The plant's name to show inside an app (beside its title, under it in the sidebar), for a person with several
+ * plants: they came by a plant's card and must see which plant they are in. Null for anyone with one plant (nothing
+ * changes for them).
+ */
+export async function plantNameInApp(user: { company_id?: string | null } | null | undefined, factoryId: string): Promise<string | null> {
+  if (!user?.company_id) return null;
+  const answer = await serverApi.authPlants().catch(() => null);
+  const plants = answer?.plants ?? [];
+  if (!isMultiPlant(plants)) return null;
+  return plants.find((p) => p.factory_id === factoryId)?.name ?? null;
+}

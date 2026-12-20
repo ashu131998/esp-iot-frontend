@@ -154,6 +154,8 @@ const asViewer = (draw: () => string) => {
   }
 };
 const hrefs = (html: string) => [...html.matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) => m[1]);
+/** The phone's parts of a frame (its top bar, its page, its bottom bar): the computer's sidebar taken out. */
+const phone = (html: string) => html.replace(/<aside data-frame="sidebar"[\s\S]*?<\/aside>/, '');
 
 describe('the frame', () => {
   const shell = (pathname: string, seed: Seed = () => {}, base = '/attendance', extra: { home?: string; factoryName?: string } = {}) => {
@@ -164,7 +166,7 @@ describe('the frame', () => {
   it('"Team" on top with the way home; four tabs below: Attendance, Workers, To fix, Month', () => {
     const html = shell('/attendance');
     expect(html).toContain('>Team</p>');
-    expect(hrefs(html)).toEqual(['/', '/attendance', '/attendance/workers', '/attendance/to-fix', '/attendance/month']);
+    expect(hrefs(phone(html))).toEqual(['/', '/attendance', '/attendance/workers', '/attendance/to-fix', '/attendance/month']);
     const bar = html.slice(html.indexOf('<nav aria-label="Main pages"'));
     expect([...bar.matchAll(/<span class="max-w-full truncate px-1">([^<]+)<\/span>/g)].map((m) => m[1])).toEqual(['Attendance', 'Workers', 'To fix', 'Month']);
     expect(html).toContain('>page</p>');
@@ -177,7 +179,7 @@ describe('the frame', () => {
     ['/attendance/to-fix', 'To fix'],
     ['/attendance/month', 'Month'],
   ])('at %s the %s tab is the current one', (pathname, label) => {
-    const html = shell(pathname);
+    const html = phone(shell(pathname));
     const current = [...html.matchAll(/<a [^>]*aria-current="page"[^>]*>[\s\S]*?<span class="max-w-full truncate px-1">([^<]+)<\/span>/g)].map((m) => m[1]);
     expect(current).toEqual([label]);
   });
@@ -195,8 +197,21 @@ describe('the frame', () => {
     const base = '/factories/inani-marbles/attendance';
     const html = shell(`${base}/month`, () => {}, base, { home: '/factories/inani-marbles/apps', factoryName: 'Inani Marbles' });
     expect(html).toContain('Inani Marbles');
-    expect(hrefs(html)).toEqual(['/factories/inani-marbles/apps', base, `${base}/workers`, `${base}/to-fix`, `${base}/month`]);
+    expect(hrefs(phone(html))).toEqual(['/factories/inani-marbles/apps', base, `${base}/workers`, `${base}/to-fix`, `${base}/month`]);
     expect(html).toMatch(/aria-current="page"[^>]*>[\s\S]*?Month/);
+  });
+
+  it('on a computer: a dark sidebar as the dashboard\'s (Team, All apps, the four pages, To fix\'s count), no bottom bar', () => {
+    const html = shell('/attendance/to-fix', (c) => c.setQueryData(attendanceKeys.toFix(F), fix()));
+    const side = html.slice(html.indexOf('<aside data-frame="sidebar"'), html.indexOf('</aside>'));
+    expect(side).toContain('lg:flex');
+    expect(side).toContain('>Team</span>');
+    expect([...side.matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) => m[1]).slice(0, 5)).toEqual(['/', '/attendance', '/attendance/workers', '/attendance/to-fix', '/attendance/month']);
+    expect(side).toContain('All apps');
+    expect(side).toMatch(/aria-current="page"[^>]*>[\s\S]*?To fix/);
+    expect(side).toContain('aria-label="4 to fix"');
+    expect(html).toMatch(/<nav aria-label="Main pages" data-frame="bottom-bar" class="[^"]*lg:hidden/);
+    expect(html).toMatch(/<header class="[^"]*lg:hidden/);
   });
 
   it('in Hindi and Gujarati the first tab is हाज़िरी / હાજરી and the app is टीम / ટીમ', () => {
@@ -331,27 +346,22 @@ describe('Workers', () => {
     expect(viewer).toContain('Ravi');
   });
 
-  it('the terminal: on air, its last punch, the fingers it holds, nothing waiting, its clock', () => {
+  it('the terminal: on air and its last punch, nothing more (the owner, 2026-12-20: no fingers count, waiting punches or clock)', () => {
     const html = render(<TerminalCard terminals={[terminal()]} />);
     expect(html).toContain('>Online</p>');
     expect(html).toContain('18 Dec, 09:05 am');
-    expect(html).toContain('3 of 200');
-    expect(html).toMatch(/Punches waiting on the terminal<\/span><span[^>]*>No<\/span>/);
-    expect(html).toMatch(/Its clock<\/span><span[^>]*>OK<\/span>/);
+    for (const gone of ['Fingers stored', '3 of 200', 'Punches waiting on the terminal', 'Its clock']) expect(html).not.toContain(gone);
     expect(html).not.toContain('Fingerprint sensor');
     expect(html).not.toContain('Simulated terminal');
   });
 
-  it('a terminal off air, holding punches, its clock not confirmed, its sensor silent: each is said', () => {
+  it('a terminal off air and its sensor silent: each is said; what it holds and its clock still are not', () => {
     const html = render(<TerminalCard terminals={[terminal({ online: false, waiting_bytes: 4096, clock: 'estimated', sensor_ok: false, fingers: null, last_punch_at: null })]} />);
     expect(html).toContain('>Offline</p>');
     expect(html).toContain('Last seen 18 Dec, 02:59 pm');
     expect(html).toMatch(/Fingerprint sensor<\/span><span[^>]*text-red-600[^>]*>Not answering<\/span>/);
-    expect(html).toMatch(/Punches waiting on the terminal<\/span><span[^>]*text-amber-700[^>]*>Yes<\/span>/);
-    expect(html).toMatch(/Its clock<\/span><span[^>]*>Not confirmed<\/span>/);
     expect(html).toMatch(/Last punch received<\/span><span[^>]*>None yet<\/span>/);
-    expect(html).toMatch(/Fingers stored<\/span><span[^>]*>—<\/span>/);
-    expect(render(<TerminalCard terminals={[terminal({ clock: 'none', online: false, last_seen_at: null })]} />)).toContain('Never had the time');
+    for (const gone of ['Punches waiting on the terminal', 'Its clock', 'Fingers stored']) expect(html).not.toContain(gone);
     expect(render(<TerminalCard terminals={[terminal({ online: false, last_seen_at: null })]} />)).toContain('Never seen');
   });
 

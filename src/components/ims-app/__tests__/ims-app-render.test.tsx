@@ -23,6 +23,8 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/auth-context', () => ({ useAuth: () => ({ user: null, loading: false, logout: vi.fn(async () => {}), refresh: vi.fn(async () => {}) }), getClientCsrf: () => 'csrf' }));
 
 const { ImsAppShell, imsTabActive } = await import('@/components/ims-app/shell');
+/** The phone's parts of a frame (its top bar, its page, its bottom bar): the computer's sidebar taken out. */
+const phone = (html: string) => html.replace(/<aside data-frame="sidebar"[\s\S]*?<\/aside>/, '');
 const { ImsApiError, isImsOff, retryImsCall, stockProblem } = await import('@/lib/ims/api');
 const { ImsCannotConnect } = await import('@/components/ims-app/cannot-connect');
 const { StockScreen } = await import('@/components/ims-app/stock-screen');
@@ -118,13 +120,16 @@ describe('the FloorBeat app\'s Stock: an app of its own, as its Alerts are (2026
     expect(html).toContain('href="/ims/stock"');
     expect(html).not.toContain('href="/add"');
     expect(html).not.toContain('href="/stock"');
-    // two tabs and the Home link: nothing else to tap
-    expect(html.match(/<a /g)?.length).toBe(3);
+    // two tabs and the Home link: nothing else to tap on a phone
+    expect(phone(html).match(/<a /g)?.length).toBe(3);
     expect(html).toMatch(/aria-current="page"[^>]*href="\/ims\/stock"|href="\/ims\/stock"[^>]*aria-current="page"/);
     // signing out is on the home screen (as for the Alerts)
     expect(html).not.toContain('aria-label="Sign out"');
-    // the dashboard's frame is not here: no sidebar, no dashboard bottom bar
-    expect(html).not.toContain('All apps');
+    // the dashboard's pages are not here; on a computer the Stock app's own sidebar (Stock, All apps, its two pages)
+    expect(html).not.toContain('Status Timeline');
+    const side = html.slice(html.indexOf('<aside data-frame="sidebar"'), html.indexOf('</aside>'));
+    expect([...side.matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) => m[1])).toEqual(['/', '/ims/add', '/ims/stock']);
+    expect(html).toMatch(/<nav aria-label="Main pages" data-frame="bottom-bar" class="[^"]*lg:hidden/);
   });
 
   it('in Hindi', () => {

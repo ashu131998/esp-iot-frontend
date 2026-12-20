@@ -64,7 +64,7 @@ function HomeSkeleton() {
         </div>
       </div>
       <div className="mt-6 grid gap-4 md:grid-cols-3">
-        {[0, 1, 2].map((i) => <Skeleton key={i} className="h-32 w-full rounded-3xl md:h-56" />)}
+        {[0, 1, 2].map((i) => <Skeleton key={i} className="h-28 w-full rounded-3xl md:h-52" />)}
       </div>
     </div>
   );

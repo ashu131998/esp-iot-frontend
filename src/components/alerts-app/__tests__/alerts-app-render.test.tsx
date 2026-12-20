@@ -66,6 +66,8 @@ function render(node: ReactNode, seed: (client: QueryClient) => void = () => {},
   ).replaceAll('<!-- -->', '');
 }
 const seedInbox = (items: MyAlert[]) => (c: QueryClient) => c.setQueryData(ALERTS_QUERY_KEY, page(items));
+/** The phone's parts of a frame (its top bar, its page, its bottom bar): the computer's sidebar taken out. */
+const phone = (html: string) => html.replace(/<aside data-frame="sidebar"[\s\S]*?<\/aside>/, '');
 
 describe('the frame', () => {
   it('names the app, counts the unread ones, and holds Inbox and Settings', () => {
@@ -124,7 +126,8 @@ describe('the frame', () => {
       try {
         const html = adminAuth(() => render(<AlertsAppShell><p>page</p></AlertsAppShell>, seedInbox([]), hi));
         expect(html).toMatch(/aria-current="page"[^>]*href="\/inbox\/stops"/);
-        expect(html.match(/aria-current="page"/g)).toHaveLength(1);
+        expect(phone(html).match(/aria-current="page"/g)).toHaveLength(1);
+        expect(html.match(/aria-current="page"/g)).toHaveLength(2);   // and on a computer, its line of the sidebar
         expect(html).toContain(hi['Stop summary']);
       } finally {
         nav.pathname = '/';
@@ -141,6 +144,26 @@ describe('the frame', () => {
       expect(admin).toContain('>Today<');            // the day filter
       expect(admin).toContain('aria-busy="true"');   // the day on its way
     });
+  });
+
+  it('on a computer: a dark sidebar (Alerts, All apps inside the FloorBeat app, its pages, a dot for unread), no bottom bar', () => {
+    nav.pathname = '/inbox';
+    try {
+      const html = render(<AlertsAppShell><p>page</p></AlertsAppShell>, seedInbox([DOWN, SHIFT, OLD]));
+      const side = html.slice(html.indexOf('<aside data-frame="sidebar"'), html.indexOf('</aside>'));
+      expect(side).toContain('lg:flex');
+      expect(side).toContain('>Alerts</span>');
+      expect(side).toContain('All apps');
+      expect(side).toMatch(/href="\/inbox"[^>]*aria-current="page"|aria-current="page"[^>]*href="\/inbox"/);
+      expect(side).toContain('bg-red-500');   // something unread
+      expect(html).toMatch(/<nav aria-label="Main pages" data-frame="bottom-bar" class="[^"]*lg:hidden/);
+      // on its own address (alerts.floorbeat.in) there is no FloorBeat app to go back to
+      nav.pathname = '/';
+      const own = render(<AlertsAppShell><p>page</p></AlertsAppShell>, seedInbox([]));
+      expect(own.slice(own.indexOf('<aside data-frame="sidebar"'), own.indexOf('</aside>'))).not.toContain('All apps');
+    } finally {
+      nav.pathname = '/';
+    }
   });
 
   it('links stay under /alerts-app when opened there', () => {

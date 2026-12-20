@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { homeTitle, overallHref, plantCardsApp, plantsHref } from '@/lib/dashboard-app';
+import { homeTitle, overallHref, plantCardsApp, plantTitle, plantsHref } from '@/lib/dashboard-app';
 import { handoffHref } from '@/lib/plant-switch';
 import { isMultiPlant, overallFigures, plantFigures, plantName, sumByUnit, telHref, unionTiles, type Plant } from '@/lib/plants';
 
@@ -102,14 +102,23 @@ describe('the Stock\'s Overall figures', () => {
   });
 });
 
-describe('the home screen\'s title', () => {
-  it('a company\'s plant shows the company (Inani Marbles\' one plant is "Main Plant"); a factory of no company its own name', () => {
-    expect(homeTitle({ name: 'Main Plant', company: { name: 'Inani Marbles' } }, 'inani-marbles')).toBe('Inani Marbles');
-    expect(homeTitle({ name: 'Shree Mills', company: null }, 'shree-mills')).toBe('Shree Mills');
-    expect(homeTitle({ name: null }, 'shree-mills')).toBe('shree-mills');
+describe('a plant\'s heading (2026-12-20: "Inani marbels - Main plant ... do string concatenation")', () => {
+  const INANI = { name: 'Inani Marbles' };
+
+  it('the organisation, then the plant', () => {
+    expect(plantTitle({ name: 'Main Plant', company: INANI }, 'inani-marbles')).toBe('Inani Marbles - Main Plant');
   });
 
-  it('our staff see the factory they opened', () => {
-    expect(homeTitle({ name: 'Main Plant', company: { name: 'Inani Marbles' } }, 'inani-marbles', true)).toBe('Main Plant');
+  it('a factory under no organisation, or one named after its organisation: its own name, never twice', () => {
+    expect(plantTitle({ name: 'Shree Mills', company: null }, 'shree-mills')).toBe('Shree Mills');
+    expect(plantTitle({ name: 'Inani Marbles', company: INANI }, 'inani-marbles')).toBe('Inani Marbles');
+    expect(plantTitle({ name: 'Inani Marbles - Main Plant', company: INANI }, 'inani-marbles')).toBe('Inani Marbles - Main Plant');
+    expect(plantTitle({ name: null, company: INANI }, 'inani-marbles')).toBe('Inani Marbles - inani-marbles');
+  });
+
+  it('the home screen: a client with several plants by its organisation; one plant by its heading', () => {
+    expect(homeTitle({ name: 'Demo Textile Mill', company: { name: 'Demo Textiles' } }, 'factory-01', { multi: true })).toBe('Demo Textiles');
+    expect(homeTitle({ name: 'Main Plant', company: INANI }, 'inani-marbles')).toBe('Inani Marbles - Main Plant');
+    expect(homeTitle({ name: 'Shree Mills', company: null }, 'shree-mills')).toBe('Shree Mills');
   });
 });

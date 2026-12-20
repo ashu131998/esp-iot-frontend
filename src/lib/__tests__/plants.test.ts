@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { overallHref, plantCardsApp, plantsHref } from '@/lib/dashboard-app';
+import { homeTitle, overallHref, plantCardsApp, plantsHref } from '@/lib/dashboard-app';
 import { handoffHref } from '@/lib/plant-switch';
 import { isMultiPlant, overallFigures, plantFigures, plantName, sumByUnit, telHref, unionTiles, type Plant } from '@/lib/plants';
 
@@ -99,5 +99,17 @@ describe('the Stock\'s Overall figures', () => {
       [{ unit: 'm', qty: 40 }, { unit: 'kg', qty: null }, { unit: 'pcs', qty: 0 }],
     ])).toEqual([{ unit: 'm', qty: 1240 }, { unit: 'pcs', qty: 30 }]);
     expect(sumByUnit([[], []])).toEqual([]);
+  });
+});
+
+describe('the home screen\'s title', () => {
+  it('a company\'s plant shows the company (Inani Marbles\' one plant is "Main Plant"); a factory of no company its own name', () => {
+    expect(homeTitle({ name: 'Main Plant', company: { name: 'Inani Marbles' } }, 'inani-marbles')).toBe('Inani Marbles');
+    expect(homeTitle({ name: 'Shree Mills', company: null }, 'shree-mills')).toBe('Shree Mills');
+    expect(homeTitle({ name: null }, 'shree-mills')).toBe('shree-mills');
+  });
+
+  it('our staff see the factory they opened', () => {
+    expect(homeTitle({ name: 'Main Plant', company: { name: 'Inani Marbles' } }, 'inani-marbles', true)).toBe('Main Plant');
   });
 });

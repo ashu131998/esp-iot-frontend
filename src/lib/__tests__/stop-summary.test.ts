@@ -55,7 +55,9 @@ describe('the day, in factory time', () => {
 });
 
 describe('the one sentence to read first', () => {
-  const day = (over = {}) => ({ stops: 3, still_stopped: 0, without_reason: 0, carried_over_total: 0, alerts_on: true as boolean | null, ...over });
+  const day = (over: { stops?: number; still_stopped?: number; without_reason?: number; carried_over_total?: number; alerts_on?: boolean | null; recorded?: boolean | null } = {}) => (
+    { stops: 3, still_stopped: 0, without_reason: 0, carried_over_total: 0, alerts_on: true as boolean | null, ...over }
+  );
 
   it('a machine still stopped comes first: today\'s, and those still going from earlier days', () => {
     expect(stopHeadline(day({ still_stopped: 1, without_reason: 2 }))).toEqual({ kind: 'still_stopped', tone: 'bad', count: 1 });
@@ -68,12 +70,20 @@ describe('the one sentence to read first', () => {
     expect(stopHeadline(day())).toEqual({ kind: 'all_explained', tone: 'good' });
   });
 
-  it('no stops: said so, unless alerts are off, when nothing was being recorded', () => {
+  it('no stops: said so, unless the day\'s stops were not being recorded', () => {
+    expect(stopHeadline(day({ stops: 0, recorded: true }))).toEqual({ kind: 'none', tone: 'good' });
+    expect(stopHeadline(day({ stops: 0, recorded: null }))).toEqual({ kind: 'none', tone: 'good' });
+    expect(stopHeadline(day({ stops: 0, alerts_on: false, recorded: false }))).toEqual({ kind: 'not_recorded', tone: 'idle' });
+    // alerts off now, but stops are recorded either way (since 21 Dec 2026): none is none
+    expect(stopHeadline(day({ stops: 0, alerts_on: false, recorded: true }))).toEqual({ kind: 'none', tone: 'good' });
+    // stops that were recorded show as they are
+    expect(stopHeadline(day({ alerts_on: false, recorded: false }))).toEqual({ kind: 'all_explained', tone: 'good' });
+  });
+
+  it('an older server, without `recorded`: whether alerts are on says, as before', () => {
     expect(stopHeadline(day({ stops: 0 }))).toEqual({ kind: 'none', tone: 'good' });
     expect(stopHeadline(day({ stops: 0, alerts_on: null }))).toEqual({ kind: 'none', tone: 'good' });
     expect(stopHeadline(day({ stops: 0, alerts_on: false }))).toEqual({ kind: 'not_recorded', tone: 'idle' });
-    // stops that were recorded show as they are, even if alerts were switched off since
-    expect(stopHeadline(day({ alerts_on: false }))).toEqual({ kind: 'all_explained', tone: 'good' });
   });
 });
 

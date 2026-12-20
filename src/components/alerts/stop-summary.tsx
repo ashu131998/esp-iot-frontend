@@ -227,7 +227,7 @@ function Headline({ summary, tr }: { summary: StopSummary; tr: Translator }) {
     case 'all_explained':
       return <SummaryCard tone={head.tone} title={t('Every stop has its reason')} subtitle={totals} />;
     case 'not_recorded':
-      return <SummaryCard tone={head.tone} title={t('Stops are not being recorded')} subtitle={t('Alerts are switched off for this factory. Turn them on in Settings.')} />;
+      return <SummaryCard tone={head.tone} title={t('No stops recorded on this day')} subtitle={t('Back then, stops were recorded only while alerts were on.')} />;
     default:
       return (
         <SummaryCard

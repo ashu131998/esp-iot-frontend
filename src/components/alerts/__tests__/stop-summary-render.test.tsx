@@ -231,11 +231,17 @@ describe('a day without stops', () => {
     expect(html).toContain('No machine stop was recorded.');
   });
 
-  it('alerts switched off: stops are not being recorded (never "no stops")', () => {
-    const html = screen(quiet({ alerts_on: false }));
-    expect(html).toContain('Stops are not being recorded');
-    expect(html).toContain('Alerts are switched off for this factory. Turn them on in Settings.');
-    expect(html).not.toContain('No stops today');
+  it('a day whose stops were not being recorded (alerts off, before 21 Dec 2026): never "no stops"', () => {
+    const html = screen(quiet({ today: false, alerts_on: false, recorded: false }));
+    expect(html).toContain('No stops recorded on this day');
+    expect(html).toContain('Back then, stops were recorded only while alerts were on.');
+    expect(html).not.toContain('No stops on this day');
+  });
+
+  it('alerts off now, but the day\'s stops were recorded (they are, on or off): no stops is no stops', () => {
+    const html = screen(quiet({ alerts_on: false, recorded: true }));
+    expect(html).toContain('No stops today');
+    expect(html).not.toContain('No stops recorded on this day');
   });
 
   it('a machine still stopped from an earlier day is never missed: listed with today, with its day', () => {

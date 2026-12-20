@@ -22,8 +22,13 @@ export interface StopSummary {
   to: string;
   today: boolean;
   as_of: string;
-  /** Stops are recorded only while the factory's alerts are on; null when that could not be told. */
+  /** Whether the factory's alerts are on now; null when that could not be told. */
   alerts_on: boolean | null;
+  /**
+   * Whether this day's stops were recorded: every day since stops are recorded with alerts on or off (2026-12-21);
+   * before that, only while alerts were on (as far as can be told). Absent from an older server: `alerts_on` says.
+   */
+  recorded?: boolean | null;
   stops: number;
   stopped_minutes: number;
   still_stopped: number;
@@ -108,13 +113,14 @@ export type StopHeadline =
 
 /**
  * What matters most about the day, in this order: a machine still stopped (today's, and those still going from
- * earlier days); stops waiting for a reason; else all is in order. A day with no stops while alerts are off is
- * "not recorded", never "no stops": nothing was being recorded.
+ * earlier days); stops waiting for a reason; else all is in order. A day with no stops whose stops were not being
+ * recorded (before 21 Dec 2026, alerts off) is "not recorded", never "no stops".
  */
-export function stopHeadline(summary: Pick<StopSummary, 'stops' | 'still_stopped' | 'without_reason' | 'carried_over_total' | 'alerts_on'>): StopHeadline {
+export function stopHeadline(summary: Pick<StopSummary, 'stops' | 'still_stopped' | 'without_reason' | 'carried_over_total' | 'alerts_on' | 'recorded'>): StopHeadline {
   const stillStopped = Math.max(0, summary.still_stopped) + Math.max(0, summary.carried_over_total);
   if (stillStopped > 0) return { kind: 'still_stopped', tone: 'bad', count: stillStopped };
-  if (summary.stops <= 0) return summary.alerts_on === false ? { kind: 'not_recorded', tone: 'idle' } : { kind: 'none', tone: 'good' };
+  const recorded = summary.recorded === undefined ? summary.alerts_on : summary.recorded;
+  if (summary.stops <= 0) return recorded === false ? { kind: 'not_recorded', tone: 'idle' } : { kind: 'none', tone: 'good' };
   if (summary.without_reason > 0) return { kind: 'needs_reason', tone: 'warn', count: summary.without_reason };
   return { kind: 'all_explained', tone: 'good' };
 }

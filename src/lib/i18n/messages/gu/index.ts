@@ -13,6 +13,7 @@ import { factory_admin } from './factory-admin';
 import { factory_metrics } from './factory-metrics';
 import { nav } from './nav';
 import { pages } from './pages';
+import { plants } from './plants';
 import { results } from './results';
 import { maintenance } from './maintenance';
 import { sensors } from './sensors';
@@ -39,6 +40,7 @@ export const GU_NAMESPACES: Record<string, Messages> = {
   cameras,
   wifi,
   support,
+  plants,
 };
 
 export const gu: Messages = Object.assign({}, ...Object.values(GU_NAMESPACES));

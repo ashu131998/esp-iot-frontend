@@ -47,6 +47,8 @@ export interface TodayRow {
   name: string;
   employee_code: string | null;
   role: string | null;
+  /** For the Call button (2026-12-20); null: no number. */
+  phone?: string | null;
   status: TodayStatus;
   in_at: string | null;
   out_at: string | null;
@@ -134,7 +136,7 @@ export interface Totals { days_present: number; minutes: number; incomplete_days
 export interface WorkerDays {
   factory_id: string;
   month: string;
-  worker: { worker_id: string; name: string; employee_code: string | null; status: string };
+  worker: { worker_id: string; name: string; employee_code: string | null; status: string; phone?: string | null };
   days: DayRow[];
   totals: Totals;
 }
@@ -325,6 +327,21 @@ export function defaultDayIn(month: string, now: Date = new Date()): string {
 // ── today ──
 
 export const STATUS_TONE: Record<TodayStatus, Tone> = { in: 'good', left: 'idle', not_come: 'warn', exit_missing: 'bad' };
+
+/** Today's counts of several plants added up. */
+export function sumTodayCounts(all: ReadonlyArray<Pick<AttendanceToday, 'counts' | 'unregistered'>>): { counts: TodayCounts; unregistered: number } {
+  const counts: TodayCounts = { total: 0, in: 0, left: 0, not_come: 0, exit_missing: 0 };
+  let unregistered = 0;
+  for (const one of all) {
+    counts.total += one.counts.total;
+    counts.in += one.counts.in;
+    counts.left += one.counts.left;
+    counts.not_come += one.counts.not_come;
+    counts.exit_missing += one.counts.exit_missing;
+    unregistered += one.unregistered;
+  }
+  return { counts, unregistered };
+}
 
 /** The one sentence to read first on Today. */
 export type TodayHeadline =

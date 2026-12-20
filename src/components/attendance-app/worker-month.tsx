@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { AddEntrySheet, ReasonSheet } from '@/components/attendance-app/correction-sheets';
 import { LoadProblem, MarkBadges, MonthFilter } from '@/components/attendance-app/parts';
 import { MonthSkeleton } from '@/components/attendance-app/skeletons';
+import { CallButton } from '@/components/attendance-app/call-button';
 import { useTeam } from '@/components/attendance-app/team-context';
 import { AppLink } from '@/components/ui/app-link';
 import { Button } from '@/components/ui/button';
@@ -79,10 +80,13 @@ export function WorkerMonth({ workerId }: { workerId: string }) {
     <div className="space-y-5">
       <div>
         {back}
-        <h2 className="mt-2 truncate text-xl font-semibold text-foreground">
-          {worker.name}
-          {worker.employee_code && <span className="ml-2 text-sm font-normal text-muted">{worker.employee_code}</span>}
-        </h2>
+        <div className="mt-2 flex items-center gap-3">
+          <h2 className="min-w-0 flex-1 truncate text-xl font-semibold text-foreground">
+            {worker.name}
+            {worker.employee_code && <span className="ml-2 text-sm font-normal text-muted">{worker.employee_code}</span>}
+          </h2>
+          <CallButton phone={worker.phone} name={worker.name} />
+        </div>
         {worker.status !== 'active' && <p className="text-sm text-muted">{t('Left the factory')}</p>}
       </div>
 

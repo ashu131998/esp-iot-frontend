@@ -11,9 +11,9 @@ import { AppLink } from '@/components/ui/app-link';
 import { Button } from '@/components/ui/button';
 import { TONE_DOT } from '@/components/ui/simple';
 import { AlertsApiError, alertsApi } from '@/lib/alerts-app/api';
-import { ALERTS_QUERY_KEY, alertQueryKey, asksQuestion, cameraOf, optionsOf, severityTone, typeLabel } from '@/lib/alerts-app/model';
+import { ALERTS_QUERY_KEY, alertQueryKey, asksQuestion, cameraOf, inboxQueryKey, optionsOf, severityTone, typeLabel } from '@/lib/alerts-app/model';
 import { alertWords, reasonWords } from '@/lib/alerts-app/view';
-import { useAppHref } from '@/lib/alerts-app/queries';
+import { useAppHref, useInboxPlant } from '@/lib/alerts-app/queries';
 import type { AlertOption, MyAlert, MyAlertsPage } from '@/lib/alerts-app/types';
 import { formatFullDateTime } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
@@ -50,13 +50,15 @@ export function AlertDetail({ id }: { id: string }) {
   const { t } = tr;
   const href = useAppHref();
   const queryClient = useQueryClient();
+  // the list this alert was opened from: the plant's own inbox for a company's admin, else the person's
+  const inboxKey = inboxQueryKey(useInboxPlant());
   const query = useQuery({
     queryKey: alertQueryKey(id),
     queryFn: ({ signal }) => alertsApi.alert(id, signal),
     retry: false,
     // Opened from the inbox: shown at once from the inbox's own copy of it, then checked with the server.
-    initialData: () => queryClient.getQueryData<MyAlertsPage>(ALERTS_QUERY_KEY)?.items.find((a) => a.notification_id === id),
-    initialDataUpdatedAt: () => queryClient.getQueryState(ALERTS_QUERY_KEY)?.dataUpdatedAt,
+    initialData: () => queryClient.getQueryData<MyAlertsPage>(inboxKey)?.items.find((a) => a.notification_id === id),
+    initialDataUpdatedAt: () => queryClient.getQueryState(inboxKey)?.dataUpdatedAt,
     staleTime: 0,
   });
   const alert = query.data;

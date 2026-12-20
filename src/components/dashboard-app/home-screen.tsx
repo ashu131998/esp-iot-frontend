@@ -15,7 +15,7 @@ import { LanguageToggle } from '@/components/ui/language-toggle';
 import { alertsApi } from '@/lib/alerts-app/api';
 import { ALERTS_QUERY_KEY } from '@/lib/alerts-app/model';
 import { followAlerts, keepSubscriptionFresh, setBadge } from '@/lib/alerts-app/push-client';
-import { APP_HOME, TILE_HREF, inboxHref, staffTileHref, type AppTile } from '@/lib/dashboard-app';
+import { APP_HOME, TILE_HREF, inboxHref, plantsHref, staffTileHref, type AppTile } from '@/lib/dashboard-app';
 import { useT } from '@/lib/i18n/context';
 import { useNavigate } from '@/lib/navigation-context';
 import { cn } from '@/lib/utils';
@@ -38,11 +38,13 @@ export function tileGrid(count: number): string {
  * the same on a phone and a computer. In the installed app it opens only once the phone rings (the alerts' own rule:
  * NotificationsGate installedOnly). A tapped notification that opened the app here still lands on its alert.
  */
-export function AppHomeScreen({ factoryId, factoryName, logoSrc, tiles, staff = false }: {
+export function AppHomeScreen({ factoryId, factoryName, logoSrc, tiles, staff = false, plantCards = false }: {
   factoryId: string;
   factoryName: string;
   logoSrc: string | null;
   tiles: AppTile[];
+  /** A client with several plants: each tile opens its page of plant cards first (lib/dashboard-app.ts plantsHref). */
+  plantCards?: boolean;
   /**
    * Our staff, for the factory they picked (lib/dashboard-app.ts staffTileHref): the apps at the factory's long
    * addresses and the way back to the factories; no alerts of their own (no push, no unread count, no ringing gate).
@@ -50,11 +52,13 @@ export function AppHomeScreen({ factoryId, factoryName, logoSrc, tiles, staff = 
   staff?: boolean;
 }) {
   const hasAlerts = tiles.includes('alerts') && !staff;
-  const screen = <HomeTiles factoryId={factoryId} factoryName={factoryName} logoSrc={logoSrc} tiles={tiles} staff={staff} />;
+  const screen = <HomeTiles factoryId={factoryId} factoryName={factoryName} logoSrc={logoSrc} tiles={tiles} staff={staff} plantCards={plantCards} />;
   return hasAlerts ? <NotificationsGate installedOnly>{screen}</NotificationsGate> : screen;
 }
 
-function HomeTiles({ factoryId, factoryName, logoSrc, tiles, staff }: { factoryId: string; factoryName: string; logoSrc: string | null; tiles: AppTile[]; staff: boolean }) {
+function HomeTiles({ factoryId, factoryName, logoSrc, tiles, staff, plantCards }: {
+  factoryId: string; factoryName: string; logoSrc: string | null; tiles: AppTile[]; staff: boolean; plantCards: boolean;
+}) {
   const { t } = useT();
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col px-4 pb-8 pt-[max(1.5rem,env(safe-area-inset-top))] sm:px-6">
@@ -88,7 +92,7 @@ function HomeTiles({ factoryId, factoryName, logoSrc, tiles, staff }: { factoryI
 
       <nav aria-label={t('Apps')} className={cn('mt-6 grid gap-4', tileGrid(tiles.length))}>
         {tiles.map((tile) => (
-          <Tile key={tile} tile={tile} href={staff ? staffTileHref(tile, factoryId) : TILE_HREF[tile]} staff={staff} />
+          <Tile key={tile} tile={tile} href={staff ? staffTileHref(tile, factoryId) : plantCards ? plantsHref(tile) : TILE_HREF[tile]} staff={staff} />
         ))}
       </nav>
 

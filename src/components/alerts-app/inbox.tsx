@@ -12,7 +12,7 @@ import { ListGroup, SummaryCard, TONE_DOT } from '@/components/ui/simple';
 import { alertsApi } from '@/lib/alerts-app/api';
 import { ALERTS_QUERY_KEY, asksQuestion, dayLabel, factoriesIn, groupAlerts, severityTone, whereLabel } from '@/lib/alerts-app/model';
 import { alertWords } from '@/lib/alerts-app/view';
-import { useAppHref, useMyAlerts } from '@/lib/alerts-app/queries';
+import { useAppHref, useInboxPlant, useMyAlerts } from '@/lib/alerts-app/queries';
 import type { MyAlert } from '@/lib/alerts-app/types';
 import { dayKeyToDate, formatDayMonth, formatTime } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
@@ -25,9 +25,10 @@ export function AlertsInbox() {
   const href = useAppHref();
   const queryClient = useQueryClient();
   const alerts = useMyAlerts();
+  const plant = useInboxPlant();
   const push = usePushSwitch();
   const readAll = useMutation({
-    mutationFn: () => alertsApi.markAllRead(),
+    mutationFn: () => alertsApi.markAllRead(plant),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ALERTS_QUERY_KEY }),
   });
 
@@ -41,7 +42,8 @@ export function AlertsInbox() {
     );
   }
 
-  const { items, unread } = alerts.data;
+  const { items } = alerts.data;
+  const unread = alerts.data.unread_here ?? alerts.data.unread;
   const groups = groupAlerts(items);
   const many = factoriesIn(items) > 1;
   const now = new Date();

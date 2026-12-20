@@ -92,6 +92,12 @@ describe('the fourth app: Team (attendance from the fingerprint terminal, 2026-1
     expect(html.match(/data-tile="/g)).toHaveLength(4);
   });
 
+  it('a client with several plants: every tile opens its page of plant cards (2026-12-20)', () => {
+    const html = render(<AppHomeScreen factoryId="shree-mills" factoryName="Shree Group" logoSrc={null} tiles={[...tiles]} plantCards />);
+    expect(hrefs(html)).toEqual(['/devices', '/plants/alerts', '/plants/dashboard', '/plants/stock', '/plants/attendance']);
+    expect(html).toContain('Shree Group');
+  });
+
   it('our staff open the factory\'s own Team app; in Hindi the tile is टीम', () => {
     const staff = render(<AppHomeScreen factoryId="shree-mills" factoryName="Shree Mills" logoSrc={null} tiles={['dashboard', 'attendance']} staff />);
     expect(hrefs(staff)).toEqual(['/', '/devices', '/factories/shree-mills', '/factories/shree-mills/attendance']);

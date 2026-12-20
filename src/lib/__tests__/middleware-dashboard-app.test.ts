@@ -16,19 +16,19 @@ import { middleware } from '@/middleware';
  */
 const SECRET = 'middleware-dashboard-app-test-secret-32';
 
-async function session(role: string, factoryId: string | null = null) {
-  return new SignJWT({ typ: 'access', role, factory_id: factoryId, username: 'u' })
+async function session(role: string, factoryId: string | null = null, companyId: string | null = null) {
+  return new SignJWT({ typ: 'access', role, factory_id: factoryId, username: 'u', ...(companyId ? { company_id: companyId } : {}) })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject('u1')
     .setExpirationTime('1h')
     .sign(new TextEncoder().encode(SECRET));
 }
 
-type Who = { role?: string; factoryId?: string | null; refresh?: boolean; headers?: Record<string, string> };
+type Who = { role?: string; factoryId?: string | null; companyId?: string | null; refresh?: boolean; headers?: Record<string, string> };
 
-async function visit(url: string, { role, factoryId = null, refresh = false, headers = {} }: Who = {}) {
+async function visit(url: string, { role, factoryId = null, companyId = null, refresh = false, headers = {} }: Who = {}) {
   const cookies = [];
-  if (role) cookies.push(`esp_access=${await session(role, factoryId)}`);
+  if (role) cookies.push(`esp_access=${await session(role, factoryId, companyId)}`);
   if (refresh) cookies.push('esp_refresh=r1');
   const res = await middleware(new NextRequest(new URL(url), { headers: { ...headers, ...(cookies.length ? { cookie: cookies.join('; ') } : {}) } }));
   const location = res.headers.get('location');
@@ -413,5 +413,46 @@ describe('every app opens as an app of its own, from the tiles\' own links', () 
     expect((await visit(`${APP}${TILE_HREF.alerts}`, worker)).served).toBe('/alerts-app');
     expect((await visit(`${APP}${TILE_HREF.stock}`, worker)).served).toBe('/ims-app/stock');
     expect((await visit(`${APP}${TILE_HREF.dashboard}`, worker)).served).toBe('/factories/shree-mills');
+  });
+});
+
+describe('a client with several plants (2026-12-20)', () => {
+  const companyAdmin = { role: 'admin', factoryId: 'inani-kishangarh', companyId: 'inani' };
+
+  it('each app\'s plant cards and Overall page, at /plants/<app> and /overall/<app>', async () => {
+    for (const app of ['alerts', 'dashboard', 'stock', 'attendance']) {
+      expect(await visit(`${APP}/plants/${app}`, companyAdmin), app).toMatchObject({ status: 200, served: `/dashboard-app/plants/${app}` });
+      expect(await visit(`${APP}/overall/${app}`, companyAdmin), app).toMatchObject({ status: 200, served: `/dashboard-app/overall/${app}` });
+    }
+    // with no app named: the dashboard's
+    expect((await visit(`${APP}/plants`, companyAdmin)).to).toBe('/plants/dashboard');
+    expect((await visit(`${APP}/overall`, companyAdmin)).to).toBe('/overall/dashboard');
+    // anyone else is told there what they have (the pages send a person with one plant on to the app)
+    expect((await visit(`${APP}/plants/attendance`, owner)).served).toBe('/dashboard-app/plants/attendance');
+    // an app that is none of the four is a page of the dashboard like any other (not found there)
+    expect((await visit(`${APP}/plants/energy`, companyAdmin)).served).toBe('/factories/inani-kishangarh/plants/energy');
+  });
+
+  it('a company\'s admin opens another plant\'s dashboard at its long address, its links long (not marked plain)', async () => {
+    const res = await visit(`${APP}/factories/inani-makrana`, companyAdmin);
+    expect(res).toMatchObject({ status: 200, to: null, served: null });
+    expect(res.plain).toBeNull();
+    expect((await visit(`${APP}/factories/inani-makrana/energy?date=2026-12-19`, companyAdmin))).toMatchObject({ status: 200, to: null });
+  });
+
+  it('the apps\' long addresses of another plant lead to the app itself (its own plant filter)', async () => {
+    expect((await visit(`${APP}/factories/inani-makrana/attendance/workers`, companyAdmin)).to).toBe('/attendance');
+    expect((await visit(`${APP}/factories/inani-makrana/ims/stock`, companyAdmin)).to).toBe('/ims');
+    expect((await visit(`${APP}/factories/inani-makrana/inbox`, companyAdmin)).to).toBe('/inbox');
+    expect((await visit(`${APP}/factories/inani-makrana/apps`, companyAdmin)).to).toBe('/');
+  });
+
+  it('their own plant\'s long address is still its plain one', async () => {
+    expect((await visit(`${APP}/factories/inani-kishangarh/energy`, companyAdmin)).to).toBe('/energy');
+  });
+
+  it('anyone else keeps to their own plant: an employee, an admin of a factory under no company', async () => {
+    expect((await visit(`${APP}/factories/inani-makrana`, { role: 'employee', factoryId: 'inani-kishangarh', companyId: 'inani' })).to).toBe('/');
+    expect((await visit(`${APP}/factories/inani-makrana`, owner)).to).toBe('/');
   });
 });

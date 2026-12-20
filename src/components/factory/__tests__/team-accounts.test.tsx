@@ -13,6 +13,8 @@ import { hi } from '@/lib/i18n/messages/hi';
 import { LocaleProvider } from '@/lib/i18n/context';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
+// the form asks a company's admin for the plant (plant-field.tsx): here an admin of one factory, who is not asked
+vi.mock('@/lib/auth-context', () => ({ useAuth: () => ({ user: null, loading: false }), getClientCsrf: () => 'csrf' }));
 
 const { AddPersonForm, ManagePersonForm, AddPersonButton } = await import('@/components/factory/team-accounts');
 

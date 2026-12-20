@@ -22,6 +22,23 @@ export const DASHBOARD_APK_URL = 'https://floorbeat.in/downloads/floorbeat.apk';
 export const APP_HOME = '/';
 /** The dashboard's overview inside the app (a factory's own address has it at its root). */
 export const APP_OVERVIEW = '/overview';
+/**
+ * A client with several plants (the owner, 2026-12-20: "new pages: just coming aftr the 4 apps, showing cards for
+ * different plants, and one card of overall summary"): each app's tile opens that app's page of cards, one per plant
+ * and one Overall (/plants/<app>); the Overall card opens that app's every-plant summary (/overall/<app>).
+ */
+export function plantsHref(app: AppTile): string {
+  return `/plants/${app}`;
+}
+export function overallHref(app: AppTile): string {
+  return `/overall/${app}`;
+}
+
+/** The app an address of the cards or Overall pages is for ("/plants/stock" → 'stock'); null for any other. */
+export function plantCardsApp(segment: string | null | undefined): AppTile | null {
+  return segment === 'alerts' || segment === 'dashboard' || segment === 'stock' || segment === 'attendance' ? segment : null;
+}
+
 /** Where the alerts' screens are inside the app (on alerts.floorbeat.in they are at its root). */
 export const INBOX_BASE = '/inbox';
 
@@ -132,7 +149,8 @@ export type AppKind = 'home' | AppTile;
 export function appOfPath(path: string): AppKind | null {
   const p = (path.split(/[?#]/)[0] || '/').replace(/(.)\/+$/, '$1');
   if (/^\/(?:login|signup|forgot-password|reset-password|f|internal|admin|api|dashboard-app|alerts-app|ims-app|attendance-app|_next|devices)(?:\/|$)/.test(p)) return null;
-  if (p === '/') return 'home';
+  // the home screen, and a client's plant cards and Overall pages, which look like it (2026-12-20)
+  if (p === '/' || /^\/(?:plants|overall)(?:\/[^/]+)?$/.test(p)) return 'home';
   const staff = /^\/factories\/[^/]+(\/.*)?$/.exec(p);
   if (p === '/factories' || (p.startsWith('/factories/') && !staff)) return null;
   const rest = staff ? (staff[1] ?? '') : p;

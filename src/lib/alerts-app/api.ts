@@ -57,16 +57,20 @@ export const alertsApi = {
     call<{ registered: boolean; replaced: number; devices: number }>(`${ME}/push/android`, { method: 'POST', body }),
   unregisterAndroid: (fid: string) => call<{ removed: boolean }>(`${ME}/push/android`, { method: 'DELETE', body: { fid } }),
 
-  alerts: (params: { limit?: number; unread?: boolean } = {}, signal?: AbortSignal | null) => {
+  alerts: (params: { limit?: number; unread?: boolean; plant?: string | null } = {}, signal?: AbortSignal | null) => {
     const search = new URLSearchParams();
     if (params.limit) search.set('limit', String(params.limit));
     if (params.unread) search.set('unread', '1');
+    if (params.plant) search.set('factory_id', params.plant);   // one plant's only
     const qs = search.toString();
     return call<MyAlertsPage>(`${ME}/alerts${qs ? `?${qs}` : ''}`, { signal });
   },
   alert: (id: string, signal?: AbortSignal | null) => call<MyAlert>(`${ME}/alerts/${encodeURIComponent(id)}`, { signal }),
   markRead: (id: string) => call<{ read_at: string }>(`${ME}/alerts/${encodeURIComponent(id)}/read`, { method: 'POST' }),
-  markAllRead: () => call<{ read: number }>(`${ME}/alerts/read-all`, { method: 'POST' }),
+  /** Marks the unread alerts read: every plant's, or one plant's. */
+  markAllRead: (plant: string | null = null) => call<{ read: number }>(`${ME}/alerts/read-all${plant ? `?factory_id=${encodeURIComponent(plant)}` : ''}`, { method: 'POST' }),
+  /** The person's alerts counted plant by plant (the Alerts' Overall page). */
+  byPlant: (signal?: AbortSignal | null) => call<{ plants: Array<{ factory_id: string; name: string | null; unread: number; last_24h: number }> }>(`${ME}/alerts/plants`, { signal }),
   reply: (id: string, optionId: string) => call<ReplyResult>(`${ME}/alerts/${encodeURIComponent(id)}/reply`, { method: 'POST', body: { option_id: optionId } }),
 
   /** A camera alert's camera, live (lib/live.ts): the camera told to start, and a link to its stream. */

@@ -41,6 +41,8 @@ export interface MyAlertsPage {
   offset: number;
   /** Unread alerts in all, not only on this page. */
   unread: number;
+  /** Unread alerts of the one plant asked for (a company's admin inside a plant's Alerts). */
+  unread_here?: number;
 }
 
 export interface ReplyResult {

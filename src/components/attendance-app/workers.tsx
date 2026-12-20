@@ -4,10 +4,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 
+import { CallButton } from '@/components/attendance-app/call-button';
 import { LoadProblem, failureWords } from '@/components/attendance-app/parts';
 import { RegisterFingerSheet } from '@/components/attendance-app/register-finger';
 import { ListSkeleton } from '@/components/attendance-app/skeletons';
 import { useTeam } from '@/components/attendance-app/team-context';
+import { PlantField } from '@/components/factory/plant-field';
 import { AppLink } from '@/components/ui/app-link';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/input';
@@ -22,6 +24,7 @@ import { workerHref } from '@/lib/attendance-app';
 import { useAuth } from '@/lib/auth-context';
 import { formatDateTime, formatFullDate } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
+import { telHref } from '@/lib/plants';
 import { JUST_FETCHED_MS } from '@/lib/query-freshness';
 import { cn } from '@/lib/utils';
 
@@ -117,13 +120,13 @@ function FingersLine({ worker }: { worker: TeamWorker }) {
   );
 }
 
-/** A worker's row: their name and code, their fingers; tapping it opens their month. Admins get "Manage" beside it. */
+/** A worker's row: their name and code, their fingers; tapping it opens their month. Beside it a button that calls them, and "Manage" for admins. */
 function WorkerRow({ worker, href, onManage }: { worker: TeamWorker; href: string; onManage: (() => void) | null }) {
   const { t } = useT();
   const gone = !isActive(worker);
   const { registered } = fingerCounts(worker);
   return (
-    <div className={cn('flex items-center gap-2 pr-3', gone && 'opacity-60')} data-worker={worker.worker_id}>
+    <div className={cn('flex items-center gap-2', (onManage || telHref(worker.phone)) && 'pr-3', gone && 'opacity-60')} data-worker={worker.worker_id}>
       <AppLink href={href} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3.5 transition-colors hover:bg-gray-50 active:bg-gray-100">
         <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', TONE_DOT[gone ? 'idle' : registered > 0 ? 'good' : 'warn'])} aria-hidden="true" />
         <div className="min-w-0 flex-1">
@@ -135,6 +138,7 @@ function WorkerRow({ worker, href, onManage }: { worker: TeamWorker; href: strin
         </div>
         <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" aria-hidden="true" />
       </AppLink>
+      <CallButton phone={worker.phone} name={worker.name} />
       {onManage && (
         <Button type="button" variant="secondary" size="sm" className="h-9 shrink-0" onClick={onManage}>{t('Manage')}</Button>
       )}
@@ -196,21 +200,24 @@ function AddWorkerSheet({ onClose }: { onClose: () => void }) {
   const { t } = useT();
   const queryClient = useQueryClient();
   const [form, setForm] = useState({ name: '', employee_code: '', role: ROLE_OPTIONS[0], phone: '' });
+  // which plant they belong to (a company's admin with several plants is asked: PlantField); this plant to start with
+  const [plant, setPlant] = useState(factoryId);
   const add = useMutation({
-    mutationFn: () => api.createWorker(factoryId, {
+    mutationFn: () => api.createWorker(plant, {
       name: form.name.trim(),
       ...(form.employee_code.trim() ? { employee_code: form.employee_code.trim() } : {}),
       role: form.role,
       ...(form.phone.trim() ? { phone: form.phone.trim() } : {}),
     }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: attendanceKeys.all(factoryId) });
+      void queryClient.invalidateQueries({ queryKey: attendanceKeys.all(plant) });
       onClose();
     },
   });
   return (
     <Sheet title={t('Add a worker')} onClose={onClose}>
       <div className="space-y-4">
+        <PlantField value={plant} onChange={setPlant} here={factoryId} />
         <Field label={t('Name')}>
           <Input autoFocus placeholder={t('Full name')} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
         </Field>

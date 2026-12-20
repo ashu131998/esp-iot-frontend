@@ -3,6 +3,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react';
 
+import { CallButton } from '@/components/attendance-app/call-button';
 import { LoadProblem, MarkBadges } from '@/components/attendance-app/parts';
 import { TodaySkeleton } from '@/components/attendance-app/skeletons';
 import { useTeam } from '@/components/attendance-app/team-context';
@@ -16,13 +17,14 @@ import {
 import { teamHref, workerHref } from '@/lib/attendance-app';
 import { dayKeyToDate, formatDateTime, formatInt, formatTime, formatWeekdayDayMonth } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
+import { telHref } from '@/lib/plants';
 import { JUST_FETCHED_MS } from '@/lib/query-freshness';
 import { cn } from '@/lib/utils';
 
 /**
  * Attendance today, on a phone (the Team app's first tab): one sentence first ("42 of 50 workers are in"), the
- * four counts (in now, left, not come, exit missing), then each worker with their entry and exit and today's
- * hours. Hours that are not known yet are a dash, never zero. A worker with no finger registered cannot punch,
+ * four counts (in now, left, not come, exit missing), then each worker with their entry and exit, today's hours
+ * and a button that calls them (the owner, 2026-12-20: "phone call should be happening on click"). Hours that are not known yet are a dash, never zero. A worker with no finger registered cannot punch,
  * so they are not counted as "not come": the line under the counts says how many there are. Asked for again every
  * half minute; what is shown stays while the new figures come.
  */
@@ -99,7 +101,7 @@ function Headline({ today }: { today: AttendanceToday }) {
   );
 }
 
-/** A worker's row of today: their name, what they did and when, today's hours, and what the day is marked with. */
+/** A worker's row of today: their name, what they did and when, today's hours, what the day is marked with; a button calls them. */
 function WorkerToday({ row, day, href }: { row: TodayRow; day: string; href: string }) {
   const { t, locale } = useT();
   // a night shift's entry was yesterday: its date is written with its time
@@ -110,16 +112,20 @@ function WorkerToday({ row, day, href }: { row: TodayRow; day: string; href: str
   else if (row.status === 'exit_missing') line = row.in_at ? t('In at {time}, no exit', { time: at(row.in_at) }) : t('Exit missing');
   else if (row.in_at && row.out_at) line = t('{from} to {to}', { from: at(row.in_at), to: at(row.out_at) });
   else line = row.out_at ? t('Left at {time}', { time: at(row.out_at) }) : t('Left');
+  const phoned = Boolean(telHref(row.phone));
   return (
-    <AppLink href={href} className="flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-gray-50 active:bg-gray-100" data-status={row.status}>
-      <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', TONE_DOT[STATUS_TONE[row.status]])} aria-hidden="true" />
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-medium text-foreground">{row.name}</p>
-        <p className={cn('truncate text-sm', row.status === 'exit_missing' ? 'font-medium text-red-600' : 'text-muted')}>{line}</p>
-        <MarkBadges marks={row.status === 'exit_missing' ? row.marks.filter((m) => m !== 'exit_missing') : row.marks} className="mt-1" />
-      </div>
-      <span className="shrink-0 text-base font-semibold tabular-nums text-foreground">{hoursText(row.minutes, t)}</span>
-      <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" aria-hidden="true" />
-    </AppLink>
+    <div className={cn('flex items-center', phoned && 'pr-3')}>
+      <AppLink href={href} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3.5 transition-colors hover:bg-gray-50 active:bg-gray-100" data-status={row.status}>
+        <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', TONE_DOT[STATUS_TONE[row.status]])} aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium text-foreground">{row.name}</p>
+          <p className={cn('truncate text-sm', row.status === 'exit_missing' ? 'font-medium text-red-600' : 'text-muted')}>{line}</p>
+          <MarkBadges marks={row.status === 'exit_missing' ? row.marks.filter((m) => m !== 'exit_missing') : row.marks} className="mt-1" />
+        </div>
+        <span className="shrink-0 text-base font-semibold tabular-nums text-foreground">{hoursText(row.minutes, t)}</span>
+        <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" aria-hidden="true" />
+      </AppLink>
+      <CallButton phone={row.phone} name={row.name} />
+    </div>
   );
 }

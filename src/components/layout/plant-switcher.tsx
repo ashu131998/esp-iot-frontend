@@ -4,8 +4,10 @@ import { useQuery } from '@tanstack/react-query';
 import { Check, ChevronsUpDown, Loader2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
+import { AppSwitchLink } from '@/components/dashboard-app/app-switch';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { plantsHref } from '@/lib/dashboard-app';
 import { useSharedAddress } from '@/lib/factory-links-context';
 import { useT } from '@/lib/i18n/context';
 import { cn } from '@/lib/utils';
@@ -88,6 +90,21 @@ export function PlantSwitcher({
     </span>
   );
   if (!companyAdmin || plants.length < 2) return <div className="min-w-0 flex-1">{name}</div>;
+
+  // In the FloorBeat app a plant is picked on the page of plant cards, the one way everywhere (the owner, 2026-12-20:
+  // no filters, "new pages ... showing cards for different plants"): the name leads back there.
+  if (shared) {
+    return (
+      <AppSwitchLink
+        href={plantsHref('dashboard')}
+        aria-label={t('Choose another plant')}
+        className={cn('-mx-2 flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1', s.button)}
+      >
+        {name}
+        <ChevronsUpDown className={cn('ml-auto h-4 w-4 shrink-0', s.icon)} aria-hidden="true" />
+      </AppSwitchLink>
+    );
+  }
 
   const go = async (id: string) => {
     if (id === factoryId) {

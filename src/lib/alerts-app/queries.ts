@@ -9,7 +9,7 @@ import { useAuth } from '@/lib/auth-context';
 import { displayOf, isShown, pageOn } from '@/lib/display';
 
 import { alertsApi } from './api';
-import { ALERTS_QUERY_KEY, appBase } from './model';
+import { appBase, inboxPlant, inboxQueryKey } from './model';
 
 /**
  * The inbox: refreshed when a push arrives (shell.tsx), when the app comes to the front, and every
@@ -17,10 +17,17 @@ import { ALERTS_QUERY_KEY, appBase } from './model';
  */
 export const INBOX_REFRESH_MS = 20_000;
 
+/** The plant the inbox is for (model.ts inboxPlant): a company's admin inside the FloorBeat app; else none. */
+export function useInboxPlant(): string | null {
+  const { user } = useAuth();
+  return inboxPlant(user, appBase(usePathname()) === '/inbox');
+}
+
 export function useMyAlerts() {
+  const plant = useInboxPlant();
   return useQuery({
-    queryKey: ALERTS_QUERY_KEY,
-    queryFn: ({ signal }) => alertsApi.alerts({ limit: 100 }, signal),
+    queryKey: inboxQueryKey(plant),
+    queryFn: ({ signal }) => alertsApi.alerts({ limit: 100, plant }, signal),
     refetchInterval: INBOX_REFRESH_MS,
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,

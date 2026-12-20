@@ -229,6 +229,14 @@ describe('Attendance today', () => {
   const screen = (data: AttendanceToday | null = today(), messages: Record<string, string> | null = null, locale?: 'en' | 'hi' | 'gu') =>
     render(<TeamToday />, (c) => { if (data) c.setQueryData(attendanceKeys.today(F), data); }, messages, locale);
 
+  it('each worker of today can be called with one tap, when their number is known; no filter of any kind', () => {
+    const html = screen(today({ workers: [row({ phone: '9876543210' }), row({ worker_id: 'amit', name: 'Amit', status: 'not_come', in_at: null })] }));
+    expect(html).toMatch(/<a href="tel:9876543210" aria-label="Call Ravi"/);
+    expect(html.match(/href="tel:/g)).toHaveLength(1);
+    expect(html).not.toContain('aria-pressed');   // the counts are figures, not filters
+    expect(html).not.toContain('data-plant-filter');
+  });
+
   it('one sentence first, then the four counts', () => {
     const html = screen();
     expect(html).toContain('1 of 4 workers are in');
@@ -316,6 +324,13 @@ describe('Attendance today', () => {
 describe('Workers', () => {
   const screen = (data: AttendanceWorkers | null = workers(), messages: Record<string, string> | null = null) =>
     render(<TeamWorkers />, (c) => { if (data) c.setQueryData(attendanceKeys.workers(F), data); }, messages);
+
+  it('a worker with a phone number has a button that calls them; one without has none (the owner, 2026-12-20)', () => {
+    const html = screen(workers({ workers: [worker({ worker_id: 'gita', name: 'Gita', phone: '+91 98765 43210' }), worker({ worker_id: 'ravi', name: 'Ravi', phone: null })] }));
+    expect(html).toMatch(/<a href="tel:\+919876543210" aria-label="Call Gita"/);
+    expect(html.match(/href="tel:/g)).toHaveLength(1);
+    expect(html).not.toContain('Call Ravi');
+  });
 
   it('every worker with the fingers the terminal holds for them; those who left at the end', () => {
     const html = screen();

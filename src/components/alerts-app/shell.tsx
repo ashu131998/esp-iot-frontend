@@ -40,7 +40,9 @@ export function AlertsAppShell({ children }: { children: React.ReactNode }) {
   const href = useAppHref();
   const queryClient = useQueryClient();
   const alerts = useMyAlerts();
-  const unread = alerts.data?.unread ?? 0;
+  // inside a plant's Alerts (a company's admin): that plant's count here; the app's icon keeps every plant's
+  const unread = alerts.data?.unread_here ?? alerts.data?.unread ?? 0;
+  const unreadInAll = alerts.data?.unread ?? 0;
   // inside the FloorBeat app (/inbox): its Alerts, with the way back to the app's home screen
   const inFloorBeat = appBase(pathname) === '/inbox';
 
@@ -60,8 +62,8 @@ export function AlertsAppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    setBadge(unread);
-  }, [unread]);
+    setBadge(unreadInAll);
+  }, [unreadInAll]);
 
   const stops = useStopsTab();
   const tab = (key: AppTab, to: string, label: string, Icon: FrameTab['Icon'], badge: FrameTab['badge'] = null): FrameTab => (

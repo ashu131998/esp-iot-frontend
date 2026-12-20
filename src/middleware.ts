@@ -64,6 +64,8 @@ function decodeSegment(segment: string): string {
 interface Identity {
   role: string;
   factoryId: string | null;
+  /** A company's admin: one account for every plant of the company (the server checks each plant). */
+  companyId: string | null;
 }
 
 async function getIdentity(req: NextRequest): Promise<Identity | null> {
@@ -76,7 +78,8 @@ async function getIdentity(req: NextRequest): Promise<Identity | null> {
     if (!role) return null;
     const factoryId =
       typeof payload.factory_id === 'string' ? payload.factory_id : null;
-    return { role, factoryId };
+    const companyId = typeof payload.company_id === 'string' && payload.company_id ? payload.company_id : null;
+    return { role, factoryId, companyId };
   } catch {
     return null;
   }
@@ -330,6 +333,10 @@ export async function middleware(req: NextRequest) {
     if (pathname === '/') return securedRewrite(`/dashboard-app/home/${encodeURIComponent(plant)}`);
     // an old link to the home screen; our staff's address of a factory's apps (/factories/<id>/apps), theirs at /
     if (/^\/(home|apps)\/?$/.test(pathname)) return redirectTo('/');
+    // a client with several plants (the owner, 2026-12-20): each app's tile opens a page of cards, one per plant and
+    // one Overall (/plants/<app>), the latter at /overall/<app>; a person with one plant is sent on to the app there
+    const cards = pathname.match(/^\/(plants|overall)(?:\/(alerts|dashboard|stock|attendance))?\/?$/);
+    if (cards) return cards[2] ? securedRewrite(`/dashboard-app/${cards[1]}/${cards[2]}`) : redirectTo(`/${cards[1]}/dashboard`);
     if (inbox) {
       const page = !inbox[1] || inbox[1] === '/' || /^\/alerts\/?$/.test(inbox[1]) ? '' : inbox[1];   // /inbox/alerts is the inbox too
       return securedRewrite(`/alerts-app${page}`);
@@ -352,6 +359,15 @@ export async function middleware(req: NextRequest) {
       // their own factory's long address: the same page at its plain address (the factory's apps, where its own
       // address leads, lib/one-app.ts: their home screen at /); another factory's: their home screen
       const same = decodeSegment(long[2]).toLowerCase() === plant.toLowerCase();
+      // A company's admin opens another plant of the company at its long address: its dashboard's pages, as our staff
+      // do (the API refuses a plant that is not the company's). The apps are not served there: Alerts, Stock and Team
+      // show the company's plants themselves (their plant filter), so their addresses lead to the app's own.
+      if (!same && long[1] === 'factories' && identity.role === 'admin' && identity.companyId) {
+        const rest = long[3] ?? '';
+        const app = /^\/(apps|inbox|ims|attendance)(?:\/|$)/.exec(rest)?.[1];
+        if (app) return redirectTo(app === 'apps' ? '/' : `/${app}`);
+        return secured();
+      }
       const own = same && long[1] === 'factories' ? (long[3] ?? '/overview') : '/';
       const url = req.nextUrl.clone();
       url.pathname = /^\/apps\/?$/.test(own) ? '/' : own;

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import { safeNextPath } from '@/lib/auth-redirect';
 import { clientHeaders, extractTokens, internalApiBase, setAuthCookies } from '@/lib/server/bff';
 import { fetchWithSignal } from '@/lib/request-signal';
 
@@ -16,7 +17,8 @@ function origin(req: NextRequest): string {
  * GET /api/auth/handoff?token=… : a company's admin arriving from another of its factories (the
  * factory switcher). Each factory has its own address and cookies, so the one-time pass is traded
  * for this factory's own session (POST /v1/auth/handoff, the same device), then on to its
- * dashboard. A pass that has expired or been used goes to the sign-in page.
+ * dashboard, or to `next` (a page of this site: the app a plant card opens, 2026-12-20). A pass that
+ * has expired or been used goes to the sign-in page.
  */
 export async function GET(req: NextRequest) {
   const token = req.nextUrl.searchParams.get('token') ?? '';
@@ -40,8 +42,10 @@ export async function GET(req: NextRequest) {
   const plant = (data.user as { factory_id?: unknown } | undefined)?.factory_id;
   if (!tokens || typeof plant !== 'string' || !FACTORY_ID_RE.test(plant)) return fail();
 
-  // Its dashboard; at the factory's own address the long form becomes the plain one (middleware).
-  const res = NextResponse.redirect(new URL(`/factories/${plant}`, origin(req)), 303);
+  // Where it was asked to land (one of this site's pages), else its dashboard; at the factory's own address
+  // the long form becomes the plain one (middleware).
+  const next = safeNextPath(req.nextUrl.searchParams.get('next'));
+  const res = NextResponse.redirect(new URL(next ?? `/factories/${plant}`, origin(req)), 303);
   setAuthCookies(res, tokens);
   res.headers.set('Cache-Control', 'no-store');
   res.headers.set('Referrer-Policy', 'no-referrer');

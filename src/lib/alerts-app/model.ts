@@ -9,6 +9,19 @@ import type { AlertOption, MyAlert } from './types';
 
 export const ALERTS_QUERY_KEY = ['me-alerts'] as const;
 export const alertQueryKey = (id: string) => ['me-alert', id] as const;
+
+/** The inbox's list: every plant's (the home screen's bell), or one plant's (a company's admin inside a plant's Alerts). */
+export const inboxQueryKey = (plant: string | null) => (plant ? ([...ALERTS_QUERY_KEY, plant] as const) : ALERTS_QUERY_KEY);
+
+/**
+ * Which plant's alerts the inbox shows inside the FloorBeat app. A company's admin gets every plant's alerts and opens
+ * the Alerts of one plant from its plant card (the owner, 2026-12-20), so there it is the plant the session is at.
+ * Anyone else's are their own plant's anyway (null: nothing to leave out). On the alerts' own address, which has no
+ * plant cards: every plant's.
+ */
+export function inboxPlant(user: { company_id?: string | null; factory_id?: string | null } | null | undefined, inFloorBeat: boolean): string | null {
+  return inFloorBeat && user?.company_id && user.factory_id ? user.factory_id : null;
+}
 export const PLANTS_QUERY_KEY = ['me-plants'] as const;
 
 export type AlertTone = 'good' | 'warn' | 'bad' | 'idle';

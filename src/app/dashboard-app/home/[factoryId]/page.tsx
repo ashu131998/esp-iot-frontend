@@ -3,10 +3,11 @@ import { headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 
 import { AppHomeScreen } from '@/components/dashboard-app/home-screen';
-import { appTiles, homeTarget, staffTileHref, staffTiles } from '@/lib/dashboard-app';
+import { appTiles, homeTarget, plantsHref, staffTileHref, staffTiles } from '@/lib/dashboard-app';
 import { logoUrl } from '@/lib/branding';
 import { displayOf } from '@/lib/display';
 import { isInternalStaff } from '@/lib/internal-auth';
+import { isMultiPlant, unionTiles } from '@/lib/plants';
 import { serverApi } from '@/lib/server-api';
 import { alertsAhead } from '@/lib/server/alerts-ahead';
 import { sessionUser } from '@/lib/server/session-user';
@@ -26,26 +27,36 @@ export default async function AppHomePage({ params }: { params: Promise<{ factor
   const { factoryId } = await params;
   // our staff: the middleware names the factory they opened (from their session, even when the API is slow to say who)
   const named = (await headers()).get(STAFF_FACTORY_HEADER);
-  const [factory, user, alerts] = await Promise.all([
+  const [factory, user, alerts, plantsAnswer] = await Promise.all([
     serverApi.factory(factoryId).catch(() => null),
     sessionUser(),
-    // the person's alerts with the page, asked for alongside: the Alerts tile's line at once, the inbox opened from it too
+    // the person's alerts with the page, asked for alongside: the bell's count at once, the inbox opened from it too
     named === factoryId ? Promise.resolve(null) : alertsAhead(),
+    // a company's admin: every plant of the company (the owner, 2026-12-20)
+    named === factoryId ? Promise.resolve(null) : serverApi.authPlants().catch(() => null),
   ]);
   if (!factory) notFound();
   const staff = named === factoryId || isInternalStaff(user);
   const display = displayOf(factory);
-  const tiles = staff ? staffTiles(display) : appTiles(display);
+  const plants = staff ? [] : (plantsAnswer?.plants ?? []);
+  const multi = isMultiPlant(plants);
+  let tiles = staff ? staffTiles(display) : appTiles(display);
+  if (multi) {
+    // an app on at any of the plants has its tile; each tile opens its page of plant cards
+    const others = await Promise.all(plants.filter((p) => p.factory_id !== factoryId).map((p) => serverApi.factory(p.factory_id).catch(() => null)));
+    tiles = unionTiles([tiles, ...others.flatMap((f) => (f ? [appTiles(displayOf(f))] : []))]);
+  }
   const only = homeTarget(tiles);
-  if (only) redirect(staff ? staffTileHref(tiles[0], factoryId) : only);
+  if (only) redirect(staff ? staffTileHref(tiles[0], factoryId) : multi ? plantsHref(tiles[0]) : only);
   const ahead = !staff && tiles.includes('alerts') ? alerts : null;
   const screen = (
     <AppHomeScreen
       factoryId={factoryId}
-      factoryName={factory.name ?? factoryId}
+      factoryName={multi ? (factory.company?.name ?? factory.name ?? factoryId) : (factory.name ?? factoryId)}
       logoSrc={logoUrl(factoryId, factory.branding)}
       tiles={tiles}
       staff={staff}
+      plantCards={multi}
     />
   );
   return ahead ? <HydrationBoundary state={ahead}>{screen}</HydrationBoundary> : screen;

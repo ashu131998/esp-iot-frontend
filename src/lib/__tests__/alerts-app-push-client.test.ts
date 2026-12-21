@@ -14,16 +14,18 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/alerts-app/api', () => ({ alertsApi: api }));
 
-const { KEY_WAIT_MS, LATE, PHONE_WAIT_MS, TURN_ON_WAIT_MS, currentState, forgetServerKey, keepSubscriptionFresh, subscribedHere, turnOff, turnOn, within } = await import('@/lib/alerts-app/push-client');
+const { KEY_WAIT_MS, LATE, PHONE_WAIT_MS, TURN_ON_WAIT_MS, currentState, forgetServerKey, forgetWorker, keepSubscriptionFresh, registerWorker, subscribedHere, turnOff, turnOn, within } = await import('@/lib/alerts-app/push-client');
 
 const IPHONE_HOME_SCREEN = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
 const SUBSCRIPTION = { endpoint: 'https://web.push.apple.com/abc', unsubscribe: vi.fn(async () => true), toJSON: () => ({ endpoint: 'https://web.push.apple.com/abc', keys: { p256dh: 'p', auth: 'a' } }) };
 
 /** An iPhone's Home Screen app: its permission, its subscription (or none), and every call in order. */
-function iphone({ permission = 'default', subscribed = false, push = true, failing = false, ready = 'yes' }: {
+function iphone({ permission = 'default', subscribed = false, push = true, failing = false, ready = 'yes', answers = 'yes' }: {
   permission?: NotificationPermission; subscribed?: boolean; push?: boolean; failing?: boolean;
   /** 'never': its service worker never says it is ready (seen on iPhones' Home Screen apps). */
   ready?: 'yes' | 'never';
+  /** 'never': the phone never answers at all (its registration never comes). */
+  answers?: 'yes' | 'never';
 } = {}) {
   const calls: string[] = [];
   let current: typeof SUBSCRIPTION | null = subscribed ? SUBSCRIPTION : null;
@@ -51,7 +53,10 @@ function iphone({ permission = 'default', subscribed = false, push = true, faili
   vi.stubGlobal('navigator', {
     userAgent: IPHONE_HOME_SCREEN,
     standalone: true,
-    serviceWorker: { register: vi.fn(async () => reg), ready: ready === 'never' ? new Promise(() => {}) : Promise.resolve(reg) },
+    serviceWorker: {
+      register: vi.fn(() => (answers === 'never' ? new Promise(() => {}) : Promise.resolve(reg))),
+      ready: ready === 'never' ? new Promise(() => {}) : Promise.resolve(reg),
+    },
   });
   vi.stubGlobal('Notification', notification);
   vi.stubGlobal('window', {
@@ -70,7 +75,7 @@ function iphone({ permission = 'default', subscribed = false, push = true, faili
   return { calls, notification, reg };
 }
 
-beforeEach(() => forgetServerKey());
+beforeEach(() => { forgetServerKey(); forgetWorker(); });
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -159,7 +164,7 @@ describe('a phone that never answers (an iPhone whose service worker never says 
   };
 
   it('already allowed: taken as ringing once its wait is over, so the app opens (never a screen for ever)', async () => {
-    iphone({ permission: 'granted', subscribed: true, ready: 'never' });
+    iphone({ permission: 'granted', subscribed: true, answers: 'never' });
     const ringing = watch(subscribedHere());
     await vi.advanceTimersByTimeAsync(PHONE_WAIT_MS - 1);
     expect(ringing.value).toBe('waiting');
@@ -170,7 +175,7 @@ describe('a phone that never answers (an iPhone whose service worker never says 
   it('the switch\'s state comes all the same: on when allowed, off when not asked yet, blocked when refused', async () => {
     for (const [permission, state] of [['granted', 'on'], ['default', 'off'], ['denied', 'blocked']] as const) {
       forgetServerKey();
-      iphone({ permission, ready: 'never' });
+      iphone({ permission, answers: 'never' });
       const seen = watch(currentState());
       await vi.advanceTimersByTimeAsync(PHONE_WAIT_MS);
       expect(seen.value, permission).toBe(state);
@@ -178,7 +183,7 @@ describe('a phone that never answers (an iPhone whose service worker never says 
   });
 
   it('not allowed yet: no, at once, without waiting for the phone', async () => {
-    iphone({ ready: 'never' });
+    iphone({ answers: 'never' });
     expect(await subscribedHere()).toBe(false);
   });
 
@@ -193,7 +198,7 @@ describe('a phone that never answers (an iPhone whose service worker never says 
   });
 
   it('neither the phone nor the server answering: still a state, within the longer of the two waits', async () => {
-    iphone({ permission: 'granted', ready: 'never' });
+    iphone({ permission: 'granted', answers: 'never' });
     api.key.mockImplementation(() => new Promise(() => {}));
     const seen = watch(currentState());
     await vi.advanceTimersByTimeAsync(Math.max(KEY_WAIT_MS, PHONE_WAIT_MS));
@@ -210,7 +215,7 @@ describe('a phone that never answers (an iPhone whose service worker never says 
   });
 
   it('turning off and the refresh on opening give up quietly', async () => {
-    iphone({ permission: 'granted', subscribed: true, ready: 'never' });
+    iphone({ permission: 'granted', subscribed: true, answers: 'never' });
     const off = watch(turnOff());
     const fresh = watch(keepSubscriptionFresh());
     await vi.advanceTimersByTimeAsync(TURN_ON_WAIT_MS);
@@ -239,5 +244,29 @@ describe('within: an answer, or LATE when it has not come in time', () => {
     expect(await waited).toBe(LATE);
     answer('too late');
     expect(await waited).toBe(LATE);
+  });
+});
+
+describe('the worker is registered once per page load (2026-12-21: each registration fetched its file again)', () => {
+  it('every ask shares the one registration', async () => {
+    iphone({ permission: 'granted', subscribed: true });
+    const sw = (navigator as unknown as { serviceWorker: { register: ReturnType<typeof vi.fn> } }).serviceWorker;
+    await Promise.all([registerWorker(), currentState(), subscribedHere(), keepSubscriptionFresh()]);
+    await currentState();
+    expect(sw.register).toHaveBeenCalledTimes(1);
+  });
+
+  it('a registration that failed is not kept: the next ask tries again', async () => {
+    iphone({ permission: 'granted', subscribed: true });
+    const sw = (navigator as unknown as { serviceWorker: { register: ReturnType<typeof vi.fn> } }).serviceWorker;
+    sw.register.mockRejectedValueOnce(new Error('refused'));
+    expect(await registerWorker()).toBeNull();
+    expect(await registerWorker()).not.toBeNull();
+    expect(sw.register).toHaveBeenCalledTimes(2);
+  });
+
+  it('the subscription is read from the registration, never waiting for the worker to say it is ready', async () => {
+    iphone({ permission: 'granted', subscribed: true, ready: 'never' });
+    expect(await subscribedHere()).toBe(true);
   });
 });

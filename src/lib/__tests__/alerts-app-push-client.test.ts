@@ -520,10 +520,17 @@ describe('a phone set up while the worker was over every page is moved off them,
     expect(calls.slice(0, 3)).toEqual(['server key', 'subscribe', 'tell the server']);
   });
 
-  it('an Android app\'s page (no Notification there: it rings natively): an old registration just goes', async () => {
-    const { calls } = iphone({ permission: 'granted', old: 'silent' });
+  it('a page with no web push at all (the Android app\'s, which rings natively; an iPhone\'s Safari tab): an old registration just goes', async () => {
+    const { calls, oldReg } = iphone({ permission: 'granted', old: 'silent' });
     vi.stubGlobal('Notification', undefined);
+    Object.assign(oldReg, { pushManager: undefined });   // no push manager on a registration there
     expect(await moveOffPages()).toEqual({ result: 'moved' });
     expect(calls).toEqual(['old registration removed']);
+  });
+
+  it('the phone\'s own subscription missing and an old registration without a push manager: not subscribed, and no error', async () => {
+    const { oldReg } = iphone({ permission: 'granted', old: 'silent' });
+    Object.assign(oldReg, { pushManager: undefined });
+    expect(await subscribedHere()).toBe(false);
   });
 });

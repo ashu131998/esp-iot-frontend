@@ -182,7 +182,7 @@ async function subscriptionHere(ms: number = PHONE_WAIT_MS): Promise<PushSubscri
     const own = await reg.pushManager.getSubscription();
     if (own) return own;
     for (const old of await oldRegistrations()) {
-      const sub = await old.pushManager.getSubscription();
+      const sub = await old.pushManager?.getSubscription();
       if (sub) return sub;
     }
     return null;
@@ -221,7 +221,8 @@ async function move(): Promise<MoveOutcome> {
   if (old === LATE) return { result: 'kept', reason: 'the phone did not list its registrations' };
   if (!old.length) return { result: 'nothing' };
   for (const reg of old) {
-    const sub = await within(reg.pushManager.getSubscription(), PHONE_WAIT_MS);
+    // No push manager at all (an Android app's page, an iPhone's Safari tab): nothing to move, the registration just goes.
+    const sub = reg.pushManager ? await within(reg.pushManager.getSubscription(), PHONE_WAIT_MS) : null;
     if (sub === LATE) return { result: 'kept', reason: 'the old subscription did not come' };
     if (sub) {
       if (allowedHere()) {

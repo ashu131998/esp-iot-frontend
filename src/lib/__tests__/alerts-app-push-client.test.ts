@@ -14,14 +14,16 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/alerts-app/api', () => ({ alertsApi: api }));
 
-const { currentState, forgetServerKey, keepSubscriptionFresh, subscribedHere, turnOff, turnOn } = await import('@/lib/alerts-app/push-client');
+const { KEY_WAIT_MS, LATE, PHONE_WAIT_MS, TURN_ON_WAIT_MS, currentState, forgetServerKey, keepSubscriptionFresh, subscribedHere, turnOff, turnOn, within } = await import('@/lib/alerts-app/push-client');
 
 const IPHONE_HOME_SCREEN = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
 const SUBSCRIPTION = { endpoint: 'https://web.push.apple.com/abc', unsubscribe: vi.fn(async () => true), toJSON: () => ({ endpoint: 'https://web.push.apple.com/abc', keys: { p256dh: 'p', auth: 'a' } }) };
 
 /** An iPhone's Home Screen app: its permission, its subscription (or none), and every call in order. */
-function iphone({ permission = 'default', subscribed = false, push = true, failing = false }: {
+function iphone({ permission = 'default', subscribed = false, push = true, failing = false, ready = 'yes' }: {
   permission?: NotificationPermission; subscribed?: boolean; push?: boolean; failing?: boolean;
+  /** 'never': its service worker never says it is ready (seen on iPhones' Home Screen apps). */
+  ready?: 'yes' | 'never';
 } = {}) {
   const calls: string[] = [];
   let current: typeof SUBSCRIPTION | null = subscribed ? SUBSCRIPTION : null;
@@ -49,7 +51,7 @@ function iphone({ permission = 'default', subscribed = false, push = true, faili
   vi.stubGlobal('navigator', {
     userAgent: IPHONE_HOME_SCREEN,
     standalone: true,
-    serviceWorker: { register: vi.fn(async () => reg), ready: Promise.resolve(reg) },
+    serviceWorker: { register: vi.fn(async () => reg), ready: ready === 'never' ? new Promise(() => {}) : Promise.resolve(reg) },
   });
   vi.stubGlobal('Notification', notification);
   vi.stubGlobal('window', {
@@ -142,5 +144,100 @@ describe('every open, and turning off (an iPhone: web push, not the Android app)
     await turnOff();
     expect(SUBSCRIPTION.unsubscribe).toHaveBeenCalled();
     expect(api.unsubscribe).toHaveBeenCalledWith('https://web.push.apple.com/abc');
+  });
+});
+
+describe('a phone that never answers (an iPhone whose service worker never says it is ready)', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  /** What a promise has come to so far: 'waiting' until it settles. */
+  const watch = <T,>(promise: Promise<T>) => {
+    const seen: { value: T | 'waiting' | 'failed' } = { value: 'waiting' };
+    promise.then((v) => { seen.value = v; }, () => { seen.value = 'failed'; });
+    return seen;
+  };
+
+  it('already allowed: taken as ringing once its wait is over, so the app opens (never a screen for ever)', async () => {
+    iphone({ permission: 'granted', subscribed: true, ready: 'never' });
+    const ringing = watch(subscribedHere());
+    await vi.advanceTimersByTimeAsync(PHONE_WAIT_MS - 1);
+    expect(ringing.value).toBe('waiting');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ringing.value).toBe(true);
+  });
+
+  it('the switch\'s state comes all the same: on when allowed, off when not asked yet, blocked when refused', async () => {
+    for (const [permission, state] of [['granted', 'on'], ['default', 'off'], ['denied', 'blocked']] as const) {
+      forgetServerKey();
+      iphone({ permission, ready: 'never' });
+      const seen = watch(currentState());
+      await vi.advanceTimersByTimeAsync(PHONE_WAIT_MS);
+      expect(seen.value, permission).toBe(state);
+    }
+  });
+
+  it('not allowed yet: no, at once, without waiting for the phone', async () => {
+    iphone({ ready: 'never' });
+    expect(await subscribedHere()).toBe(false);
+  });
+
+  it('the server\'s key never coming: the state comes at its wait, and the app is not held back', async () => {
+    iphone({ permission: 'granted', subscribed: true });
+    api.key.mockImplementation(() => new Promise(() => {}));
+    const seen = watch(currentState());
+    await vi.advanceTimersByTimeAsync(KEY_WAIT_MS - 1);
+    expect(seen.value).toBe('waiting');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(seen.value).toBe('server-off');   // the app opens (push.ts notificationsStep)
+  });
+
+  it('neither the phone nor the server answering: still a state, within the longer of the two waits', async () => {
+    iphone({ permission: 'granted', ready: 'never' });
+    api.key.mockImplementation(() => new Promise(() => {}));
+    const seen = watch(currentState());
+    await vi.advanceTimersByTimeAsync(Math.max(KEY_WAIT_MS, PHONE_WAIT_MS));
+    expect(seen.value).toBe('server-off');
+  });
+
+  it('a tap on "Turn on notifications": says it could not after its longer wait, never busy for ever', async () => {
+    iphone({ ready: 'never' });
+    const seen = watch(turnOn());
+    await vi.advanceTimersByTimeAsync(TURN_ON_WAIT_MS - 1);
+    expect(seen.value).toBe('waiting');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(seen.value).toBe('failed');
+  });
+
+  it('turning off and the refresh on opening give up quietly', async () => {
+    iphone({ permission: 'granted', subscribed: true, ready: 'never' });
+    const off = watch(turnOff());
+    const fresh = watch(keepSubscriptionFresh());
+    await vi.advanceTimersByTimeAsync(TURN_ON_WAIT_MS);
+    expect(off.value).toBeUndefined();
+    expect(fresh.value).toBeUndefined();
+    expect(api.subscribe).not.toHaveBeenCalled();
+    expect(api.unsubscribe).not.toHaveBeenCalled();
+  });
+});
+
+describe('within: an answer, or LATE when it has not come in time', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('the answer when it comes in time; its failure too', async () => {
+    expect(await within(Promise.resolve('here'), 1000)).toBe('here');
+    await expect(within(Promise.reject(new Error('broken')), 1000)).rejects.toThrow('broken');
+    expect(vi.getTimerCount()).toBe(0);   // nothing left ticking
+  });
+
+  it('LATE when nothing has come; a late answer after that changes nothing', async () => {
+    let answer: (v: string) => void = () => {};
+    const slow = new Promise<string>((resolve) => { answer = resolve; });
+    const waited = within(slow, 1000);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await waited).toBe(LATE);
+    answer('too late');
+    expect(await waited).toBe(LATE);
   });
 });

@@ -5,7 +5,8 @@
  * itself (the home screen, the alerts…) is handed to the app instead of loading in the web view.
  *
  * Messages from the page: {"id", "call", …} (a bridge call), {"type": "navigate", "path"}, {"type": "back", "handled"},
- * {"type": "signed-out"} (the website answered that it has no session), {"type": "loaded"}.
+ * {"type": "signed-out"} (the website answered that it has no session), {"type": "loaded"}, {"type": "ready"} (drawn,
+ * nothing on screen still loading).
  */
 import { isNativePage } from './links';
 
@@ -60,6 +61,39 @@ export function bridgeScript(nativePrefixes: { exact: string[]; prefixes: string
     try { handled = typeof window.floorbeatBack === 'function' && window.floorbeatBack() === true; } catch (e) {}
     post({ type: 'back', handled });
   };
+  // Ready: the page drawn and nothing of it still loading on screen (a skeleton block, a spinner, a busy region) for
+  // 300 ms, or 6 s after its HTML came, whatever still loads. Until then the app's own skeleton covers it: one skeleton,
+  // never the app's and then the page's own (the owner, 2026-12-21: "double skeleton", "loading at many places").
+  const busy = () => {
+    const vh = window.innerHeight;
+    for (const el of document.querySelectorAll('.animate-pulse, .animate-spin, [aria-busy="true"]')) {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0 || r.bottom < 0 || r.top > vh) continue;
+      if (el.classList.contains('animate-pulse') && r.width * r.height < 600) continue;   // a live dot, not a block
+      if (el.classList.contains('animate-spin') && el.closest('button')) continue;          // a button's own spinner
+      return true;
+    }
+    return false;
+  };
+  let readySent = false;
+  const watchReady = () => {
+    const started = Date.now();
+    let calm = 0;
+    const tick = () => {
+      if (readySent) return;
+      const drawn = document.body && document.body.innerText.trim().length > 0;
+      calm = drawn && !busy() ? calm + 1 : 0;
+      if (calm >= 3 || Date.now() - started > 6000) {
+        readySent = true;
+        post({ type: 'ready' });
+        return;
+      }
+      setTimeout(tick, 100);
+    };
+    tick();
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchReady);
+  else watchReady();
   // Signed in? The website's own check; a page without a session is signed in again by the app.
   window.addEventListener('load', () => {
     post({ type: 'loaded' });

@@ -11,16 +11,9 @@ import { fetchWithSignal } from '@/lib/request-signal';
 import type { RingRules, RingRulesAnswer } from './ring-rules';
 import type { MyAlert, MyAlertsPage, Plant, PushKey, PushSubscriptionBody, ReplyResult, TestPushResult } from './types';
 
-export class AlertsApiError extends Error {
-  constructor(
-    message: string,
-    public status: number,
-    public body: unknown = null,
-  ) {
-    super(message);
-    this.name = 'AlertsApiError';
-  }
-}
+import { AlertsApiError } from './api-error';
+
+export { AlertsApiError };
 
 async function call<T>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal | null } = {}): Promise<T> {
   const method = (init.method ?? 'GET').toUpperCase();

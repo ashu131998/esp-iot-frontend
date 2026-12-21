@@ -27,11 +27,11 @@ function numberFormatter(locale: Locale, options: Intl.NumberFormatOptions): Int
   return fmt;
 }
 
-function dateFormatter(locale: Locale, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  const key = `${locale}|${JSON.stringify(options)}`;
+function dateFormatter(locale: Locale, options: Intl.DateTimeFormatOptions, tag: string = localeTag(locale)): Intl.DateTimeFormat {
+  const key = `${tag}|${JSON.stringify(options)}`;
   let fmt = dateFormatters.get(key);
   if (!fmt) {
-    fmt = new Intl.DateTimeFormat(localeTag(locale), { timeZone: APP_TZ, ...options });
+    fmt = new Intl.DateTimeFormat(tag, { timeZone: APP_TZ, ...options });
     dateFormatters.set(key, fmt);
   }
   return fmt;
@@ -141,7 +141,15 @@ export function dayKeyToDate(dayKey: string): Date {
   return new Date(`${dayKey}T12:00:00+05:30`);
 }
 
-/** Today's calendar day in factory time, as "YYYY-MM-DD". */
+/** Today's calendar day in factory time, as "YYYY-MM-DD" (the formatter made once: building one is slow). */
 export function todayKey(now: Date = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: APP_TZ }).format(now);
+  return dateFormatter('en', {}, 'en-CA').format(now);
+}
+
+/** A percentage with one decimal, the Indian way ("87.5%"); "—" when it is not known. */
+export function formatPercent(value: number | string | null | undefined, locale: Locale = 'en'): string {
+  if (value === null || value === undefined) return '—';
+  const n = typeof value === 'string' ? parseFloat(value) : value;
+  if (isNaN(n)) return '—';
+  return `${formatDecimal(n, 1, locale)}%`;
 }

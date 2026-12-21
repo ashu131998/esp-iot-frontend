@@ -37,14 +37,7 @@ export function stockProblem(error: unknown): 'off' | 'filter' | 'denied' | 'oth
   return 'other';
 }
 
-/**
- * Whether a failed call is worth asking again (TanStack Query's retry): a refusal (4xx) gives the same
- * answer every time, so it is shown at once; a network or server fault is asked again, twice more.
- */
-export function retryImsCall(failures: number, error: unknown): boolean {
-  if (error instanceof ImsApiError && error.status >= 400 && error.status < 500) return false;
-  return failures < 2;
-}
+export { retryImsCall } from './retry';
 
 /** The BFF address of one of a factory's IMS calls: imsPath('f1', '/stock') → /api/v1/factories/f1/ims/stock. */
 export function imsPath(factoryId: string, sub: string): string {

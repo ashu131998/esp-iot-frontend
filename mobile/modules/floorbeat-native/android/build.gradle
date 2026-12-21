@@ -1,0 +1,34 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+// FloorBeat's own phone code (README.md in mobile/): push through Firebase Cloud Messaging, the two notification
+// channels and their sounds, the phone's settings screens, and the web view's cookies. Moved from the Kotlin app
+// (android/, 3.0.1) as it was, so an alert rings the same and never waits for the JavaScript to start.
+group = 'floorbeat.phone'
+version = '1.0.0'
+
+android {
+  namespace "floorbeat.phone"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+  lintOptions {
+    abortOnError false
+  }
+  testOptions {
+    unitTests.returnDefaultValues = true
+  }
+}
+
+dependencies {
+  // The Firebase versions the 3.0.1 app shipped with (android/gradle/libs.versions.toml).
+  implementation platform('com.google.firebase:firebase-bom:35.1.0')
+  implementation 'com.google.firebase:firebase-messaging'
+  implementation 'androidx.core:core-ktx:1.18.0'
+
+  testImplementation 'junit:junit:4.13.2'
+  testImplementation 'org.json:json:20240303'
+}

@@ -3,7 +3,7 @@
  * (components/auth/sign-in-steps.tsx). The API's refusals (query-api auth/routes.js /v1/auth/otp…)
  * become plain words in the page's language; anything else keeps the API's own message.
  */
-import { AlertsApiError } from '@/lib/alerts-app/api';
+import { AlertsApiError } from '@/lib/alerts-app/api-error';
 import type { Translate } from '@/lib/i18n/translate';
 
 type Body = { retry_after?: unknown; tries_left?: unknown } | null;

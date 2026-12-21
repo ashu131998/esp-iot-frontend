@@ -3,6 +3,7 @@ import { twMerge } from 'tailwind-merge';
 
 import { formatDateTime, formatDecimal, formatInt, formatUpTo } from '@/lib/format';
 import type { Locale } from '@/lib/i18n/locale';
+import { normalizeMachineStatus, type MachineDisplayStatus } from '@/lib/machine-status';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -70,12 +71,7 @@ export function averageKnown(values: Array<number | null | undefined>): number |
   return known.length > 0 ? Math.round((known.reduce((s, v) => s + v, 0) / known.length) * 10) / 10 : null;
 }
 
-export function formatPercent(value: number | string | null | undefined, locale: Locale = 'en'): string {
-  if (value === null || value === undefined) return '—';
-  const n = typeof value === 'string' ? parseFloat(value) : value;
-  if (isNaN(n)) return '—';
-  return `${formatDecimal(n, 1, locale)}%`;
-}
+export { formatPercent } from '@/lib/format';
 
 /** "2 Nov, 01:35 pm" in factory time (IST); Hindi month names in Hindi. */
 export function formatDate(iso: string, locale: Locale = 'en'): string {
@@ -91,25 +87,7 @@ export function formatAlertVia(via: string | null | undefined): string {
 
 export { formatRangeLabel, rangeDurationLabel } from '@/lib/date-range';
 
-/** Owner-facing machine state — only these three labels appear in the UI. */
-export type MachineDisplayStatus = 'running' | 'stopped' | 'no_signal';
-
-/** Map API/internal status codes to Running | Stopped | No signal. */
-export function normalizeMachineStatus(status: string): MachineDisplayStatus {
-  switch (status) {
-    case 'up':
-    case 'on':
-    case 'computed':
-    case 'estimated':
-    case 'estimated_from_latest':
-      return 'running';
-    case 'down':
-    case 'off':
-      return 'stopped';
-    default:
-      return 'no_signal';
-  }
-}
+export { normalizeMachineStatus, type MachineDisplayStatus };
 
 export function statusColor(status: string): string {
   switch (normalizeMachineStatus(status)) {

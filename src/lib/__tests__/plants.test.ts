@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import { homeTitle, overallHref, plantCardsApp, plantTitle, plantsHref } from '@/lib/dashboard-app';
 import { handoffHref } from '@/lib/plant-switch';
-import { isMultiPlant, overallFigures, plantFigures, plantName, sumByUnit, telHref, unionTiles, type Plant } from '@/lib/plants';
+import {
+  OVERALL_REFRESH_MS, companyNameOf, headingFactory, isMultiPlant, overallFigures, plantFigures, plantName, plantsWithApp, sumByUnit, telHref, unionTiles,
+  type Plant,
+} from '@/lib/plants';
+import { DEFAULT_SHIFTS } from '@/lib/shifts';
 
 /** A client with several plants (the owner, 2026-12-20): lib/plants.ts. */
 const KISHANGARH: Plant = { factory_id: 'inani-kishangarh', name: 'Kishangarh' };
@@ -126,5 +130,38 @@ describe('a plant\'s heading (2026-12-20: "Inani marbels - Main plant ... do str
     expect(homeTitle({ name: 'Shree Mills', company: { name: ' ' } }, 'shree-mills')).toBe('Shree Mills');
     // our staff, who opened one plant among many: which plant it is
     expect(homeTitle({ name: 'Main Plant', company: INANI }, 'inani-marbles', { staff: true })).toBe('Inani Marbles - Main Plant');
+  });
+});
+
+describe('an app\'s plants, for its cards and its Overall page (the website\'s server and the phone app alike)', () => {
+  const NIGHT = [{ shift_id: 'N', name: 'Night Shift', start_hour: 20, end_hour: 8, duration_hours: 12, label: '20:00 – 08:00' }];
+  const STOCK_ON = { display: { ims: true, alerts_app: true }, shifts: NIGHT };
+  const STOCK_OFF = { display: { ims: false, alerts_app: true }, shifts: [] };
+
+  it('only the plants that have the app, each with its own shifts (the defaults without any)', () => {
+    expect(plantsWithApp(BOTH, [STOCK_ON, STOCK_OFF], 'stock')).toEqual([{ ...KISHANGARH, shifts: NIGHT }]);
+    expect(plantsWithApp(BOTH, [STOCK_ON, STOCK_OFF], 'alerts')).toEqual([{ ...KISHANGARH, shifts: NIGHT }, { ...MAKRANA, shifts: DEFAULT_SHIFTS }]);
+    expect(plantsWithApp(BOTH, [STOCK_ON, STOCK_OFF], 'dashboard').map((p) => p.factory_id)).toEqual(['inani-kishangarh', 'inani-makrana']);
+  });
+
+  it('a plant whose factory did not answer is left out', () => {
+    expect(plantsWithApp(BOTH, [null, STOCK_OFF], 'dashboard').map((p) => p.factory_id)).toEqual(['inani-makrana']);
+    expect(plantsWithApp(BOTH, [], 'dashboard')).toEqual([]);
+  });
+
+  it('headed by the plant the session is at, else the first that answered; by its company\'s name', () => {
+    const a = { factory_id: 'inani-kishangarh', name: 'Kishangarh', company: { name: 'Inani Marbles' } };
+    const b = { factory_id: 'inani-makrana', name: 'Makrana', company: { name: 'Inani Marbles' } };
+    expect(headingFactory(BOTH, [a, b], 'inani-makrana')).toBe(b);
+    expect(headingFactory(BOTH, [a, null], 'inani-makrana')).toBe(a);
+    expect(headingFactory(BOTH, [a, b], 'elsewhere')).toBe(a);
+    expect(headingFactory(BOTH, [null, null], 'inani-makrana')).toBeNull();
+    expect(companyNameOf(b)).toBe('Inani Marbles');
+    expect(companyNameOf({ name: 'Shree Mills', company: null })).toBe('Shree Mills');
+    expect(companyNameOf(null)).toBe('');
+  });
+
+  it('asks again for the Overall figures every minute', () => {
+    expect(OVERALL_REFRESH_MS).toBe(60_000);
   });
 });

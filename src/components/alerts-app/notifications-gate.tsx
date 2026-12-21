@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { LanguageToggle } from '@/components/ui/language-toggle';
 import { installedHere, phoneHere, type Phone } from '@/lib/alerts-app/access-client';
 import { callNative, inNativeApp, onNativeEvent } from '@/lib/alerts-app/native';
-import { notificationsStep, type NotificationsStep } from '@/lib/alerts-app/push';
+import { notificationsStep, notificationsStepWords, type NotificationsStep } from '@/lib/alerts-app/push';
 import { subscribedHere } from '@/lib/alerts-app/push-client';
 import { useT } from '@/lib/i18n/context';
 
@@ -111,44 +111,7 @@ export function NotificationsStepScreen({
   onOpenSettings?: () => void;
 }) {
   const { t } = useT();
-  const iphone = phone === 'iphone';
-  const view = {
-    'turn-on': {
-      title: t('Turn on notifications'),
-      lead: t('FloorBeat Alerts works only with notifications on, so your phone rings the moment a machine stops.'),
-      steps: [t('Tap “Turn on notifications” below.'), t('When your phone asks, tap “Allow”.')],
-    },
-    blocked: {
-      title: t('Notifications are blocked'),
-      lead: t('FloorBeat Alerts works only with notifications on. Allow them in your phone’s Settings:'),
-      steps: iphone
-        ? [
-          t('Open the Settings app on your iPhone.'),
-          t('Tap “Notifications”, then “FloorBeat Alerts”.'),
-          t('Turn on “Allow Notifications”.'),
-          t('Come back here and tap “Turn on notifications”.'),
-        ]
-        : [
-          t('Open your phone’s Settings, then “Apps”, then “FloorBeat Alerts”.'),
-          t('Tap “Notifications” and turn them on.'),
-          t('Come back here and tap “Turn on notifications”.'),
-        ],
-    },
-    update: iphone
-      ? {
-        title: t('Update your iPhone'),
-        lead: t('FloorBeat Alerts needs notifications, and an iPhone gives them to Home Screen apps from iOS 16.4.'),
-        steps: [
-          t('Open Settings, then General, then Software Update, and install the update.'),
-          t('Then open FloorBeat Alerts again from your Home Screen.'),
-        ],
-      }
-      : {
-        title: t('Update Chrome'),
-        lead: t('FloorBeat Alerts needs notifications, and this phone’s browser cannot give them yet.'),
-        steps: [t('Open the Play Store and update Chrome.'), t('Then open FloorBeat Alerts again.')],
-      },
-  }[step];
+  const view = notificationsStepWords(step, phone, t);
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col gap-5 px-4 py-8">

@@ -1,6 +1,6 @@
-import type { Tone } from '@/components/ui/simple';
+import type { Tone } from '@/lib/tone';
 import { englishTranslator, type Translate } from '@/lib/i18n/translate';
-import { normalizeMachineStatus } from '@/lib/utils';
+import { normalizeMachineStatus } from '@/lib/machine-status';
 
 /** 289 → "4 h 49 m", 45 → "45 m"; in Hindi "4 घं 49 मि" with the page's translator. */
 export function humanMinutes(min: number, t: Translate = englishTranslator.t): string {

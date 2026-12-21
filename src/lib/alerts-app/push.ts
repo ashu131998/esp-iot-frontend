@@ -5,6 +5,10 @@
  * iPhones only deliver Web Push to an app added to the Home Screen (iOS 16.4 and later), so Safari
  * itself gets "install first". Android Chrome and desktop browsers work as they are.
  */
+import type { Translate } from '@/lib/i18n/translate';
+
+import type { Phone } from './access-client';
+import type { NativeHello } from './native';
 
 export type PushSupport = 'ok' | 'needs-install' | 'unsupported';
 
@@ -67,6 +71,66 @@ export function notificationsStep(state: PushState | 'checking'): NotificationsS
     default:   // still looking ('ok' is on its way to one of the above)
       return 'checking';
   }
+}
+
+/**
+ * The Android app's notifications as the switch's state (its own permission and its Firebase registration instead of
+ * web push: the 3.0.1 app's pages asked its bridge, the 4.0.0 app asks its own code): on only when allowed and the app
+ * can be pushed (its Firebase project); unsupported without an answer.
+ */
+export function nativePushState(hello: Pick<NativeHello, 'notifications' | 'push'> | null | undefined): PushState {
+  if (!hello) return 'unsupported';
+  if (hello.notifications === 'blocked') return 'blocked';
+  if (hello.notifications !== 'on') return 'off';
+  return hello.push ? 'on' : 'server-off';
+}
+
+/** What the notifications step says on this phone (components/alerts-app/notifications-gate.tsx, and the Android app's own). */
+export function notificationsStepWords(
+  step: Exclude<NotificationsStep, 'app' | 'checking'>,
+  phone: Phone,
+  t: Translate,
+): { title: string; lead: string; steps: string[] } {
+  const iphone = phone === 'iphone';
+  if (step === 'turn-on') {
+    return {
+      title: t('Turn on notifications'),
+      lead: t('FloorBeat Alerts works only with notifications on, so your phone rings the moment a machine stops.'),
+      steps: [t('Tap “Turn on notifications” below.'), t('When your phone asks, tap “Allow”.')],
+    };
+  }
+  if (step === 'blocked') {
+    return {
+      title: t('Notifications are blocked'),
+      lead: t('FloorBeat Alerts works only with notifications on. Allow them in your phone’s Settings:'),
+      steps: iphone
+        ? [
+          t('Open the Settings app on your iPhone.'),
+          t('Tap “Notifications”, then “FloorBeat Alerts”.'),
+          t('Turn on “Allow Notifications”.'),
+          t('Come back here and tap “Turn on notifications”.'),
+        ]
+        : [
+          t('Open your phone’s Settings, then “Apps”, then “FloorBeat Alerts”.'),
+          t('Tap “Notifications” and turn them on.'),
+          t('Come back here and tap “Turn on notifications”.'),
+        ],
+    };
+  }
+  return iphone
+    ? {
+      title: t('Update your iPhone'),
+      lead: t('FloorBeat Alerts needs notifications, and an iPhone gives them to Home Screen apps from iOS 16.4.'),
+      steps: [
+        t('Open Settings, then General, then Software Update, and install the update.'),
+        t('Then open FloorBeat Alerts again from your Home Screen.'),
+      ],
+    }
+    : {
+      title: t('Update Chrome'),
+      lead: t('FloorBeat Alerts needs notifications, and this phone’s browser cannot give them yet.'),
+      steps: [t('Open the Play Store and update Chrome.'), t('Then open FloorBeat Alerts again.')],
+    };
 }
 
 /** A VAPID public key (base64url) as the bytes pushManager.subscribe takes. */

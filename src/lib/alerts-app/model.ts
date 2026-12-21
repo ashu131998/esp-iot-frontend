@@ -3,9 +3,16 @@
  * and the app's own addresses. No React, no browser: tested in lib/__tests__/alerts-app.test.ts.
  */
 import { safeNextPath } from '@/lib/auth-redirect';
+import { displayOf, isShown, pageOn, type Display } from '@/lib/display';
 import { APP_TZ } from '@/lib/shifts';
 
 import type { AlertOption, MyAlert } from './types';
+
+/**
+ * The inbox: refreshed when a push arrives, when the app comes to the front, and every 20 seconds while it is on
+ * screen, so a push whose word to the page went missing still shows soon.
+ */
+export const INBOX_REFRESH_MS = 20_000;
 
 export const ALERTS_QUERY_KEY = ['me-alerts'] as const;
 export const alertQueryKey = (id: string) => ['me-alert', id] as const;
@@ -88,9 +95,14 @@ export function typeLabel(type: string | null | undefined): 'Machine stopped' | 
   return null;
 }
 
+// Made once: building a date formatter is slow, on Android's JavaScript engine above all (the phone app's inbox asks
+// for hundreds of day keys as it draws).
+let dayKeyFormat: Intl.DateTimeFormat | null = null;
+
 /** The calendar day of a time, in factory time (IST), as "YYYY-MM-DD". */
 export function dayKeyOf(iso: string | Date): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: APP_TZ }).format(typeof iso === 'string' ? new Date(iso) : iso);
+  dayKeyFormat ??= new Intl.DateTimeFormat('en-CA', { timeZone: APP_TZ });
+  return dayKeyFormat.format(typeof iso === 'string' ? new Date(iso) : iso);
 }
 
 /** "Today" or "Yesterday" for a day key, in factory time; null for an older day (shown as a date). */
@@ -203,4 +215,28 @@ export function tabActive(tab: AppTab, pathname: string | null | undefined): boo
   if (tab === 'settings') return p === '/settings' || p.startsWith('/settings/');
   if (tab === 'stops') return p === '/stops' || p.startsWith('/stops/');
   return p === '/' || p === '/alerts' || p.startsWith('/alerts/');
+}
+
+/** Where the Stop summary tab stands for a person (components/alerts-app/stops.tsx, the phone app's too). */
+export interface StopsTab {
+  factoryId: string | null;
+  show: boolean;
+  allowed: boolean | null;
+}
+
+/**
+ * The Stop summary tab: for the factory's admins (who had its stops under Settings before), unless our staff switched
+ * the Alerts page or its downtime section off for the factory (display `alerts`, `alerts.downtime`). `show` is true for
+ * an admin from the first draw (the tab never pops in); it goes only once the factory's switches are here and say no.
+ */
+export function stopsTab(
+  canWrite: boolean,
+  factoryId: string | null,
+  factory: { display?: Display; features?: Display } | null | undefined,
+): StopsTab {
+  if (!canWrite || !factoryId) return { factoryId, show: false, allowed: canWrite ? null : false };
+  if (!factory) return { factoryId, show: true, allowed: null };
+  const display = displayOf(factory);
+  const allowed = pageOn(display, 'alerts') && isShown(display, 'alerts.downtime');
+  return { factoryId, show: allowed, allowed };
 }

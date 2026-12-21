@@ -5,10 +5,11 @@ import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Sheet } from '@/components/ui/sheet';
+import { alreadyGiven } from '@/lib/alerts-app/api-error';
 import { ALERTS_QUERY_KEY } from '@/lib/alerts-app/model';
 import { reasonWords } from '@/lib/alerts-app/view';
 import { alertsQueryKeys } from '@/lib/alerts-queries';
-import { ApiError, api } from '@/lib/api';
+import { api } from '@/lib/api';
 import { useT } from '@/lib/i18n/context';
 import { stopSummaryAllKey } from '@/lib/stop-summary';
 import { cn } from '@/lib/utils';
@@ -152,12 +153,4 @@ export function GiveReasonSheet({ factoryId, stop, when, onClose }: {
   );
 }
 
-/**
- * The reason a stop already has, from the server's refusal to change it (HTTP 409): its English name, '' when the
- * refusal does not say, null for any other outcome.
- */
-export function alreadyGiven(error: unknown): string | null {
-  if (!(error instanceof ApiError) || error.status !== 409) return null;
-  const report = (error.body as { report?: { reason_label?: unknown } } | null)?.report;
-  return typeof report?.reason_label === 'string' ? report.reason_label : '';
-}
+export { alreadyGiven };

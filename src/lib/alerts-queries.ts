@@ -5,10 +5,11 @@
  * the two cannot drift: the machine section's key once differed by its last part, and the browser
  * fetched everything again behind a skeleton that then jumped (measured 2026-11-24: layout shift 0.78).
  */
+import { FOLLOW_UP_DAYS, alertsQueryKeys } from '@/lib/alerts-query-keys';
 import { dashboardNow } from '@/lib/date-range';
 
-/** How far back the stop follow-up figures look. */
-export const FOLLOW_UP_DAYS = 7;
+export { FOLLOW_UP_DAYS, alertsQueryKeys };
+
 /** How many stops the "Recent stops" list shows. */
 export const DOWNTIME_REPORTS_LIMIT = 15;
 /** How many entries the notification history shows. */
@@ -19,21 +20,6 @@ export const FILTER_LINES_LIMIT = 200;
 export const TEST_WORKERS_LIMIT = 200;
 
 const DAY_MS = 86_400_000;
-
-export const alertsQueryKeys = {
-  /** `maxDate`: the end of what this viewer may see (an ended subscription), else null. */
-  machines: (factoryId: string, maxDate: string | null) => ['availability-factory-alerts', factoryId, maxDate] as const,
-  settings: (factoryId: string) => ['alert-settings', factoryId] as const,
-  testWorkers: (factoryId: string) => ['workers', factoryId, 'alert-test'] as const,
-  downtimeReports: (factoryId: string) => ['downtime-reports', factoryId] as const,
-  downtimeReasons: (factoryId: string) => ['downtime-reasons', factoryId] as const,
-  stopFollowUp: (factoryId: string) => ['stop-follow-up', factoryId, FOLLOW_UP_DAYS] as const,
-  /** Every follow-up figure of the factory, whatever its window (to refresh them all after a change). */
-  stopFollowUpAll: (factoryId: string) => ['stop-follow-up', factoryId] as const,
-  notifications: (factoryId: string) => ['notifications', factoryId] as const,
-  filterLines: (factoryId: string) => ['factory-lines', factoryId] as const,
-  filterMachines: (factoryId: string, lineFilter: string) => ['factory-machines', factoryId, lineFilter] as const,
-};
 
 /** The machine section's window: the last 24 hours, ending at the end of what this viewer may see. */
 export function alertsMachinesWindow(maxDate: string | null): { from: string; to: string } {

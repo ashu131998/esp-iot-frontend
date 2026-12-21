@@ -9,6 +9,7 @@ import { Platform } from 'react-native';
 import { AlertsApiError } from '@/lib/alerts-app/api-error';
 
 import { API_URL, APP_VERSION } from './config';
+import { netMark } from './perf';
 import { session } from './session';
 
 export { AlertsApiError as ApiError };
@@ -26,7 +27,14 @@ export interface CallInit {
   auth?: boolean;
 }
 
-function send(path: string, init: CallInit, token: string | null): Promise<Response> {
+async function send(path: string, init: CallInit, token: string | null): Promise<Response> {
+  const startedAt = Date.now();
+  const res = await request(path, init, token);
+  netMark((init.method ?? 'GET').toUpperCase(), path, res.status, startedAt);
+  return res;
+}
+
+function request(path: string, init: CallInit, token: string | null): Promise<Response> {
   const method = (init.method ?? 'GET').toUpperCase();
   const headers: Record<string, string> = {
     Accept: 'application/json',

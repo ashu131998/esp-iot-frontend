@@ -3,6 +3,7 @@
  * server's copy of it. Browser only; the decisions are in push.ts (tested), the calls in api.ts.
  */
 import { alertsApi } from './api';
+import { AlertsApiError } from './api-error';
 import { isIOS, isStandalone } from './install';
 import { callNative, inNativeApp, nativeAppVersion, onNativeEvent, type NativeHello } from './native';
 import { CHANNEL, OPEN_KEY, SETTINGS_CACHE, appPage, elsewhere, openTarget } from './open';
@@ -209,10 +210,24 @@ let moving: Promise<MoveOutcome> | null = null;
  * registration go, so the phone never stops ringing. Any step that fails leaves the old one as it was (it rings as
  * before) and the next open tries again. An iPhone subscribes without a tap when notifications are allowed (seen on the
  * owner's iPhone, iOS 26.3.1, 2026-12-21). Once per page load; never throws.
+ *
+ * On every page, the sign-in page too (components/alerts-app/worker-move.tsx): the owner's iPhone was signed out when the
+ * move first went out, only ever reached the sign-in page, and kept opening on the white page. With nobody signed in the
+ * server cannot be told (it answers 401): the phone is subscribed in the new place all the same, with the key its old
+ * subscription was made with, and the old registration goes, so the app opens; the subscription is sent when the person
+ * signs in (keepSubscriptionFresh, on the home screen). Until then that phone does not ring.
  */
 export function moveOffPages(): Promise<MoveOutcome> {
   moving ??= move().catch((error: unknown) => ({ result: 'kept' as const, reason: error instanceof Error ? error.message : String(error) }));
   return moving;
+}
+
+/** The key to subscribe with: the old subscription's own (the phone has it, no server needed); else the server's; null without one. */
+async function moveKey(sub: PushSubscription): Promise<ArrayBuffer | null> {
+  const own = sub.options?.applicationServerKey;
+  if (own) return own;
+  const key = await within(serverKey(), KEY_WAIT_MS);
+  return key === LATE || !key.enabled || !key.public_key ? null : (urlBase64ToUint8Array(key.public_key).buffer as ArrayBuffer);
 }
 
 async function move(): Promise<MoveOutcome> {
@@ -226,19 +241,23 @@ async function move(): Promise<MoveOutcome> {
     if (sub === LATE) return { result: 'kept', reason: 'the old subscription did not come' };
     if (sub) {
       if (allowedHere()) {
-        const key = await within(serverKey(), KEY_WAIT_MS);
-        if (key === LATE || !key.enabled || !key.public_key) return { result: 'kept', reason: 'no push key from the server' };
+        const applicationServerKey = await moveKey(sub);
+        if (!applicationServerKey) return { result: 'kept', reason: 'no push key from the server' };
         const fresh = await readyWorker(TURN_ON_WAIT_MS);
         if (fresh === LATE || !fresh) return { result: 'kept', reason: 'the worker did not start' };
-        const publicKey = key.public_key;
         const made = await within((async () => (await fresh.pushManager.getSubscription()) ?? fresh.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(publicKey).buffer as ArrayBuffer,
+          applicationServerKey,
         }))(), TURN_ON_WAIT_MS);
         if (made === LATE) return { result: 'kept', reason: 'the phone did not subscribe in time' };
         const body = subscriptionBody(made.toJSON());
         if (!body) return { result: 'kept', reason: 'the browser gave no subscription keys' };
-        await alertsApi.subscribe(body);
+        try {
+          await alertsApi.subscribe(body);
+        } catch (error) {
+          // Nobody signed in: sent at the next sign-in instead. Any other refusal or failure: the old one stays.
+          if (!(error instanceof AlertsApiError && error.status === 401)) throw error;
+        }
         if (made.endpoint === sub.endpoint) continue;   // the one just saved (never seen: another registration) is never removed
       }
       await alertsApi.unsubscribe(sub.endpoint).catch(() => null);

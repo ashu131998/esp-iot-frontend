@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { AlertTaps } from '@/components/alerts-app/alert-taps';
+import { WorkerMove } from '@/components/alerts-app/worker-move';
 import { BootWatch } from '@/components/boot-watch';
 import { NoZoom } from '@/components/no-zoom';
 import { AuthProvider } from '@/lib/auth-context';
@@ -44,6 +45,7 @@ export function Providers({
           <NoZoom />
           <BootWatch />
           <AlertTaps />
+          <WorkerMove />
           <AuthProvider initialUser={initialUser}>{children}</AuthProvider>
         </RouterTransitionProvider>
       </QueryClientProvider>

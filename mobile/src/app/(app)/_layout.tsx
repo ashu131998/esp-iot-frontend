@@ -11,22 +11,17 @@ import { AppState } from 'react-native';
 import FloorBeatNative from '../../../modules/floorbeat-native';
 import { WebWarmup } from '~/components/web-warmup';
 import { useT } from '~/lib/i18n';
-import { INSTANT_PARAM } from '~/lib/links';
+import { useInPlace } from '~/lib/in-place';
 import { onFidAnnounced, registerPush } from '~/lib/push';
 import { warmFormatters } from '~/lib/warm-up';
 import { colors } from '~/lib/theme';
 
 export const unstable_settings = { anchor: 'index' };
 
-/** Whether a page was opened in place: the parameter on it, or on the page inside it (a nested app's first page). */
-function openedInPlace(params: unknown): boolean {
-  const p = params as { [INSTANT_PARAM]?: string; params?: { [INSTANT_PARAM]?: string } } | undefined;
-  return Boolean(p?.[INSTANT_PARAM] ?? p?.params?.[INSTANT_PARAM]);
-}
-
 export default function AppLayout() {
   const queryClient = useQueryClient();
   const { locale } = useT();
+  const inPlace = useInPlace();
   // Once the first screen is up: the formatters every screen uses, built ahead (lib/warm-up.ts).
   useEffect(() => {
     const timer = setTimeout(() => warmFormatters(locale), 400);
@@ -51,12 +46,12 @@ export default function AppLayout() {
   return (
     <>
       <Stack
-        screenOptions={({ route }) => ({
+        screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: colors.background },
-          // A page opened in place (a plant's app, under its own skeleton already: components/plants.tsx) does not slide.
-          animation: openedInPlace(route.params) ? 'none' : 'slide_from_right',
-        })}
+          // A page opened in place (a plant's app, under its own skeleton already: lib/in-place.ts) does not slide.
+          animation: inPlace ? 'none' : 'slide_from_right',
+        }}
       />
       <WebWarmup />
     </>

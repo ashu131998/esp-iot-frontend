@@ -3,7 +3,6 @@
 import { BellRing } from 'lucide-react';
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 
-import { AppSplash } from '@/components/alerts-app/app-gate';
 import { BatteryFirst } from '@/components/alerts-app/battery-step';
 import { usePushSwitch } from '@/components/alerts-app/use-push-switch';
 import { BrandMark } from '@/components/layout/brand-mark';
@@ -11,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { LanguageToggle } from '@/components/ui/language-toggle';
 import { installedHere, phoneHere, type Phone } from '@/lib/alerts-app/access-client';
 import { callNative, inNativeApp, onNativeEvent } from '@/lib/alerts-app/native';
-import { notificationsStep, notificationsStepWords, type NotificationsStep } from '@/lib/alerts-app/push';
+import { notificationsStep, notificationsStepWords, showsApp, type NotificationsStep } from '@/lib/alerts-app/push';
 import { subscribedHere } from '@/lib/alerts-app/push-client';
 import { useT } from '@/lib/i18n/context';
 
@@ -73,8 +72,10 @@ function RingFirst({ phone, children }: { phone: Phone; children: ReactNode }) {
   }, [recheck]);
 
   const step = notificationsStep(ringing ? 'on' : push.state);
-  if (step === 'app') return native ? <BatteryFirst>{children}</BatteryFirst> : <>{children}</>;
-  if (step === 'checking') return <AppSplash />;
+  // While the phone is looked at, the app itself shows, never an empty splash (the owner, 2026-12-21: "when i just open
+  // pwa app, im stuck in never ending white screen"): a phone set to ring (nearly every open) goes straight on, and one
+  // that turns out not to ring is shown how to turn notifications on a moment later.
+  if (showsApp(step)) return native ? <BatteryFirst>{children}</BatteryFirst> : <>{children}</>;
   return (
     <NotificationsStepScreen
       step={step}

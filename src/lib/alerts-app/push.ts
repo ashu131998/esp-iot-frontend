@@ -53,6 +53,15 @@ export function pushState(
  */
 export type NotificationsStep = 'app' | 'checking' | 'turn-on' | 'blocked' | 'update';
 
+/**
+ * Whether the app itself shows at this step: once the phone rings, and while it is still being looked at (never an
+ * empty splash in between: the owner, 2026-12-21, "im stuck in never ending white screen"). Only a phone found not to
+ * ring is held back, on the screen that says how to turn notifications on.
+ */
+export function showsApp(step: NotificationsStep): step is 'app' | 'checking' {
+  return step === 'app' || step === 'checking';
+}
+
 export function notificationsStep(state: PushState | 'checking'): NotificationsStep {
   switch (state) {
     case 'on':

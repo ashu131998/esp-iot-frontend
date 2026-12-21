@@ -42,6 +42,14 @@
 }
 
 
+/*
+ * The screen never zooms, like a native app's (lib/viewport.ts): a finger only scrolls it. No pinch and no double tap
+ * zooms it, on iPhones too (they ignore the viewport's user-scalable; components/no-zoom.tsx stops their pinch).
+ */
+html {
+  touch-action: pan-x pan-y;
+}
+
 body {
   background: var(--background);
   color: var(--foreground);

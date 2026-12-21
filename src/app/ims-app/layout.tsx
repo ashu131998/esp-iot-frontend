@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 
 import { inFloorBeatApp } from '@/lib/server/floorbeat-app';
+import { APP_VIEWPORT } from '@/lib/viewport';
 
 /**
  * FloorBeat IMS, the stock app, served at ims.floorbeat.in (src/middleware.ts rewrites its plain
@@ -25,12 +26,8 @@ export async function generateMetadata(): Promise<Metadata> {
   return (await inFloorBeatApp()) ? {} : METADATA;
 }
 
-export const viewport: Viewport = {
-  width: 'device-width',
-  initialScale: 1,
-  viewportFit: 'cover',
-  themeColor: '#ffffff',
-};
+// Fixed like a native app's: never zoomed (lib/viewport.ts).
+export const viewport: Viewport = { ...APP_VIEWPORT, themeColor: '#ffffff' };
 
 export default function ImsAppLayout({ children }: { children: React.ReactNode }) {
   return <div className="min-h-dvh bg-background text-foreground">{children}</div>;

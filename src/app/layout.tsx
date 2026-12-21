@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import { headers } from 'next/headers';
 
@@ -7,6 +7,7 @@ import { DASHBOARD_APP_NAME } from '@/lib/dashboard-app';
 import { isDashboardAppHost } from '@/lib/hosts';
 import { getLocale, getMessages } from '@/lib/i18n/server';
 import { sessionUser } from '@/lib/server/session-user';
+import { APP_VIEWPORT } from '@/lib/viewport';
 
 import { Providers } from './providers';
 import './globals.css';
@@ -48,12 +49,8 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export const viewport = {
-  width: 'device-width',
-  initialScale: 1,
-  // Lets the phone bottom bar sit clear of the iPhone home indicator (env(safe-area-inset-bottom)).
-  viewportFit: 'cover',
-};
+// Fixed like a native app's: never zoomed (lib/viewport.ts), drawn under the iPhone's home indicator.
+export const viewport: Viewport = APP_VIEWPORT;
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   // Who is signed in comes with the page (asked for while the language is worked out), so what depends

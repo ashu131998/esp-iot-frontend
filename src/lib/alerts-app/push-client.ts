@@ -10,6 +10,16 @@ import { nativePushState, pushState, pushSupport, subscriptionBody, urlBase64ToU
 import type { PushKey } from './types';
 
 export const SW_PATH = '/alerts-sw.js';
+/**
+ * Where the worker is registered: a path no page of the app is under, so no page load ever goes through it. Registered
+ * over the whole site ("/", its place until 2026-12-21), an iPhone's Home Screen app woke it for each page load, and about
+ * one opening in four ended on an empty white page: the page came (Cloudflare sent all of it) and the phone handed the
+ * app an empty one (WebKit bug 236483: through a service worker, a Home Screen app's page is "a 200 with an empty
+ * response body"). The owner, 2026-12-21: "floorbeat icon appear, then no apps screen, instead full white screen", "3 out
+ * of 4 times". Its work (showing the pushes, opening a tapped one) needs no page under it. moveOffPages moves a phone
+ * set up before.
+ */
+export const SW_SCOPE = '/alerts-sw/';
 
 /**
  * The server's push key, kept once known, so a tap on "Turn on notifications" asks the phone at
@@ -66,19 +76,44 @@ export function standaloneHere(): boolean {
  */
 let registration: Promise<ServiceWorkerRegistration | null> | null = null;
 
-/** Registers the service worker, once per page load; null where there is none. */
+/**
+ * Registers the service worker at SW_SCOPE, once per page load; null where there is none. No page load makes the phone
+ * look for a newer worker any more (no page is under it), so this page does, once, unless the worker was new just now.
+ */
 export function registerWorker(): Promise<ServiceWorkerRegistration | null> {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return Promise.resolve(null);
-  registration ??= navigator.serviceWorker.register(SW_PATH).catch(() => {
-    registration = null;
-    return null;
-  });
+  registration ??= navigator.serviceWorker.register(SW_PATH, { scope: SW_SCOPE }).then(
+    (reg) => {
+      if (!reg.installing) void reg.update?.()?.catch(() => {});
+      return reg;
+    },
+    () => {
+      registration = null;
+      return null;
+    },
+  );
   return registration;
 }
 
-/** Tests: start again without a registration. */
+/** Tests: start again without a registration (nor a move made). */
 export function forgetWorker(): void {
   registration = null;
+  moving = null;
+}
+
+/** Whether a registration is the worker's own, at SW_SCOPE (not one left from before, over every page). */
+export function atWorkerScope(scope: string): boolean {
+  try {
+    return new URL(scope).pathname === SW_SCOPE;
+  } catch {
+    return false;
+  }
+}
+
+/** This site's registrations left from before the worker moved to SW_SCOPE: over every page ("/"). */
+async function oldRegistrations(): Promise<readonly ServiceWorkerRegistration[]> {
+  const all = await navigator.serviceWorker.getRegistrations?.();
+  return (all ?? []).filter((reg) => !atWorkerScope(reg.scope));
 }
 
 /**
@@ -108,25 +143,109 @@ export function within<T>(promise: Promise<T>, ms: number): Promise<T | Late> {
   });
 }
 
-/** The worker once it is ready: null where there is none; LATE when the phone has not said within `ms`. */
+/**
+ * The registration once its worker is active (subscribing needs one), from the registration itself. Never
+ * navigator.serviceWorker.ready: that waits for a worker over this page, and none ever is (SW_SCOPE).
+ */
+function whenActive(reg: ServiceWorkerRegistration): Promise<ServiceWorkerRegistration> {
+  return new Promise((resolve) => {
+    const check = () => {
+      if (reg.active) resolve(reg);
+    };
+    check();
+    if (reg.active) return;
+    const follow = (worker: ServiceWorker | null | undefined) => worker?.addEventListener('statechange', check);
+    follow(reg.installing);
+    follow(reg.waiting);
+    reg.addEventListener?.('updatefound', () => follow(reg.installing));
+  });
+}
+
+/** The worker once it is active: null where there is none; LATE when the phone has not said within `ms`. */
 async function readyWorker(ms: number = PHONE_WAIT_MS): Promise<ServiceWorkerRegistration | null | Late> {
   return within((async () => {
     const reg = await registerWorker();
-    if (!reg) return null;
-    return navigator.serviceWorker.ready;
+    return reg ? whenActive(reg) : null;
   })(), ms);
 }
 
 /**
  * This phone's subscription: null without one (or without a worker); LATE when the phone has not said within `ms`. Read
- * from the registration itself, never waiting for the worker to say it is ready (an iPhone sometimes never does).
+ * from the registration itself, never waiting for the worker to say it is ready (an iPhone sometimes never does). A
+ * phone set up before the worker moved (SW_SCOPE) has it in the old registration until moveOffPages has moved it: that
+ * one counts, so the app opens as it did.
  */
 async function subscriptionHere(ms: number = PHONE_WAIT_MS): Promise<PushSubscription | null | Late> {
   return within((async () => {
     const reg = await registerWorker();
     if (!reg) return null;
-    return reg.pushManager.getSubscription();
+    const own = await reg.pushManager.getSubscription();
+    if (own) return own;
+    for (const old of await oldRegistrations()) {
+      const sub = await old.pushManager.getSubscription();
+      if (sub) return sub;
+    }
+    return null;
   })(), ms);
+}
+
+/** Notifications allowed here (no Notification at all: an Android app's page, which rings natively). */
+function allowedHere(): boolean {
+  return typeof Notification !== 'undefined' && Notification.permission === 'granted';
+}
+
+/** How a phone's move off the pages went (moveOffPages). */
+export type MoveOutcome =
+  | { result: 'nothing' }
+  | { result: 'moved' }
+  | { result: 'kept'; reason: string };
+
+/** This page load's move, shared (like the registration). */
+let moving: Promise<MoveOutcome> | null = null;
+
+/**
+ * Takes the worker off every page on a phone set up before it moved to SW_SCOPE. Its subscription, when it rings, is
+ * made again in the worker at SW_SCOPE and the server told; only then does the server forget the old one and the old
+ * registration go, so the phone never stops ringing. Any step that fails leaves the old one as it was (it rings as
+ * before) and the next open tries again. An iPhone subscribes without a tap when notifications are allowed (seen on the
+ * owner's iPhone, iOS 26.3.1, 2026-12-21). Once per page load; never throws.
+ */
+export function moveOffPages(): Promise<MoveOutcome> {
+  moving ??= move().catch((error: unknown) => ({ result: 'kept' as const, reason: error instanceof Error ? error.message : String(error) }));
+  return moving;
+}
+
+async function move(): Promise<MoveOutcome> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return { result: 'nothing' };
+  const old = await within(oldRegistrations(), PHONE_WAIT_MS);
+  if (old === LATE) return { result: 'kept', reason: 'the phone did not list its registrations' };
+  if (!old.length) return { result: 'nothing' };
+  for (const reg of old) {
+    const sub = await within(reg.pushManager.getSubscription(), PHONE_WAIT_MS);
+    if (sub === LATE) return { result: 'kept', reason: 'the old subscription did not come' };
+    if (sub) {
+      if (allowedHere()) {
+        const key = await within(serverKey(), KEY_WAIT_MS);
+        if (key === LATE || !key.enabled || !key.public_key) return { result: 'kept', reason: 'no push key from the server' };
+        const fresh = await readyWorker(TURN_ON_WAIT_MS);
+        if (fresh === LATE || !fresh) return { result: 'kept', reason: 'the worker did not start' };
+        const publicKey = key.public_key;
+        const made = await within((async () => (await fresh.pushManager.getSubscription()) ?? fresh.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(publicKey).buffer as ArrayBuffer,
+        }))(), TURN_ON_WAIT_MS);
+        if (made === LATE) return { result: 'kept', reason: 'the phone did not subscribe in time' };
+        const body = subscriptionBody(made.toJSON());
+        if (!body) return { result: 'kept', reason: 'the browser gave no subscription keys' };
+        await alertsApi.subscribe(body);
+        if (made.endpoint === sub.endpoint) continue;   // the one just saved (never seen: another registration) is never removed
+      }
+      await alertsApi.unsubscribe(sub.endpoint).catch(() => null);
+      await sub.unsubscribe().catch(() => false);
+    }
+    if (!(await reg.unregister())) return { result: 'kept', reason: 'the old registration would not go' };
+  }
+  return { result: 'moved' };
 }
 
 // ── the Android app (native.ts): its own permission and Firebase registration instead of web push ──
@@ -228,9 +347,10 @@ export async function subscribedHere(): Promise<boolean> {
   }
 }
 
-/** Unsubscribes this phone and removes the server's copy. */
+/** Unsubscribes this phone and removes the server's copy (after a move under way, so it is not made again after). */
 export async function turnOff(): Promise<void> {
   if (inNativeApp()) return forgetThisPhone();
+  await moveOffPages();
   const sub = await subscriptionHere(TURN_ON_WAIT_MS);
   if (!sub || sub === LATE) return;
   const endpoint = sub.endpoint;
@@ -250,6 +370,7 @@ export async function keepSubscriptionFresh(): Promise<void> {
       return;
     }
     if (supportHere() !== 'ok' || Notification.permission !== 'granted') return;
+    await moveOffPages();   // first: an old subscription sent after its move would come back to the server, gone
     const sub = await subscriptionHere(TURN_ON_WAIT_MS);
     const body = sub && sub !== LATE ? subscriptionBody(sub.toJSON()) : null;
     if (body) await alertsApi.subscribe(body);
@@ -313,6 +434,16 @@ export async function takeOpenNote(nowMs = Date.now()): Promise<string | null> {
 export const ASK_AGAIN_MS = 4_000;
 /** The worker notes a tap a moment after the phone brings the app to the front: looked for again then. */
 const LOOK_AGAIN_MS = 1_000;
+/** The same alert named again within this long is the same tap, heard another way (followTapsAnywhere). */
+export const SAME_TAP_MS = 2_000;
+
+/** How many parts of this page follow a tapped alert themselves (followAlerts): followTapsAnywhere stands back while any does. */
+let followers = 0;
+
+/** Tests: start again with no part of the page following alerts. */
+export function forgetFollowers(): void {
+  followers = 0;
+}
 
 /**
  * While the app is open: a push refreshes the inbox (`refresh`), and a tapped notification's alert is
@@ -325,6 +456,7 @@ export function followAlerts({ refresh, go, here }: {
   here: () => string;
 }): () => void {
   let stopped = false;
+  followers += 1;
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const later = (fn: () => void, ms: number) => {
     const timer = setTimeout(() => {
@@ -366,6 +498,7 @@ export function followAlerts({ refresh, go, here }: {
   document.addEventListener('visibilitychange', onVisible);
 
   return () => {
+    if (!stopped) followers -= 1;
     stopped = true;
     stopListening();
     stopNative();
@@ -375,12 +508,60 @@ export function followAlerts({ refresh, go, here }: {
   };
 }
 
+/**
+ * On every other page of the app (the dashboard's, the stock's): a tapped notification's alert is opened there too. The
+ * worker cannot steer a page (none is under it: SW_SCOPE): it brings the app to the front and says where to go, by a
+ * message and by its note. The home screen and the alerts' own pages follow that themselves (followAlerts), and this
+ * stands back while one does. Only a page in front moves (a computer with several of the app's tabs: the one brought
+ * forward). A note is looked for when the app comes to the front, not at the start: a page the worker opened is the
+ * alert itself. One tap moves the page once, though it is heard twice (the message and the broadcast). Browser only (an
+ * effect). Returns stop().
+ */
+export function followTapsAnywhere(go: (url: string) => void): () => void {
+  let stopped = false;
+  let last: { url: string; at: number } | null = null;
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const mine = () => !stopped && followers === 0 && document.visibilityState === 'visible';
+  const goTo = (url: string | null) => {
+    if (!url || !mine()) return;
+    const now = Date.now();
+    if (last && last.url === url && now - last.at >= 0 && now - last.at < SAME_TAP_MS) return;
+    last = { url, at: now };
+    go(url);
+  };
+  const followNote = () => {
+    if (mine()) void takeOpenNote().then(goTo);
+  };
+  const stopListening = listenForPushes((message) => {
+    if (message.type !== 'open' || !mine()) return;
+    void takeOpenNote();   // this tap's note: followed now, so it never moves the app later
+    goTo(appPage(message.url));
+  });
+  const onVisible = () => {
+    if (document.visibilityState !== 'visible') return;
+    followNote();
+    const timer = setTimeout(() => {
+      timers.delete(timer);
+      followNote();
+    }, LOOK_AGAIN_MS);
+    timers.add(timer);
+  };
+  document.addEventListener('visibilitychange', onVisible);
+
+  return () => {
+    stopped = true;
+    stopListening();
+    document.removeEventListener('visibilitychange', onVisible);
+    timers.forEach(clearTimeout);
+    timers.clear();
+  };
+}
+
 /** Tells the service worker the person's language (it keeps it for the pushes it shows). */
 export async function tellWorkerLocale(locale: string): Promise<void> {
-  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
   try {
-    const reg = await navigator.serviceWorker.ready;
-    (reg.active ?? navigator.serviceWorker.controller)?.postMessage({ type: 'locale', locale });
+    const reg = await readyWorker(TURN_ON_WAIT_MS);
+    if (reg && reg !== LATE) reg.active?.postMessage({ type: 'locale', locale });
   } catch {
     // no worker here
   }

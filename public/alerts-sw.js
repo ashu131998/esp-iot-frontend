@@ -3,7 +3,8 @@
  *
  * It shows each push as a notification (the alert is already in the person's inbox: the push only
  * says to open it), opens the alert when the notification is tapped, subscribes again if the
- * browser changes the subscription. Pages never go through it (no fetch handler), and it never takes over an open page.
+ * browser changes the subscription. No page is under it: it is registered at /alerts-sw/ (lib/alerts-app/push-client.ts
+ * SW_SCOPE), where there is none, so no page load goes through it and it controls no page (see the end of this file).
  * Nothing is cached: the app is always what the server serves.
  *
  * Plain JavaScript on purpose (no build step); lib/__tests__/alerts-sw.test.ts runs it.
@@ -232,8 +233,10 @@ async function rememberOpen(url) {
 }
 
 /**
- * An open window of the app comes to the front (while the tap still allows it) and goes to the alert;
- * one the phone will not let this steer is told to go there itself. With no window, one is opened.
+ * An open window of the app comes to the front (while the tap still allows it) and goes to the alert. The worker can
+ * steer only a page of its own, and none is (it is registered where no page is; a worker still registered over every
+ * page, from before, can): the page is told to go there itself, and does (push-client.ts followAlerts, and
+ * followTapsAnywhere on every other page). With no window, one is opened.
  */
 async function openAlert(url) {
   const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
@@ -256,7 +259,7 @@ async function openAlert(url) {
       const moved = await front.navigate(pageAddress(url));
       if (moved) return moved;
     } catch {
-      // not steerable (not this worker's yet, or the phone refuses): the page goes itself
+      // not steerable (not this worker's page, or the phone refuses): the page goes itself
     }
   }
   await tellPages({ type: 'open', url });
@@ -302,11 +305,14 @@ self.addEventListener('pushsubscriptionchange', (event) => {
 });
 
 /*
- * No fetch handler (2026-12-21): pages never go through this worker. On an iPhone's Home Screen app the app loaded itself
- * again and again, every three seconds, each time just after a sign-in was renewed on the way in (a chain of redirects
- * this worker handed on), and the worker's file fetched again just before each load (the owner: "when i just open pwa
- * app, im stuck in never ending white screen"). Its only work is the pushes: showing them, opening a tapped one, keeping
- * the subscription. Opened with no network the phone shows its own page, not an offline page of ours.
+ * No fetch handler, and no page under it (2026-12-21): pages never go through this worker. While it was registered over
+ * every page ("/"), an iPhone's Home Screen app woke it for each page load, and about one opening in four ended on an
+ * empty white page for good: Cloudflare had sent the whole page, and the phone handed the app an empty one ("a 200 with
+ * an empty response body", WebKit bug 236483; read off the owner's iPhone, iOS 26.3.1: the page's document empty, its
+ * load "through a worker" finished with nothing in it). The owner: "floorbeat icon appear, then no apps screen, instead
+ * full white screen", "3 out of 4 times". Taking the fetch handler away did not end it; only a worker that no page load
+ * matches is never woken for one. Its only work is the pushes: showing them, opening a tapped one, keeping the
+ * subscription. Opened with no network the phone shows its own page, not an offline page of ours.
  */
 
 // For the tests.

@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
 
+import { AlertTaps } from '@/components/alerts-app/alert-taps';
 import { BootWatch } from '@/components/boot-watch';
 import { NoZoom } from '@/components/no-zoom';
 import { AuthProvider } from '@/lib/auth-context';
@@ -42,6 +43,7 @@ export function Providers({
         <RouterTransitionProvider>
           <NoZoom />
           <BootWatch />
+          <AlertTaps />
           <AuthProvider initialUser={initialUser}>{children}</AuthProvider>
         </RouterTransitionProvider>
       </QueryClientProvider>

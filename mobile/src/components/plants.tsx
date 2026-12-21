@@ -4,20 +4,23 @@
  * (src/components/dashboard-app/plants-screen.tsx): their heading, their skeletons, a plant's card, and opening an app
  * for a plant (another plant moves the session there first: lib/plant-switch.ts, under the app's skeleton).
  */
-import { useRouter, type Href } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { ChevronRight, Factory as FactoryIcon } from 'lucide-react-native';
-import { useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { TILE_HREF, type AppTile } from '@/lib/dashboard-app';
 import type { Plant } from '@/lib/plants';
 
 import { useT } from '~/lib/i18n';
+import { INSTANT_PARAM } from '~/lib/links';
 import { switchPlant } from '~/lib/plant-switch';
 import { colors, radius, text } from '~/lib/theme';
 
 import { FactoryLogo } from './factory-logo';
 import { BrandMark } from './brand-mark';
+import { AlertsCoverSkeleton } from './alerts/skeletons';
 import { PageSkeleton } from './page-skeleton';
 import { ListEmpty, ListGroup, RowDivider } from './simple';
 import { Bone, ErrorText, Text } from './ui';
@@ -109,13 +112,24 @@ export function useOpenPlant(app: AppTile, sessionPlant: string | null) {
     }
     setOpening(plantId);
     switchPlant(plantId)
-      .then(() => router.push(href))
-      .catch(() => setFailed(true))
-      .finally(() => setOpening(null));
+      // In place (no slide): the cover below is already the app's own skeleton, so it turns into the app, one skeleton
+      // (the owner, 2026-12-21: "double skeleton"). The cover stays until the app is on top of it (it goes when this
+      // screen shows again): taken away at once, the cards flashed between the two.
+      .then(() => router.push({ pathname: href as string, params: { [INSTANT_PARAM]: '1' } } as Href))
+      .catch(() => {
+        setFailed(true);
+        setOpening(null);
+      });
   };
+  // Back on this screen (from the app it opened): the cover is gone.
+  useFocusEffect(
+    useCallback(() => {
+      setOpening(null);
+    }, []),
+  );
   const cover = opening ? (
     <View style={StyleSheet.absoluteFill} accessibilityState={{ busy: true }}>
-      <PageSkeleton />
+      {app === 'alerts' ? <AlertsCoverSkeleton /> : <WebCoverSkeleton />}
     </View>
   ) : null;
   return { open, opening, failed, cover };
@@ -227,3 +241,15 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 14 },
   rowIcon: { width: 40, height: 40, borderRadius: radius.xl, backgroundColor: colors.slate100, alignItems: 'center', justifyContent: 'center' },
 });
+
+/** A website page on its way, placed as the web view places it (clear of the phone's bars): the cover for those apps. */
+function WebCoverSkeleton() {
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom, backgroundColor: colors.background }}>
+      <View style={{ flex: 1 }}>
+        <PageSkeleton />
+      </View>
+    </View>
+  );
+}

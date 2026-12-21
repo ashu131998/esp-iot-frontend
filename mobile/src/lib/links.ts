@@ -77,3 +77,6 @@ export function pageOfLink(link: string | null | undefined): string | null {
   }
   return null;
 }
+
+/** A page opened with this parameter appears in place, without sliding in (app/(app)/_layout.tsx); never passed on. */
+export const INSTANT_PARAM = 'instant';

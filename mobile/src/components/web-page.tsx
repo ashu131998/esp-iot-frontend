@@ -159,7 +159,7 @@ export function WebPage({ path, webOnly = false }: { path: string; webOnly?: boo
         clearTimeout(backTimer.current);
         backTimer.current = null;
       }
-    } else if (m.type === 'loaded') setDrawn(true);
+    } else if (m.type === 'ready') setDrawn(true);
     else if (m.type === 'signed-out' && handoffs.current < 2) void open(true);
   }, [answer, open, router]);
 
@@ -181,7 +181,17 @@ export function WebPage({ path, webOnly = false }: { path: string; webOnly?: boo
 
   const onNavigation = useCallback((nav: WebViewNavigation) => {
     canGoBack.current = nav.canGoBack;
-    if (!nav.loading) setDrawn(true);
+  }, []);
+
+  // The page says when it is ready (lib/web-bridge.ts); should it never say (an error page), the skeleton goes 7 s
+  // after the page loaded.
+  const fallback = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onLoadEnd = useCallback(() => {
+    if (fallback.current) clearTimeout(fallback.current);
+    fallback.current = setTimeout(() => setDrawn(true), 7000);
+  }, []);
+  useEffect(() => () => {
+    if (fallback.current) clearTimeout(fallback.current);
   }, []);
 
   const source = useMemo(() => (phase.kind === 'page' ? { uri: phase.uri } : null), [phase]);
@@ -202,7 +212,7 @@ export function WebPage({ path, webOnly = false }: { path: string; webOnly?: boo
               onMessage={onMessage}
               onShouldStartLoadWithRequest={onShouldStart}
               onNavigationStateChange={onNavigation}
-              onLoadEnd={() => setDrawn(true)}
+              onLoadEnd={onLoadEnd}
               onError={(e) => setPhase({ kind: 'offline', detail: e.nativeEvent.description ?? null })}
               setSupportMultipleWindows={false}
               mediaCapturePermissionGrantType="grantIfSameHostElsePrompt"

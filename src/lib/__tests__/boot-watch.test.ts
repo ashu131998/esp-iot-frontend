@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  LOADS_KEPT, LOOP_WINDOW_MS, addLoad, errorDetail, loopNow, markLeft, readLoads, reportLoopNow, type LoadNote,
+  LOADS_KEPT, LOOP_WINDOW_MS, addLoad, errorDetail, loadOf, loopNow, markLeft, notesKeptAcrossStarts, readLoads, reportLoopNow, type LoadNote,
 } from '@/lib/boot-watch';
 
 const load = (at: number, extra: Partial<LoadNote> = {}): LoadNote => ({ at, nav: 'reload', path: '/', clean: false, ...extra });
@@ -62,5 +62,32 @@ describe('an error, said short', () => {
     expect(errorDetail('boom').message).toBe('boom');
     expect(errorDetail(undefined)).toMatchObject({ name: null, message: null, stack: null });
     expect(String(errorDetail(new Error('m'.repeat(2000))).message)).toHaveLength(400);
+  });
+});
+
+describe('how a load came, as the browser says it', () => {
+  it('its way, from a cache or not, and its redirects (a sign-in renewed on the way: 2)', () => {
+    expect(loadOf({ type: 'reload', transferSize: 0, redirectCount: 0 })).toEqual({ nav: 'reload', cached: true, redirects: 0 });
+    expect(loadOf({ type: 'navigate', transferSize: 12_400, redirectCount: 2 })).toEqual({ nav: 'navigate', cached: false, redirects: 2 });
+    expect(loadOf(undefined)).toEqual({ nav: '?', cached: null, redirects: null });
+    expect(loadOf({ type: 7, transferSize: '0' })).toEqual({ nav: '?', cached: null, redirects: null });
+  });
+
+  it('a note carries them, and reads back with them', () => {
+    const notes = addLoad([], { at: 5, path: '/', ...loadOf({ type: 'reload', transferSize: 0, redirectCount: 2 }) });
+    expect(readLoads(JSON.stringify(notes))).toEqual([{ at: 5, path: '/', nav: 'reload', cached: true, redirects: 2, clean: false }]);
+  });
+});
+
+describe('where the notes are kept', () => {
+  it('the installed app (iPhone Home Screen, standalone, the Android app): across starts of the app', () => {
+    expect(notesKeptAcrossStarts({ standalone: true })).toBe(true);
+    expect(notesKeptAcrossStarts({ displayModeStandalone: true })).toBe(true);
+    expect(notesKeptAcrossStarts({ androidApp: true })).toBe(true);
+  });
+
+  it('a browser tab: its own (a few tabs opened together are no loop)', () => {
+    expect(notesKeptAcrossStarts({ standalone: false, displayModeStandalone: false, androidApp: false })).toBe(false);
+    expect(notesKeptAcrossStarts({})).toBe(false);
   });
 });

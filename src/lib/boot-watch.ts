@@ -40,6 +40,8 @@ export interface LoadNote {
   cached?: boolean | null;
   /** Redirects on the way to it (a sign-in renewed on the way: 2). */
   redirects?: number | null;
+  /** The page's service worker changed while it was open (it should never take over a page: public/alerts-sw.js). */
+  swChanged?: boolean;
 }
 
 /** What the browser says of how this page came: its way, whether from a cache, through how many redirects. */
@@ -77,6 +79,11 @@ export function addLoad(loads: LoadNote[], load: Omit<LoadNote, 'clean'>): LoadN
 /** The notes with the load that started at `at` marked as left cleanly. */
 export function markLeft(loads: LoadNote[], at: number): LoadNote[] {
   return loads.map((n) => (n.at === at ? { ...n, clean: true } : n));
+}
+
+/** The notes with the load that started at `at` marked as having seen its service worker change. */
+export function markSwChanged(loads: LoadNote[], at: number): LoadNote[] {
+  return loads.map((n) => (n.at === at ? { ...n, swChanged: true } : n));
 }
 
 /** The loads of the loop going on now (the last LOOP_MIN_LOADS or more, each within LOOP_WINDOW_MS of `now`); null when there is none. */

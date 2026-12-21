@@ -57,14 +57,28 @@ export function standaloneHere(): boolean {
   });
 }
 
-/** Registers the service worker (idempotent); null where there is none. */
-export async function registerWorker(): Promise<ServiceWorkerRegistration | null> {
-  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
-  try {
-    return await navigator.serviceWorker.register(SW_PATH);
-  } catch {
+/**
+ * This page's registration of the service worker, asked for once per page load and shared by everything that needs it
+ * (the boot, the notifications switch, the refresh on opening). Each registration made the phone fetch the worker's
+ * file again; on 2026-12-21 an iPhone's Home Screen app fetched it two or three times per load, the last just before
+ * each of its loads again (the owner: "im stuck in never ending white screen"). A failure is not kept: the next ask
+ * tries again.
+ */
+let registration: Promise<ServiceWorkerRegistration | null> | null = null;
+
+/** Registers the service worker, once per page load; null where there is none. */
+export function registerWorker(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return Promise.resolve(null);
+  registration ??= navigator.serviceWorker.register(SW_PATH).catch(() => {
+    registration = null;
     return null;
-  }
+  });
+  return registration;
+}
+
+/** Tests: start again without a registration. */
+export function forgetWorker(): void {
+  registration = null;
 }
 
 /**
@@ -103,12 +117,15 @@ async function readyWorker(ms: number = PHONE_WAIT_MS): Promise<ServiceWorkerReg
   })(), ms);
 }
 
-/** This phone's subscription: null without one (or without a worker); LATE when the phone has not said within `ms`. */
+/**
+ * This phone's subscription: null without one (or without a worker); LATE when the phone has not said within `ms`. Read
+ * from the registration itself, never waiting for the worker to say it is ready (an iPhone sometimes never does).
+ */
 async function subscriptionHere(ms: number = PHONE_WAIT_MS): Promise<PushSubscription | null | Late> {
   return within((async () => {
     const reg = await registerWorker();
     if (!reg) return null;
-    return (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    return reg.pushManager.getSubscription();
   })(), ms);
 }
 

@@ -3,7 +3,8 @@
 import { useEffect } from 'react';
 
 import {
-  ERRORS_PER_LOAD, LOADS_KEY, LOOP_REPORTED_KEY, STUCK_AFTER_MS, addLoad, errorDetail, loadOf, loopNow, markLeft, notesKeptAcrossStarts, readLoads, reportLoopNow,
+  ERRORS_PER_LOAD, LOADS_KEY, LOOP_REPORTED_KEY, STUCK_AFTER_MS, addLoad, errorDetail, loadOf, loopNow, markLeft, markSwChanged, notesKeptAcrossStarts, readLoads,
+  reportLoopNow,
   type LoadNote,
 } from '@/lib/boot-watch';
 import { inNativeApp } from '@/lib/alerts-app/native';
@@ -97,9 +98,18 @@ export function BootWatch() {
       errors += 1;
       if (errors <= ERRORS_PER_LOAD) sendReport('error', errorDetail(event.reason, { unhandled: true }));
     };
+    const onWorkerChange = () => {
+      try {
+        if (store) store.setItem(LOADS_KEY, JSON.stringify(markSwChanged(readLoads(store.getItem(LOADS_KEY)), at)));
+      } catch {
+        // nothing noted
+      }
+    };
+    const worker = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
     window.addEventListener('pagehide', onLeave);
     window.addEventListener('error', onError);
     window.addEventListener('unhandledrejection', onRejection);
+    worker?.addEventListener('controllerchange', onWorkerChange);
 
     const stuck = window.setTimeout(() => {
       if (document.visibilityState !== 'visible') return;   // put away: not stuck
@@ -114,6 +124,7 @@ export function BootWatch() {
       window.removeEventListener('pagehide', onLeave);
       window.removeEventListener('error', onError);
       window.removeEventListener('unhandledrejection', onRejection);
+      worker?.removeEventListener('controllerchange', onWorkerChange);
     };
   }, []);
   return null;

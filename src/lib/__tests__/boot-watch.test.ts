@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  LOADS_KEPT, LOOP_WINDOW_MS, addLoad, errorDetail, loadOf, loopNow, markLeft, notesKeptAcrossStarts, readLoads, reportLoopNow, type LoadNote,
+  LOADS_KEPT, LOOP_WINDOW_MS, addLoad, errorDetail, loadOf, loopNow, markLeft, markSwChanged, notesKeptAcrossStarts, readLoads, reportLoopNow, type LoadNote,
 } from '@/lib/boot-watch';
 
 const load = (at: number, extra: Partial<LoadNote> = {}): LoadNote => ({ at, nav: 'reload', path: '/', clean: false, ...extra });
@@ -89,5 +89,13 @@ describe('where the notes are kept', () => {
   it('a browser tab: its own (a few tabs opened together are no loop)', () => {
     expect(notesKeptAcrossStarts({ standalone: false, displayModeStandalone: false, androidApp: false })).toBe(false);
     expect(notesKeptAcrossStarts({})).toBe(false);
+  });
+});
+
+describe('a page whose service worker changed while it was open', () => {
+  it('that load only is marked, and the mark reads back', () => {
+    const notes = markSwChanged([load(1), load(2)], 2);
+    expect(notes).toEqual([load(1), { ...load(2), swChanged: true }]);
+    expect(readLoads(JSON.stringify(notes))[1].swChanged).toBe(true);
   });
 });

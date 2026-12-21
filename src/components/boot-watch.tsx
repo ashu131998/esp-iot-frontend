@@ -3,8 +3,10 @@
 import { useEffect } from 'react';
 
 import {
-  ERRORS_PER_LOAD, LOADS_KEY, LOOP_REPORTED_KEY, STUCK_AFTER_MS, addLoad, errorDetail, loopNow, markLeft, readLoads, reportLoopNow, type LoadNote,
+  ERRORS_PER_LOAD, LOADS_KEY, LOOP_REPORTED_KEY, STUCK_AFTER_MS, addLoad, errorDetail, loadOf, loopNow, markLeft, notesKeptAcrossStarts, readLoads, reportLoopNow,
+  type LoadNote,
 } from '@/lib/boot-watch';
+import { inNativeApp } from '@/lib/alerts-app/native';
 
 export type ReportKind = 'reload-loop' | 'error' | 'stuck';
 
@@ -51,7 +53,13 @@ export function BootWatch() {
   useEffect(() => {
     let store: Storage | null = null;
     try {
-      store = window.sessionStorage;
+      const nav = navigator as Navigator & { standalone?: boolean };
+      const installed = notesKeptAcrossStarts({
+        standalone: nav.standalone ?? null,
+        displayModeStandalone: window.matchMedia?.('(display-mode: standalone)').matches ?? null,
+        androidApp: inNativeApp(),
+      });
+      store = installed ? window.localStorage : window.sessionStorage;
     } catch {
       store = null;
     }
@@ -61,7 +69,7 @@ export function BootWatch() {
     let loads: LoadNote[] = [];
     if (store) {
       try {
-        loads = addLoad(readLoads(store.getItem(LOADS_KEY)), { at, nav: navigation?.type ?? '?', path: location.pathname });
+        loads = addLoad(readLoads(store.getItem(LOADS_KEY)), { at, path: location.pathname, ...loadOf(navigation) });
         store.setItem(LOADS_KEY, JSON.stringify(loads));
         const loop = loopNow(loads, now);
         if (loop && reportLoopNow(store.getItem(LOOP_REPORTED_KEY), now)) {

@@ -4,8 +4,11 @@
  * saw the home page loaded every three seconds for a minute and cannot see why: the phone says it now, by itself
  * (query-api client-reports.js keeps the reports), so the cause is found without asking anyone to test.
  *
- *  - every page load is noted (this tab's sessionStorage): when, how it came (a new page, a reload, back), where, and,
- *    once it is left, that it was left cleanly (a load whose page was never left cleanly ended in a crash);
+ *  - every page load is noted: when, how it came (a new page, a reload, back), where, whether its page came from a cache
+ *    and through how many redirects, and, once it is left, that it was left cleanly (a load never left cleanly ended in
+ *    a crash, or the app was closed). In the installed app the notes outlive the app being started again (localStorage:
+ *    on 2026-12-21 a phone loaded the home page every 3.5 s and the per-tab notes never saw it); in a browser they are
+ *    the tab's (sessionStorage), so a few tabs opened together are no loop;
  *  - three loads within LOOP_WINDOW_MS is a loop: reported once, with the loads;
  *  - an error in the page is reported (the first few of each load);
  *  - the app still showing nothing but a splash or a skeleton after STUCK_AFTER_MS is reported.
@@ -31,8 +34,27 @@ export interface LoadNote {
   /** How it came: 'navigate', 'reload', 'back_forward', 'prerender', or '?' when the browser does not say. */
   nav: string;
   path: string;
-  /** Left cleanly (the page said goodbye); false for the load still open, or one that crashed. */
+  /** Left cleanly (the page said goodbye); false for the load still open, or one that crashed or was closed. */
   clean: boolean;
+  /** Its page came from a cache (nothing over the network); null when the browser does not say. */
+  cached?: boolean | null;
+  /** Redirects on the way to it (a sign-in renewed on the way: 2). */
+  redirects?: number | null;
+}
+
+/** What the browser says of how this page came: its way, whether from a cache, through how many redirects. */
+export function loadOf(navigation: { type?: unknown; transferSize?: unknown; redirectCount?: unknown } | null | undefined): Pick<LoadNote, 'nav' | 'cached' | 'redirects'> {
+  const size = typeof navigation?.transferSize === 'number' ? navigation.transferSize : null;
+  return {
+    nav: typeof navigation?.type === 'string' ? navigation.type : '?',
+    cached: size === null ? null : size === 0,
+    redirects: typeof navigation?.redirectCount === 'number' ? navigation.redirectCount : null,
+  };
+}
+
+/** Where the notes are kept: the installed app's outlive it being started again; a browser tab's are the tab's own. */
+export function notesKeptAcrossStarts(env: { standalone?: boolean | null; displayModeStandalone?: boolean | null; androidApp?: boolean }): boolean {
+  return Boolean(env.standalone || env.displayModeStandalone || env.androidApp);
 }
 
 /** The notes as kept: never trusted (another version may have written them). */

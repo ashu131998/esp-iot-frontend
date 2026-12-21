@@ -11,6 +11,7 @@ import { AppLink } from '@/components/ui/app-link';
 import { Button } from '@/components/ui/button';
 import { TONE_DOT } from '@/components/ui/simple';
 import { AlertsApiError, alertsApi } from '@/lib/alerts-app/api';
+import { answeredAlready } from '@/lib/alerts-app/api-error';
 import { ALERTS_QUERY_KEY, alertQueryKey, asksQuestion, cameraOf, inboxQueryKey, optionsOf, severityTone, typeLabel } from '@/lib/alerts-app/model';
 import { alertWords, reasonWords } from '@/lib/alerts-app/view';
 import { useAppHref, useInboxPlant } from '@/lib/alerts-app/queries';
@@ -30,12 +31,7 @@ function readSentBy(client: QueryClient): Set<string> {
   return sent;
 }
 
-/** The answer an alert already has, from the server's refusal of a second one (HTTP 409); null otherwise. */
-export function answeredAlready(error: unknown): string | null {
-  if (!(error instanceof AlertsApiError) || error.status !== 409) return null;
-  const given = (error.body as { resolution?: unknown } | null)?.resolution;
-  return typeof given === 'string' && given.trim() !== '' ? given : null;
-}
+export { answeredAlready };
 
 /**
  * One alert: what happened, where and when, and the answers it asks for; a camera's, its picture and

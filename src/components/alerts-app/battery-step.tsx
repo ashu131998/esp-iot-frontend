@@ -7,7 +7,7 @@ import { AppSplash } from '@/components/alerts-app/app-gate';
 import { BrandMark } from '@/components/layout/brand-mark';
 import { Button } from '@/components/ui/button';
 import { LanguageToggle } from '@/components/ui/language-toggle';
-import { BATTERY_DONE_KEY, batteryStepNeeded, callNative, type NativeHello } from '@/lib/alerts-app/native';
+import { BATTERY_DONE_KEY, batterySettingsCall, batterySteps, batteryStepNeeded, callNative, type NativeHello } from '@/lib/alerts-app/native';
 import { useT } from '@/lib/i18n/context';
 
 function batteryDoneHere(): boolean {
@@ -47,7 +47,7 @@ export function BatteryFirst({ children }: { children: ReactNode }) {
   return (
     <BatteryStep
       maker={hello?.maker ?? 'other'}
-      onOpen={() => void callNative(hello?.autostart ? 'openAutostartSettings' : 'openBatterySettings')}
+      onOpen={() => void callNative(batterySettingsCall(hello))}
       onDone={() => {
         rememberBatteryDone();
         setDone(true);
@@ -56,31 +56,9 @@ export function BatteryFirst({ children }: { children: ReactNode }) {
   );
 }
 
-/** The maker's steps, in the person's language. */
-function useMakerSteps(maker: string): string[] {
-  const { t } = useT();
-  const open = t('Tap “Open settings” below.');
-  switch (maker) {
-    case 'xiaomi':
-      return [open, t('Turn on “Autostart” for FloorBeat Alerts.'), t('Then, in “Battery saver”, choose “No restrictions”.')];
-    case 'vivo':
-      return [open, t('Allow FloorBeat Alerts to start in the background.'), t('In “Battery”, allow FloorBeat Alerts high background power use.')];
-    case 'oppo':
-    case 'realme':
-    case 'oneplus':
-      return [open, t('Turn on “Auto launch” for FloorBeat Alerts.'), t('In “Battery usage”, turn on “Allow background activity”.')];
-    case 'samsung':
-      return [open, t('Open “Battery” and choose “Unrestricted”.'), t('Make sure FloorBeat Alerts is not in the “Sleeping apps” list.')];
-    case 'huawei':
-      return [open, t('In “App launch”, set FloorBeat Alerts to “Manage manually” and turn on all three switches.')];
-    default:
-      return [open, t('Open “Battery” and choose “Unrestricted” (or “Don’t optimise”).')];
-  }
-}
-
 export function BatteryStep({ maker, onOpen, onDone }: { maker: string; onOpen: () => void; onDone: () => void }) {
   const { t } = useT();
-  const steps = useMakerSteps(maker);
+  const steps = batterySteps(maker, t);
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col gap-5 px-4 py-8">
       <div className="flex items-center gap-3">

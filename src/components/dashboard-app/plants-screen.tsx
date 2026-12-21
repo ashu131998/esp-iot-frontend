@@ -20,13 +20,12 @@ import { imsApi, retryImsCall } from '@/lib/ims/api';
 import { qtyText } from '@/lib/ims/stock-view';
 import { useNavigate } from '@/lib/navigation-context';
 import { openPlant } from '@/lib/plant-switch';
-import { overallFigures, plantFigures, sumByUnit, type Plant } from '@/lib/plants';
+import { OVERALL_REFRESH_MS, overallFigures, plantFigures, sumByUnit, type Plant } from '@/lib/plants';
 import { currentShiftWindow } from '@/lib/shifts';
 import type { Shift } from '@/lib/types';
 import { cn, formatPercent } from '@/lib/utils';
 
-/** How often an Overall page asks again for each plant's figures. */
-export const OVERALL_REFRESH_MS = 60_000;
+export { OVERALL_REFRESH_MS } from '@/lib/plants';
 
 /** A plant with its shifts (lib/server/plants.ts): the dashboard's Overall figures are for each plant's own shift now. */
 export interface ShiftPlant extends Plant {

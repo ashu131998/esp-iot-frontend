@@ -9,13 +9,24 @@
  *
  * Pure: tested in lib/__tests__/plants.test.ts.
  */
-import type { AppTile } from '@/lib/dashboard-app';
-import { normalizeMachineStatus } from '@/lib/utils';
+import { appTiles, type AppTile } from '@/lib/dashboard-app';
+import { displayOf } from '@/lib/display';
+import { DEFAULT_SHIFTS } from '@/lib/shifts';
+import type { Factory, Shift } from '@/lib/types';
+import { normalizeMachineStatus } from '@/lib/machine-status';
 
 export interface Plant {
   factory_id: string;
   name: string;
 }
+
+/** A plant as an app's cards and Overall page need it: with its shifts (its figures are for its own shift now). */
+export interface AppPlant extends Plant {
+  shifts: Shift[];
+}
+
+/** How often an Overall page asks again for each plant's figures. */
+export const OVERALL_REFRESH_MS = 60_000;
 
 /** Whether a person has plants to choose between (a company's admin, a company of two or more plants). */
 export function isMultiPlant(plants: readonly Plant[] | null | undefined): boolean {
@@ -37,6 +48,32 @@ export function telHref(phone: string | null | undefined): string | null {
   const digits = raw.replace(/\D/g, '');
   if (digits.length < 6) return null;
   return `tel:${plus ? '+' : ''}${digits}`;
+}
+
+/**
+ * The person's plants that have `app` (our staff switch each app per plant), for its cards and Overall page, each
+ * with its shifts (the defaults for a plant that has none). `factories[i]` is plant i's factory; one that did not
+ * answer is left out.
+ */
+export function plantsWithApp(
+  all: readonly Plant[],
+  factories: readonly (Pick<Factory, 'shifts' | 'display' | 'features'> | null | undefined)[],
+  app: AppTile,
+): AppPlant[] {
+  return all.flatMap((p, i) => {
+    const factory = factories[i];
+    return factory && appTiles(displayOf(factory)).includes(app) ? [{ ...p, shifts: factory.shifts?.length ? factory.shifts : DEFAULT_SHIFTS }] : [];
+  });
+}
+
+/** The factory those pages are headed by (its company's name, its logo): the plant the session is at, else the first that answered. */
+export function headingFactory<F>(all: readonly Plant[], factories: readonly (F | null | undefined)[], sessionPlant: string): F | null {
+  return factories[all.findIndex((p) => p.factory_id === sessionPlant)] ?? factories.find(Boolean) ?? null;
+}
+
+/** The company's name as those pages show it: its company's, else the factory's own; '' without one. */
+export function companyNameOf(factory: { name?: string | null; company?: { name: string } | null } | null | undefined): string {
+  return factory?.company?.name ?? factory?.name ?? '';
 }
 
 const TILE_ORDER: AppTile[] = ['alerts', 'dashboard', 'stock', 'attendance'];

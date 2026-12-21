@@ -6,7 +6,7 @@ import { alertsApi } from './api';
 import { isIOS, isStandalone } from './install';
 import { callNative, inNativeApp, nativeAppVersion, onNativeEvent, type NativeHello } from './native';
 import { CHANNEL, OPEN_KEY, SETTINGS_CACHE, appPage, elsewhere, openTarget } from './open';
-import { pushState, pushSupport, subscriptionBody, urlBase64ToUint8Array, type PushState, type PushSupport } from './push';
+import { nativePushState, pushState, pushSupport, subscriptionBody, urlBase64ToUint8Array, type PushState, type PushSupport } from './push';
 import type { PushKey } from './types';
 
 export const SW_PATH = '/alerts-sw.js';
@@ -122,11 +122,7 @@ function pageLocale(): 'en' | 'hi' | 'gu' {
 
 /** The app's notifications as the switch's state: on only when allowed and the app can be pushed (its Firebase project). */
 async function nativeState(): Promise<PushState> {
-  const hello = await callNative<NativeHello>('hello');
-  if (!hello) return 'unsupported';
-  if (hello.notifications === 'blocked') return 'blocked';
-  if (hello.notifications !== 'on') return 'off';
-  return hello.push ? 'on' : 'server-off';
+  return nativePushState(await callNative<NativeHello>('hello'));
 }
 
 /** This phone's Firebase installation (its FID); null outside the app or before Firebase has one. */

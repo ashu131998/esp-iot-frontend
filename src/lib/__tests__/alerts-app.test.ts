@@ -9,7 +9,9 @@ import { isIOS, isIOSSafari, isStandalone, platformOf } from '@/lib/alerts-app/i
 import {
   afterSignIn, appBase, appPageOf, appPath, asksQuestion, cameraOf, dayKeyOf, dayLabel, factoriesIn, groupAlerts, optionsOf, severityTone, tabActive, titleOf, typeLabel, whereLabel,
 } from '@/lib/alerts-app/model';
-import { notificationsStep, pushState, pushSupport, subscriptionBody, urlBase64ToUint8Array } from '@/lib/alerts-app/push';
+import { batterySettingsCall, batterySteps } from '@/lib/alerts-app/native';
+import { nativePushState, notificationsStep, notificationsStepWords, pushState, pushSupport, subscriptionBody, urlBase64ToUint8Array } from '@/lib/alerts-app/push';
+import { englishTranslator } from '@/lib/i18n/translate';
 import type { MyAlert } from '@/lib/alerts-app/types';
 import { alertsAppHost, isAlertsAppHost, isFactorySubdomain } from '@/lib/hosts';
 
@@ -302,5 +304,43 @@ describe('which phone this is', () => {
     expect(isStandalone({ displayModeStandalone: true })).toBe(true);
     expect(isStandalone({ navigatorStandalone: false, displayModeStandalone: false })).toBe(false);
     expect(isStandalone({})).toBe(false);
+  });
+});
+
+describe('the Android app\'s notifications (its own permission and Firebase, the 3.0.1 bridge and the 4.0.0 app alike)', () => {
+  const hello = (notifications: 'on' | 'off' | 'blocked', push = true) => ({ notifications, push });
+
+  it('is on only when allowed and the app can be pushed', () => {
+    expect(nativePushState(hello('on'))).toBe('on');
+    expect(nativePushState(hello('off'))).toBe('off');
+    expect(nativePushState(hello('blocked'))).toBe('blocked');
+    expect(nativePushState(hello('on', false))).toBe('server-off');   // a build without its Firebase project
+    expect(nativePushState(null)).toBe('unsupported');
+  });
+
+  it('says each step in words, the phone\'s own way to Settings', () => {
+    const t = englishTranslator.t;
+    expect(notificationsStepWords('turn-on', 'android', t).title).toBe('Turn on notifications');
+    expect(notificationsStepWords('blocked', 'android', t).steps[0]).toBe('Open your phone’s Settings, then “Apps”, then “FloorBeat Alerts”.');
+    expect(notificationsStepWords('blocked', 'iphone', t).steps).toHaveLength(4);
+    expect(notificationsStepWords('update', 'iphone', t).title).toBe('Update your iPhone');
+    expect(notificationsStepWords('update', 'android', t).title).toBe('Update Chrome');
+  });
+
+  it('gives each phone maker its own battery steps, "Open settings" first', () => {
+    const t = englishTranslator.t;
+    for (const maker of ['xiaomi', 'vivo', 'oppo', 'realme', 'oneplus', 'samsung', 'huawei', 'google', 'other']) {
+      expect(batterySteps(maker, t)[0]).toBe('Tap “Open settings” below.');
+    }
+    expect(batterySteps('xiaomi', t)[1]).toBe('Turn on “Autostart” for FloorBeat Alerts.');
+    expect(batterySteps('realme', t)).toEqual(batterySteps('oppo', t));
+    expect(batterySteps('huawei', t)).toHaveLength(2);
+    expect(batterySteps('google', t)[1]).toBe('Open “Battery” and choose “Unrestricted” (or “Don’t optimise”).');
+  });
+
+  it('opens the maker\'s own screen when the phone has one, else the app\'s settings', () => {
+    expect(batterySettingsCall({ autostart: true })).toBe('openAutostartSettings');
+    expect(batterySettingsCall({ autostart: false })).toBe('openBatterySettings');
+    expect(batterySettingsCall(null)).toBe('openBatterySettings');
   });
 });

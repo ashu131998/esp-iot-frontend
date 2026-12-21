@@ -6,16 +6,11 @@ import { useCallback } from 'react';
 
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import { displayOf, isShown, pageOn } from '@/lib/display';
 
 import { alertsApi } from './api';
-import { appBase, inboxPlant, inboxQueryKey } from './model';
+import { INBOX_REFRESH_MS, appBase, inboxPlant, inboxQueryKey, stopsTab, type StopsTab } from './model';
 
-/**
- * The inbox: refreshed when a push arrives (shell.tsx), when the app comes to the front, and every
- * 20 seconds while it is on screen, so a push whose word to the page went missing still shows soon.
- */
-export const INBOX_REFRESH_MS = 20_000;
+export { INBOX_REFRESH_MS };
 
 /** The plant the inbox is for (model.ts inboxPlant): a company's admin inside the FloorBeat app; else none. */
 export function useInboxPlant(): string | null {
@@ -56,14 +51,10 @@ export function useAppFactory(factoryId: string | null) {
  * `show` is true for an admin from the first draw (the tab never pops in); it goes only once the factory's
  * switches are here and say no.
  */
-export function useStopsTab(): { factoryId: string | null; show: boolean; allowed: boolean | null } {
+export function useStopsTab(): StopsTab {
   const { user, canWriteFactory } = useAuth();
   // the factory the session is at (a company's admin: the plant they are at now)
   const factoryId = user?.factory_id ?? null;
   const factory = useAppFactory(canWriteFactory ? factoryId : null);
-  if (!canWriteFactory || !factoryId) return { factoryId, show: false, allowed: canWriteFactory ? null : false };
-  if (!factory.data) return { factoryId, show: true, allowed: null };
-  const display = displayOf(factory.data);
-  const allowed = pageOn(display, 'alerts') && isShown(display, 'alerts.downtime');
-  return { factoryId, show: allowed, allowed };
+  return stopsTab(canWriteFactory, factoryId, factory.data);
 }

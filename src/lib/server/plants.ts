@@ -3,18 +3,12 @@ import 'server-only';
 import { redirect } from 'next/navigation';
 
 import { logoUrl } from '@/lib/branding';
-import { APP_HOME, TILE_HREF, appTiles, type AppTile } from '@/lib/dashboard-app';
-import { displayOf } from '@/lib/display';
-import { isMultiPlant, type Plant } from '@/lib/plants';
+import { APP_HOME, TILE_HREF, type AppTile } from '@/lib/dashboard-app';
+import { companyNameOf, headingFactory, isMultiPlant, plantsWithApp, type AppPlant } from '@/lib/plants';
 import { serverApi } from '@/lib/server-api';
 import { sessionUser } from '@/lib/server/session-user';
-import { DEFAULT_SHIFTS } from '@/lib/shifts';
-import type { Shift } from '@/lib/types';
 
-/** A plant as an app's cards and Overall page need it: with its shifts (its figures are for its own shift now). */
-export interface AppPlant extends Plant {
-  shifts: Shift[];
-}
+export type { AppPlant } from '@/lib/plants';
 
 /**
  * A client with several plants, for an app's page of plant cards and its Overall page (the owner, 2026-12-20): the
@@ -29,15 +23,11 @@ export async function companyPlants(app: AppTile): Promise<{ plants: AppPlant[];
   const all = answer?.plants ?? [];
   if (!isMultiPlant(all)) redirect(TILE_HREF[app]);
   const factories = await Promise.all(all.map((p) => serverApi.factory(p.factory_id).catch(() => null)));
-  const plants = all.flatMap((p, i) => {
-    const factory = factories[i];
-    return factory && appTiles(displayOf(factory)).includes(app) ? [{ ...p, shifts: factory.shifts?.length ? factory.shifts : DEFAULT_SHIFTS }] : [];
-  });
-  const own = factories[all.findIndex((p) => p.factory_id === sessionPlant)] ?? factories.find(Boolean) ?? null;
+  const own = headingFactory(all, factories, sessionPlant);
   return {
-    plants,
+    plants: plantsWithApp(all, factories, app),
     sessionPlant,
-    companyName: own?.company?.name ?? own?.name ?? '',
+    companyName: companyNameOf(own),
     logoSrc: own ? logoUrl(own.factory_id, own.branding) : null,
   };
 }

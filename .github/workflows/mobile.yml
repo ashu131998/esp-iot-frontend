@@ -1,0 +1,60 @@
+name: Phone app (mobile/)
+
+# The FloorBeat app for Android (React Native + Expo, mobile/): its typecheck and unit tests, on every change to it or
+# to the website's shared rules and words it imports (src/lib). Building, signing and releasing stay on the computer
+# that has the signing key (mobile/README.md).
+on:
+  push:
+    branches: [main, staging, develop]
+    paths:
+      - 'mobile/**'
+      - 'src/lib/**'
+      - '.github/workflows/mobile.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'mobile/**'
+      - 'src/lib/**'
+      - '.github/workflows/mobile.yml'
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Typecheck and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+
+      # The same npm as the lock file's (the website's pin, feedback: npm 11 toolchain).
+      - name: Pin npm
+        run: npm install -g npm@11.12.1
+
+      # The typecheck reads the website's shared files (src/lib), whose own imports (react, next, date-fns…) are the
+      # website's packages: installed as on a developer's computer.
+      - name: Install the website's dependencies
+        working-directory: .
+        run: npm ci
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Unit tests
+        run: npx jest --ci

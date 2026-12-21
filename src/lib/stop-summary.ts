@@ -5,7 +5,7 @@
  * own small rules: which day is chosen, the one sentence to read first, shares of the stopped time.
  * Pure: tested in lib/__tests__/stop-summary.test.ts.
  */
-import type { Tone } from '@/components/ui/simple';
+import type { Tone } from '@/lib/tone';
 import { APP_TZ } from '@/lib/shifts';
 import type { DowntimeReport } from '@/lib/types';
 

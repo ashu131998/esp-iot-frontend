@@ -7,6 +7,8 @@
  * pure; the calls are tested with a stand-in app (lib/__tests__/alerts-app-native.test.ts). The
  * notification switch (push-client.ts) asks the app instead of the browser here.
  */
+import type { Translate } from '@/lib/i18n/translate';
+
 export type NativeNotifications = 'on' | 'off' | 'blocked';
 
 /** What the app says about itself and the phone (Bridge.kt "hello"). */
@@ -41,6 +43,32 @@ export const BATTERY_DONE_KEY = 'fb-alerts-battery-done';
 export function batteryStepNeeded(hello: NativeHello | null | undefined, done: boolean): boolean {
   if (!hello || done) return false;
   return !hello.unrestricted || hello.autostart;
+}
+
+/** The battery set-up's "Open settings": the maker's own "start on its own" screen when the phone has one, else the app's page in Settings. */
+export function batterySettingsCall(hello: Pick<NativeHello, 'autostart'> | null | undefined): 'openAutostartSettings' | 'openBatterySettings' {
+  return hello?.autostart ? 'openAutostartSettings' : 'openBatterySettings';
+}
+
+/** The battery set-up's steps for the phone's maker (PhoneMaker.kt's families), in the person's language. */
+export function batterySteps(maker: string, t: Translate): string[] {
+  const open = t('Tap “Open settings” below.');
+  switch (maker) {
+    case 'xiaomi':
+      return [open, t('Turn on “Autostart” for FloorBeat Alerts.'), t('Then, in “Battery saver”, choose “No restrictions”.')];
+    case 'vivo':
+      return [open, t('Allow FloorBeat Alerts to start in the background.'), t('In “Battery”, allow FloorBeat Alerts high background power use.')];
+    case 'oppo':
+    case 'realme':
+    case 'oneplus':
+      return [open, t('Turn on “Auto launch” for FloorBeat Alerts.'), t('In “Battery usage”, turn on “Allow background activity”.')];
+    case 'samsung':
+      return [open, t('Open “Battery” and choose “Unrestricted”.'), t('Make sure FloorBeat Alerts is not in the “Sleeping apps” list.')];
+    case 'huawei':
+      return [open, t('In “App launch”, set FloorBeat Alerts to “Manage manually” and turn on all three switches.')];
+    default:
+      return [open, t('Open “Battery” and choose “Unrestricted” (or “Don’t optimise”).')];
+  }
 }
 
 // ── the bridge ───────────────────────────────────────────────────────────────────────────────────

@@ -7,8 +7,8 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    // marketing/ is a separate Worker with its own package and test run.
-    exclude: ['**/node_modules/**', 'marketing/**'],
+    // marketing/ is a separate Worker, mobile/ the phone app (React Native): each has its own package and test run.
+    exclude: ['**/node_modules/**', 'marketing/**', 'mobile/**'],
     coverage: {
       provider: 'v8',
       include: ['src/lib/**'],

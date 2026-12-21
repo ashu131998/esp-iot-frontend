@@ -8,7 +8,9 @@ import { cn } from '@/lib/utils';
  * line, a few big numbers, and grouped lists of tappable rows.
  */
 
-export type Tone = 'good' | 'warn' | 'bad' | 'idle';
+import type { Tone } from '@/lib/tone';
+
+export type { Tone };
 
 export const TONE_DOT: Record<Tone, string> = {
   good: 'bg-emerald-500',

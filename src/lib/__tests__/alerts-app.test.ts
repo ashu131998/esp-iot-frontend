@@ -10,7 +10,7 @@ import {
   afterSignIn, appBase, appPageOf, appPath, asksQuestion, cameraOf, dayKeyOf, dayLabel, factoriesIn, groupAlerts, optionsOf, severityTone, tabActive, titleOf, typeLabel, whereLabel,
 } from '@/lib/alerts-app/model';
 import { batterySettingsCall, batterySteps } from '@/lib/alerts-app/native';
-import { nativePushState, notificationsStep, notificationsStepWords, pushState, pushSupport, subscriptionBody, urlBase64ToUint8Array } from '@/lib/alerts-app/push';
+import { nativePushState, notificationsStep, notificationsStepWords, pushState, pushSupport, showsApp, subscriptionBody, urlBase64ToUint8Array } from '@/lib/alerts-app/push';
 import { englishTranslator } from '@/lib/i18n/translate';
 import type { MyAlert } from '@/lib/alerts-app/types';
 import { alertsAppHost, isAlertsAppHost, isFactorySubdomain } from '@/lib/hosts';
@@ -342,5 +342,13 @@ describe('the Android app\'s notifications (its own permission and Firebase, the
     expect(batterySettingsCall({ autostart: true })).toBe('openAutostartSettings');
     expect(batterySettingsCall({ autostart: false })).toBe('openBatterySettings');
     expect(batterySettingsCall(null)).toBe('openBatterySettings');
+  });
+});
+
+describe('which steps show the app itself (2026-12-21: never an empty splash while the phone is looked at)', () => {
+  it('ringing, and while it is still being looked at; only a phone found not to ring is held back', () => {
+    expect(showsApp('app')).toBe(true);
+    expect(showsApp('checking')).toBe(true);
+    for (const step of ['turn-on', 'blocked', 'update'] as const) expect(showsApp(step), step).toBe(false);
   });
 });

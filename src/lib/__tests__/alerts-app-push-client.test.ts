@@ -20,6 +20,7 @@ const {
   KEY_WAIT_MS, LATE, PHONE_WAIT_MS, SW_PATH, SW_SCOPE, TURN_ON_WAIT_MS, atWorkerScope, currentState, forgetServerKey, forgetWorker, keepSubscriptionFresh,
   moveOffPages, registerWorker, subscribedHere, tellWorkerLocale, turnOff, turnOn, within,
 } = await import('@/lib/alerts-app/push-client');
+const { AlertsApiError } = await import('@/lib/alerts-app/api-error');
 
 const IPHONE_HOME_SCREEN = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
 const SUBSCRIPTION = { endpoint: 'https://web.push.apple.com/abc', unsubscribe: vi.fn(async () => true), toJSON: () => ({ endpoint: 'https://web.push.apple.com/abc', keys: { p256dh: 'p', auth: 'a' } }) };
@@ -65,7 +66,7 @@ function iphone({ permission = 'default', subscribed = false, push = true, faili
       }),
     },
   };
-  const oldSubscription = {
+  const oldSubscription: { endpoint: string; options?: { applicationServerKey: ArrayBuffer | null }; unsubscribe: () => Promise<boolean>; toJSON: () => unknown } = {
     endpoint: OLD_ENDPOINT,
     unsubscribe: vi.fn(async () => {
       calls.push('old subscription ended');
@@ -114,7 +115,7 @@ function iphone({ permission = 'default', subscribed = false, push = true, faili
     calls.push(`the server forgets ${endpoint}`);
     return { removed: true };
   });
-  return { calls, notification, reg, oldReg, worker };
+  return { calls, notification, reg, oldReg, oldSubscription, worker };
 }
 
 beforeEach(() => { forgetServerKey(); forgetWorker(); });
@@ -511,6 +512,41 @@ describe('a phone set up while the worker was over every page is moved off them,
     await turnOff();
     expect(calls.indexOf('old registration removed')).toBeLessThan(calls.indexOf('the server forgets https://web.push.apple.com/abc'));
     expect(SUBSCRIPTION.unsubscribe).toHaveBeenCalled();
+  });
+
+  it('nobody signed in (the sign-in page; the server answers 401): subscribed in the new place with the old subscription\'s own key, the old one goes, and the app opens', async () => {
+    const { calls, reg, oldReg, oldSubscription } = iphone({ permission: 'granted', old: 'ringing' });
+    const ownKey = new Uint8Array([4, 1, 2, 3]).buffer;
+    oldSubscription.options = { applicationServerKey: ownKey };
+    api.subscribe.mockRejectedValueOnce(new AlertsApiError('Not authenticated', 401));
+    api.unsubscribe.mockRejectedValueOnce(new AlertsApiError('Not authenticated', 401));
+    expect(await moveOffPages()).toEqual({ result: 'moved' });
+    expect(api.key).not.toHaveBeenCalled();   // the server's key is not needed, nor could it be had
+    expect(reg.pushManager.subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: ownKey });
+    expect(calls).toEqual(['subscribe', 'old subscription ended', 'old registration removed']);
+    expect(oldReg.unregister).toHaveBeenCalledTimes(1);
+    // signed in again (the home screen, another page load): the subscription made then is what the server is sent
+    forgetWorker();
+    await keepSubscriptionFresh();
+    expect(api.subscribe).toHaveBeenLastCalledWith({ endpoint: 'https://web.push.apple.com/abc', keys: { p256dh: 'p', auth: 'a' } });
+  });
+
+  it('nobody signed in and the old subscription not giving its key: kept (the server\'s key cannot be had)', async () => {
+    const { oldReg, oldSubscription } = iphone({ permission: 'granted', old: 'ringing' });
+    oldSubscription.options = { applicationServerKey: null };
+    api.key.mockRejectedValueOnce(new AlertsApiError('Not authenticated', 401));
+    expect(await moveOffPages()).toEqual({ result: 'kept', reason: 'Not authenticated' });
+    expect(oldReg.unregister).not.toHaveBeenCalled();
+  });
+
+  it('the server refusing the new subscription any other way (403, 500): the old one stays', async () => {
+    for (const status of [403, 500]) {
+      forgetWorker();
+      const { oldReg } = iphone({ permission: 'granted', old: 'ringing' });
+      api.subscribe.mockRejectedValueOnce(new AlertsApiError(`refused ${status}`, status));
+      expect(await moveOffPages(), String(status)).toEqual({ result: 'kept', reason: `refused ${status}` });
+      expect(oldReg.unregister).not.toHaveBeenCalled();
+    }
   });
 
   it('a phone that will not let the old registration go: said as kept (its subscription is in the new place by then, so it rings)', async () => {

@@ -79,11 +79,15 @@ export function plantTitle(factory: { name?: string | null; company?: { name: st
 }
 
 /**
- * The home screen's title: a client with several plants by its organisation's name (the home screen is every plant's),
- * one plant by its heading (plantTitle). Our staff, who opened one factory among many, see that factory's heading too.
+ * The home screen's title: the client's organisation alone, with one plant or several (the owner, 2026-12-21: "this
+ * page is main page, here only organisation name - Inani Marbels should come, in both the cases where only one or more
+ * than one plant is there"); a factory under no organisation by its own name. Inside an app the plant's heading stays
+ * (plantTitle). Our staff, who opened one factory among many, see that factory's heading: the organisation alone would
+ * not say which of its plants they opened.
  */
-export function homeTitle(factory: { name?: string | null; company?: { name: string } | null }, factoryId: string, { multi = false }: { multi?: boolean } = {}): string {
-  if (multi && factory.company?.name) return factory.company.name;
+export function homeTitle(factory: { name?: string | null; company?: { name: string } | null }, factoryId: string, { staff = false }: { staff?: boolean } = {}): string {
+  const org = factory.company?.name?.trim();
+  if (org && !staff) return org;
   return plantTitle(factory, factoryId);
 }
 

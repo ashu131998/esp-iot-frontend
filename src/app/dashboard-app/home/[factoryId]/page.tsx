@@ -52,7 +52,7 @@ export default async function AppHomePage({ params }: { params: Promise<{ factor
   const screen = (
     <AppHomeScreen
       factoryId={factoryId}
-      factoryName={homeTitle(factory, factoryId, { multi })}
+      factoryName={homeTitle(factory, factoryId, { staff })}
       logoSrc={logoUrl(factoryId, factory.branding)}
       tiles={tiles}
       staff={staff}

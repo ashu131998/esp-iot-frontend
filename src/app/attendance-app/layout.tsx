@@ -1,4 +1,5 @@
 import type { Viewport } from 'next';
+import { APP_VIEWPORT } from '@/lib/viewport';
 
 /**
  * The Team app: attendance from the fingerprint terminal at the gate and the factory's workers, a part of the
@@ -6,12 +7,8 @@ import type { Viewport } from 'next';
  * our staff's /factories/<id>/attendance). It has no address, name or sign-in of its own: the FloorBeat app's
  * name, icon and manifest are the root layout's.
  */
-export const viewport: Viewport = {
-  width: 'device-width',
-  initialScale: 1,
-  viewportFit: 'cover',
-  themeColor: '#ffffff',
-};
+// Fixed like a native app's: never zoomed (lib/viewport.ts).
+export const viewport: Viewport = { ...APP_VIEWPORT, themeColor: '#ffffff' };
 
 export default function TeamAppLayout({ children }: { children: React.ReactNode }) {
   return <div className="min-h-dvh bg-background text-foreground">{children}</div>;

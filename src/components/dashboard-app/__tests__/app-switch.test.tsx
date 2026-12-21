@@ -123,3 +123,10 @@ describe('the cover', () => {
     expect(out).toContain('Alerts');
   });
 });
+
+describe('the home screen on its way (app/dashboard-app/home/[factoryId]/loading.tsx)', () => {
+  it('its tiles\' shape, the same as a tap to it shows', async () => {
+    const { default: AppHomeLoading } = await import('@/app/dashboard-app/home/[factoryId]/loading');
+    expect(html(<AppHomeLoading />)).toBe(html(<AppSkeleton app="home" />));
+  });
+});

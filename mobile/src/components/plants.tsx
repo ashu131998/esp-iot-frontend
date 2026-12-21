@@ -5,17 +5,21 @@
  * for a plant (another plant moves the session there first: lib/plant-switch.ts, under the app's skeleton).
  */
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { ChevronRight, Factory as FactoryIcon } from 'lucide-react-native';
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { TILE_HREF, type AppTile } from '@/lib/dashboard-app';
 import type { Plant } from '@/lib/plants';
 
 import { useT } from '~/lib/i18n';
-import { INSTANT_PARAM } from '~/lib/links';
+import { inboxAhead } from '~/lib/alerts';
+import { openInPlace } from '~/lib/in-place';
+import { mark } from '~/lib/perf';
 import { switchPlant } from '~/lib/plant-switch';
+import { useSession } from '~/lib/session';
 import { colors, radius, text } from '~/lib/theme';
 
 import { FactoryLogo } from './factory-logo';
@@ -94,15 +98,25 @@ export function OverallSkeleton() {
   );
 }
 
+/** How long the cover stays after the app was pushed over it: until the app is surely on top. */
+const COVER_AFTER_MS = 600;
+
 /**
  * Opening an app for a plant from a card or a row: at once for the plant the session is at; for another, the app's
- * skeleton covers the screen while the session moves there. `failed`: the plant could not be opened.
+ * own skeleton covers the screen while the session moves there (lib/plant-switch.ts), then the app appears in place,
+ * without sliding in (lib/in-place.ts): one skeleton, then the app (the owner, 2026-12-21: "double skeleton", "after a
+ * swipe right flash, making me feel that 2 screens are there"). For Alerts the cover is the Alerts screen itself as it
+ * looks before its alerts are here, and that plant's alerts are asked for meanwhile. `plants`: for the plant's name on
+ * the cover. `failed`: the plant could not be opened.
  */
-export function useOpenPlant(app: AppTile, sessionPlant: string | null) {
+export function useOpenPlant(app: AppTile, sessionPlant: string | null, plants: readonly { factory_id: string; name: string }[] = []) {
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const session = useSession();
   const [opening, setOpening] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const href = TILE_HREF[app] as Href;
+  const user = session.status === 'in' ? session.user : null;
   const open = (plantId: string) => {
     if (opening) return;
     setFailed(false);
@@ -111,25 +125,44 @@ export function useOpenPlant(app: AppTile, sessionPlant: string | null) {
       return;
     }
     setOpening(plantId);
+    mark('plant tap');
+    // The plant's alerts are asked for now, while the session moves there: the inbox finds them on their way (or here).
+    if (app === 'alerts') void inboxAhead(queryClient, user, plantId).then(() => mark('inbox ahead'));
     switchPlant(plantId)
-      // In place (no slide): the cover below is already the app's own skeleton, so it turns into the app, one skeleton
-      // (the owner, 2026-12-21: "double skeleton"). The cover stays until the app is on top of it (it goes when this
-      // screen shows again): taken away at once, the cards flashed between the two.
-      .then(() => router.push({ pathname: href as string, params: { [INSTANT_PARAM]: '1' } } as Href))
+      .then(() => {
+        mark('plant moved');
+        if (!here.current) return;   // the person went back meanwhile: nothing opens over where they are now
+        openInPlace();
+        router.push(href);
+      })
       .catch(() => {
         setFailed(true);
         setOpening(null);
       });
   };
-  // Back on this screen (from the app it opened): the cover is gone.
+  // The cover stays until the app is on top of it (taken away at once, the cards flashed between the two), and is
+  // gone well before anyone comes back to this screen.
+  const here = useRef(false);
+  const uncover = useRef<ReturnType<typeof setTimeout> | null>(null);
   useFocusEffect(
     useCallback(() => {
+      here.current = true;
+      if (uncover.current) clearTimeout(uncover.current);
       setOpening(null);
+      return () => {
+        here.current = false;
+        uncover.current = setTimeout(() => setOpening(null), COVER_AFTER_MS);
+      };
     }, []),
   );
+  useEffect(() => () => {
+    if (uncover.current) clearTimeout(uncover.current);
+  }, []);
   const cover = opening ? (
     <View style={StyleSheet.absoluteFill} accessibilityState={{ busy: true }}>
-      {app === 'alerts' ? <AlertsCoverSkeleton /> : <WebCoverSkeleton />}
+      {app === 'alerts'
+        ? <AlertsCoverSkeleton plantId={opening} plant={plants.find((p) => p.factory_id === opening)?.name ?? null} />
+        : <WebCoverSkeleton />}
     </View>
   ) : null;
   return { open, opening, failed, cover };

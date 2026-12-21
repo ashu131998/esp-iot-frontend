@@ -116,9 +116,15 @@ describe('a plant\'s heading (2026-12-20: "Inani marbels - Main plant ... do str
     expect(plantTitle({ name: null, company: INANI }, 'inani-marbles')).toBe('Inani Marbles - inani-marbles');
   });
 
-  it('the home screen: a client with several plants by its organisation; one plant by its heading', () => {
-    expect(homeTitle({ name: 'Demo Textile Mill', company: { name: 'Demo Textiles' } }, 'factory-01', { multi: true })).toBe('Demo Textiles');
-    expect(homeTitle({ name: 'Main Plant', company: INANI }, 'inani-marbles')).toBe('Inani Marbles - Main Plant');
+  it('the home screen: the organisation alone, with one plant or several; our staff see which plant', () => {
+    // the main page: the organisation alone, with several plants or one (the owner, 2026-12-21)
+    expect(homeTitle({ name: 'Demo Textile Mill', company: { name: 'Demo Textiles' } }, 'factory-01')).toBe('Demo Textiles');
+    expect(homeTitle({ name: 'Main Plant', company: INANI }, 'inani-marbles')).toBe('Inani Marbles');
+    expect(homeTitle({ name: 'Main Plant', company: { name: '  Inani Marbles ' } }, 'inani-marbles')).toBe('Inani Marbles');
+    // no organisation: the factory's own name
     expect(homeTitle({ name: 'Shree Mills', company: null }, 'shree-mills')).toBe('Shree Mills');
+    expect(homeTitle({ name: 'Shree Mills', company: { name: ' ' } }, 'shree-mills')).toBe('Shree Mills');
+    // our staff, who opened one plant among many: which plant it is
+    expect(homeTitle({ name: 'Main Plant', company: INANI }, 'inani-marbles', { staff: true })).toBe('Inani Marbles - Main Plant');
   });
 });

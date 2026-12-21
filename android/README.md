@@ -1,4 +1,9 @@
-# FloorBeat for Android
+# FloorBeat for Android (Kotlin, up to 3.0.1)
+
+> **Replaced by `../mobile/` (FloorBeat 4.0.0, React Native + Expo, 2026-12-21)**, an update of this app (the same
+> package and key). This folder is kept for reference: its push code moved to `mobile/modules/floorbeat-native`. The
+> download is no longer in `marketing/public/downloads/`; it is served from R2 (`marketing/src/downloads.ts`), and
+> 3.0.1 stays there as floorbeat.in/downloads/floorbeat-3.0.1.apk.
 
 One native Android app (Kotlin), package `in.floorbeat.alerts`, version 3.0.1: the factory's **alerts**,
 its **dashboard** and its **stock** (FloorBeat IMS) behind a home screen with a tile for each (the owner,

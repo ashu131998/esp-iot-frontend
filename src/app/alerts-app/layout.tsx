@@ -5,6 +5,7 @@ import { AppGate } from '@/components/alerts-app/app-gate';
 import { SwBoot } from '@/components/alerts-app/sw-boot';
 import { webAppInstallable } from '@/lib/alerts-app/install';
 import { isDashboardAppHost } from '@/lib/hosts';
+import { APP_VIEWPORT } from '@/lib/viewport';
 
 /** Inside the FloorBeat app (dashboard.floorbeat.in/inbox): these are its Alerts, not a separate app. */
 async function inFloorBeatApp(): Promise<boolean> {
@@ -35,12 +36,8 @@ export async function generateMetadata(): Promise<Metadata> {
   return webAppInstallable(userAgent) ? { ...METADATA, manifest: '/alerts-app.webmanifest' } : METADATA;
 }
 
-export const viewport: Viewport = {
-  width: 'device-width',
-  initialScale: 1,
-  viewportFit: 'cover',
-  themeColor: '#ffffff',
-};
+// Fixed like a native app's: never zoomed (lib/viewport.ts).
+export const viewport: Viewport = { ...APP_VIEWPORT, themeColor: '#ffffff' };
 
 export default async function AlertsAppLayout({ children }: { children: React.ReactNode }) {
   // Inside the FloorBeat app, which opens in a browser too, the pages open where they are; the app ringing is

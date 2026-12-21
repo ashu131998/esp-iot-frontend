@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
 
+import { NoZoom } from '@/components/no-zoom';
 import { AuthProvider } from '@/lib/auth-context';
 import type { AuthUser } from '@/lib/auth-types';
 import { LocaleProvider } from '@/lib/i18n/context';
@@ -38,6 +39,7 @@ export function Providers({
     <LocaleProvider locale={locale} messages={messages}>
       <QueryClientProvider client={client}>
         <RouterTransitionProvider>
+          <NoZoom />
           <AuthProvider initialUser={initialUser}>{children}</AuthProvider>
         </RouterTransitionProvider>
       </QueryClientProvider>

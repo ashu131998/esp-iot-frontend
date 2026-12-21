@@ -26,6 +26,9 @@
     // dashboard.floorbeat.in, where everyone signs in (src/redirect.ts appHome).
     "FACTORY_HOST_SUFFIX": ".floorbeat.in"
   },
+  // The Android app's downloads (src/downloads.ts): too big for an asset (a Worker's are 25 MiB at most). Bindings are
+  // not inherited: each environment below names the bucket too.
+  "r2_buckets": [{ "binding": "DOWNLOADS", "bucket_name": "floorbeat-downloads" }],
   "observability": {
     "enabled": true
   },
@@ -41,7 +44,8 @@
         "STAFF_ORIGIN": "https://stage-ops.floorbeat.in",
         "FACTORY_HOST_SUFFIX": ".stage.floorbeat.in",
         "NON_PRODUCTION": "true"
-      }
+      },
+      "r2_buckets": [{ "binding": "DOWNLOADS", "bucket_name": "floorbeat-downloads" }]
     },
     "dev": {
       "name": "floorbeat-site-dev",
@@ -54,7 +58,8 @@
         "STAFF_ORIGIN": "https://dev-ops.floorbeat.in",
         "FACTORY_HOST_SUFFIX": ".dev.floorbeat.in",
         "NON_PRODUCTION": "true"
-      }
+      },
+      "r2_buckets": [{ "binding": "DOWNLOADS", "bucket_name": "floorbeat-downloads" }]
     }
   }
 }

@@ -63,7 +63,12 @@ as Firebase would: `adb shell am broadcast -a floorbeat.alerts.DEBUG_PUSH -p in.
    `esp-intro/keys/android/`; never committed) and `google-services.json`. A release without the key fails on purpose.
 3. `npx expo prebuild --platform android --clean`, then `cd android && ./gradlew assembleRelease bundleRelease`
    (production: no `FLOORBEAT_ENV`).
-4. The `.apk` goes to `marketing/public/downloads/floorbeat.apk`; keep the `.apk` and `.aab` with the key.
+4. The download (floorbeat.in/downloads/floorbeat.apk) is served from the R2 bucket `floorbeat-downloads` (an APK of
+   35 MB is over the 25 MiB a Worker's static file may be): upload it under its version's name, then point the alias at
+   it in `../marketing/src/downloads.ts` (`CURRENT_APK`) and push:
+   `cd ../marketing && npx wrangler r2 object put floorbeat-downloads/floorbeat-<version>.apk --file … --content-type application/vnd.android.package-archive --remote`.
+   Every release stays there by its own name (floorbeat.in/downloads/floorbeat-4.0.0.apk). Keep the `.apk` and `.aab`
+   with the key in `esp-intro/keys/android/releases/`.
 
 ## Over-the-air updates (everything that is JavaScript)
 

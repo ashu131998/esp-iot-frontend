@@ -67,10 +67,49 @@ export async function registerWorker(): Promise<ServiceWorkerRegistration | null
   }
 }
 
-async function readyWorker(): Promise<ServiceWorkerRegistration | null> {
-  const reg = await registerWorker();
-  if (!reg) return null;
-  return navigator.serviceWorker.ready;
+/**
+ * How long the phone gets to say whether it is set to ring (its service worker ready, its subscription read) before
+ * the app goes on without the answer. An iPhone's Home Screen app sometimes never gets one: the service worker never
+ * says it is ready, and anything that waited for it waited for ever (the owner, 2026-12-21: "when i just open pwa
+ * app, im stuck in never ending white screen").
+ */
+export const PHONE_WAIT_MS = 3000;
+/** The same for the server's key while the app opens (the request itself gives up later, at its own limit). */
+export const KEY_WAIT_MS = 5000;
+/** And for a tap on "Turn on notifications": the person is waiting for it, so longer; then it says it could not. */
+export const TURN_ON_WAIT_MS = 15000;
+
+/** No answer within the time given. */
+export const LATE = Symbol('late');
+export type Late = typeof LATE;
+
+/** `promise`'s answer (or its failure), or LATE when neither has come within `ms`. The promise is left to itself. */
+export function within<T>(promise: Promise<T>, ms: number): Promise<T | Late> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(LATE), ms);
+    promise.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (error) => { clearTimeout(timer); reject(error); },
+    );
+  });
+}
+
+/** The worker once it is ready: null where there is none; LATE when the phone has not said within `ms`. */
+async function readyWorker(ms: number = PHONE_WAIT_MS): Promise<ServiceWorkerRegistration | null | Late> {
+  return within((async () => {
+    const reg = await registerWorker();
+    if (!reg) return null;
+    return navigator.serviceWorker.ready;
+  })(), ms);
+}
+
+/** This phone's subscription: null without one (or without a worker); LATE when the phone has not said within `ms`. */
+async function subscriptionHere(ms: number = PHONE_WAIT_MS): Promise<PushSubscription | null | Late> {
+  return within((async () => {
+    const reg = await registerWorker();
+    if (!reg) return null;
+    return (await navigator.serviceWorker.ready).pushManager.getSubscription();
+  })(), ms);
 }
 
 // ── the Android app (native.ts): its own permission and Firebase registration instead of web push ──
@@ -116,10 +155,17 @@ export async function currentState(): Promise<PushState> {
   if (inNativeApp()) return nativeState();
   const support = supportHere();
   if (support !== 'ok') return support;
-  const key = await serverKey().catch(() => ({ enabled: false, public_key: null }));
-  const reg = await readyWorker();
-  const sub = reg ? await reg.pushManager.getSubscription() : null;
-  return pushState(support, Notification.permission, Boolean(sub), key.enabled);
+  // Both at once, each within its time: the state always comes, in seconds.
+  const noKey = { enabled: false, public_key: null };
+  const [key, sub] = await Promise.all([
+    within(serverKey(), KEY_WAIT_MS).then((k) => (k === LATE ? noKey : k), () => noKey),
+    subscriptionHere(),
+  ]);
+  const permission = Notification.permission;
+  // The phone did not say in time: one already allowed was set up before, and is taken as ringing, so that the app
+  // is never held back for ever (notifications-gate.tsx). The next look, with an answer, puts it right.
+  const subscribed = sub === LATE ? permission === 'granted' : Boolean(sub);
+  return pushState(support, permission, subscribed, key.enabled);
 }
 
 /** Asks for the permission, subscribes this phone and tells the server. The state afterwards. */
@@ -138,13 +184,15 @@ export async function turnOn(): Promise<PushState> {
   if (!key.enabled || !key.public_key) return 'server-off';
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') return permission === 'denied' ? 'blocked' : 'off';
-  const reg = await readyWorker();
+  const reg = await readyWorker(TURN_ON_WAIT_MS);
+  if (reg === LATE) throw new Error('The phone did not answer in time');
   if (!reg) return 'unsupported';
-  const existing = await reg.pushManager.getSubscription();
-  const sub = existing ?? await reg.pushManager.subscribe({
+  const publicKey = key.public_key;
+  const sub = await within((async () => (await reg.pushManager.getSubscription()) ?? reg.pushManager.subscribe({
     userVisibleOnly: true,
-    applicationServerKey: urlBase64ToUint8Array(key.public_key).buffer as ArrayBuffer,
-  });
+    applicationServerKey: urlBase64ToUint8Array(publicKey).buffer as ArrayBuffer,
+  }))(), TURN_ON_WAIT_MS);
+  if (sub === LATE) throw new Error('The phone did not subscribe in time');
   const body = subscriptionBody(sub.toJSON());
   if (!body) throw new Error('The browser gave no subscription keys');
   await alertsApi.subscribe(body);
@@ -159,8 +207,9 @@ export async function subscribedHere(): Promise<boolean> {
   try {
     if (inNativeApp()) return (await nativeState()) === 'on';
     if (supportHere() !== 'ok' || Notification.permission !== 'granted') return false;
-    const reg = await readyWorker();
-    return Boolean(reg && (await reg.pushManager.getSubscription()));
+    const sub = await subscriptionHere();
+    // allowed, and the phone did not say in time: taken as ringing (see currentState), the app opens
+    return sub === LATE ? true : Boolean(sub);
   } catch {
     return false;
   }
@@ -169,9 +218,8 @@ export async function subscribedHere(): Promise<boolean> {
 /** Unsubscribes this phone and removes the server's copy. */
 export async function turnOff(): Promise<void> {
   if (inNativeApp()) return forgetThisPhone();
-  const reg = await readyWorker();
-  const sub = reg ? await reg.pushManager.getSubscription() : null;
-  if (!sub) return;
+  const sub = await subscriptionHere(TURN_ON_WAIT_MS);
+  if (!sub || sub === LATE) return;
   const endpoint = sub.endpoint;
   await sub.unsubscribe().catch(() => false);
   await alertsApi.unsubscribe(endpoint).catch(() => null);
@@ -189,9 +237,8 @@ export async function keepSubscriptionFresh(): Promise<void> {
       return;
     }
     if (supportHere() !== 'ok' || Notification.permission !== 'granted') return;
-    const reg = await readyWorker();
-    const sub = reg ? await reg.pushManager.getSubscription() : null;
-    const body = sub ? subscriptionBody(sub.toJSON()) : null;
+    const sub = await subscriptionHere(TURN_ON_WAIT_MS);
+    const body = sub && sub !== LATE ? subscriptionBody(sub.toJSON()) : null;
     if (body) await alertsApi.subscribe(body);
   } catch {
     // best effort: the settings page shows the real state

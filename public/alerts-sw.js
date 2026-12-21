@@ -3,7 +3,8 @@
  *
  * It shows each push as a notification (the alert is already in the person's inbox: the push only
  * says to open it), opens the alert when the notification is tapped, subscribes again if the
- * browser changes the subscription, and shows a short offline page when the phone has no network.
+ * browser changes the subscription, and shows a short offline page when the phone has no network, or a waiting page
+ * (asking again by itself) when the network does not answer: a page opened never stays an empty white screen.
  * Nothing is cached: the app is always what the server serves.
  *
  * Plain JavaScript on purpose (no build step); lib/__tests__/alerts-sw.test.ts runs it.
@@ -303,15 +304,113 @@ self.addEventListener('pushsubscriptionchange', (event) => {
 const OFFLINE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${APP_NAME}</title>
 <style>body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f172a;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:24px;text-align:center}
 h1{font-size:20px;margin:0 0 8px}p{color:#64748b;margin:4px 0}button{margin-top:16px;padding:10px 18px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-size:15px}</style></head>
-<body><div><h1>You are offline</h1><p lang="hi">आप ऑफ़लाइन हैं</p><p lang="gu">તમે ઑફલાઇન છો</p><p>Your alerts will show once the phone is back on the network.</p><button onclick="location.reload()">Try again</button></div></body></html>`;
+<body><div><h1>You are offline</h1><p lang="hi">आप ऑफ़लाइन हैं</p><p lang="gu">તમે ઑફલાઇન છો</p><p>Your alerts will show once the phone is back on the network.</p><button onclick="location.reload()">Try again</button></div>
+<script>addEventListener('online',function(){location.reload()});setInterval(function(){location.reload()},5000);</script></body></html>`;
+
+/**
+ * How long a page that was asked for may take before the person is shown something. A phone back from sleep sometimes
+ * leaves the request waiting on a dead connection for ever, and the app on an empty white screen with it (the owner,
+ * 2026-12-21: "when i just open pwa app, im stuck in never ending white screen"). The server's pages start coming in
+ * under a second; its slowest answers (a sign-in renewed while the API is slow) within 15.
+ */
+const PAGE_WAIT_MS = 6000;
+/** How soon the waiting page asks again by itself. */
+const PAGE_AGAIN_MS = 2000;
+/**
+ * A request with no answer after this long is taken as dead (the server's slowest answer comes within 15 s): the page
+ * may be asked for once more. It is still listened to: an answer that comes after all is the page.
+ */
+const PAGE_DEAD_MS = 20000;
+/** After this long a request is forgotten altogether. */
+const PAGE_FORGET_MS = 60000;
+/**
+ * How many requests for one page may be on their way at once: the first, and one more when the waiting page asks
+ * again (on a new connection: a dead one never answers). A sign-in being renewed: one only.
+ */
+const PAGE_MAX_TRIES = 2;
+
+const HTML_HEADERS = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' };
+
+/**
+ * What is shown when the page has not come in time: the app's mark and "Opening…", asking again by itself (the page
+ * stays up while it does, so the screen is never empty) and on a tap.
+ */
+const WAITING_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>FloorBeat</title>
+<style>body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f172a;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:24px;text-align:center}
+svg{width:72px;height:72px}h1{font-size:18px;margin:16px 0 6px}p{color:#64748b;margin:4px 0;font-size:14px}button{margin-top:18px;padding:10px 18px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-size:15px}</style></head>
+<body><div><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#0f172a"/><path d="M25.84 15.09A18 18 0 1 0 38.16 15.09" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round"/><path d="M7 32h18l3.5-6 7 12 3.5-6h18" fill="none" stroke="#f5561e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<h1>Opening FloorBeat…</h1><p lang="hi">FloorBeat खुल रहा है…</p><p lang="gu">FloorBeat ખૂલી રહ્યું છે…</p><p>The network is slow. Trying again by itself.</p><button onclick="location.reload()">Try again</button></div>
+<script>setTimeout(function(){location.reload()},${PAGE_AGAIN_MS});</script></body></html>`;
+
+/** Renewing the sign-in (app/api/auth/session-restore): the server's renewal is good once only, so it is never asked for twice at once. */
+function renewsSignIn(url) {
+  return /\/api\/auth\/session-restore(?:[/?#]|$)/.test(String(url));
+}
+
+/** The pages asked for and not handed over yet, by address: the requests still on their way, [{ at, answer }]. */
+const pagesAsked = new Map();
+
+/**
+ * The requests on their way for a page. The first time: one. When the waiting page asks again, the ones still on their
+ * way are kept (a slow page that comes is the page: it is never asked for in a circle) and one more is sent while fewer
+ * than PAGE_MAX_TRIES are younger than PAGE_DEAD_MS; a sign-in being renewed is sent again only once the last is dead.
+ * A request that fails (no network) leaves the list. Requests are never cut off: a sign-in renewed late still reaches
+ * the phone with its cookies.
+ */
+function askFor(request) {
+  const now = Date.now();
+  const tries = (pagesAsked.get(request.url) || []).filter((t) => !t.failed && now - t.at < PAGE_FORGET_MS);
+  const live = tries.filter((t) => now - t.at < PAGE_DEAD_MS).length;
+  if (live === 0 || (!renewsSignIn(request.url) && live < PAGE_MAX_TRIES)) {
+    const attempt = { at: now, failed: false, answer: null };
+    attempt.answer = fetch(request).then((response) => response, () => {
+      attempt.failed = true;
+      return null;
+    });
+    tries.push(attempt);
+  }
+  pagesAsked.set(request.url, tries);
+  return tries;
+}
+
+/** The first of the requests to bring an answer; null once every one of them has failed (no network). */
+function firstAnswer(tries) {
+  return new Promise((resolve) => {
+    let left = tries.length;
+    tries.forEach((attempt) => attempt.answer.then((response) => {
+      left -= 1;
+      if (response) resolve(response);
+      else if (left === 0) resolve(null);
+    }));
+  });
+}
+
+/**
+ * The page asked for: the first answer of the requests on their way for it; the offline page when every one of them
+ * failed; the waiting page when nothing has come within PAGE_WAIT_MS (it asks again, and is given the answer once it
+ * is here).
+ */
+function pageFor(request) {
+  const tries = askFor(request);
+  const LATE = {};
+  let timer = null;
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(LATE), PAGE_WAIT_MS);
+  });
+  return Promise.race([firstAnswer(tries), late]).then((response) => {
+    clearTimeout(timer);
+    if (response === LATE) return new Response(WAITING_HTML, { status: 503, headers: HTML_HEADERS });
+    // answered (an answer is used once), or every request failed: the next asking goes out afresh
+    if (pagesAsked.get(request.url) === tries) pagesAsked.delete(request.url);
+    return response ?? new Response(OFFLINE_HTML, { status: 503, headers: HTML_HEADERS });
+  });
+}
 
 self.addEventListener('fetch', (event) => {
-  if (event.request.mode !== 'navigate') return;
-  event.respondWith(fetch(event.request).catch(() => new Response(OFFLINE_HTML, {
-    status: 503,
-    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
-  })));
+  // only a page being opened; a form sent (never GET) goes as the browser sends it
+  if (event.request.mode !== 'navigate' || (event.request.method && event.request.method !== 'GET')) return;
+  event.respondWith(pageFor(event.request));
 });
 
 // For the tests.
-self.__floorbeatAlerts = { parsePush, notificationFor, targetUrl, openAlert, rememberOpen, wordsFor, readLocale, pageAddress };
+self.__floorbeatAlerts = { parsePush, notificationFor, targetUrl, openAlert, rememberOpen, wordsFor, readLocale, pageAddress, renewsSignIn };

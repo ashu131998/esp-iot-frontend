@@ -39,6 +39,10 @@ export default function Inbox() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ALERTS_QUERY_KEY }),
   });
   const items = alerts.data?.items;
+  const loaded = items !== undefined;
+  useLayoutEffect(() => {
+    if (loaded) mark('inbox data');
+  }, [loaded]);
   const rows = useMemo(() => (items ? inboxRows(items) : []), [items]);
   const many = useMemo(() => (items ? factoriesIn(items) > 1 : false), [items]);
   const open = useCallback((id: string) => router.push(`/inbox/alerts/${encodeURIComponent(id)}` as Href), [router]);

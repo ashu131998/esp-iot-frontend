@@ -9,6 +9,7 @@
 import FloorBeatNative from '../../modules/floorbeat-native';
 import { api } from './api';
 import { APP_URL } from './config';
+import { jwtClaims } from './jwt';
 import { session } from './session';
 
 /** The website's session cookie (src/lib/auth-types.ts REFRESH_COOKIE). */
@@ -26,9 +27,21 @@ export function webRefreshToken(): string | null {
   return m ? decodeURIComponent(m[1]) : null;
 }
 
-/** Whether the web view has a session of its own (else its first page goes through a hand-off). */
+/** The plant the web view's session is at (its refresh token says: query-api auth/tokens.js); null without one. */
+export function webSessionPlant(): string | null {
+  const plant = jwtClaims(webRefreshToken())?.factory_id;
+  return typeof plant === 'string' && plant ? plant : null;
+}
+
+/**
+ * Whether the web view has a session of its own at the plant the app is at. Else its next page goes through a
+ * hand-off: the first one, and the first after the app moved to another plant (lib/plant-switch.ts), which gives the
+ * web view that plant's session in place of the old one. Checked at every page, so the web view can never show
+ * another plant than the app's, whatever happened in between.
+ */
 export function webSignedIn(): boolean {
-  return webRefreshToken() !== null;
+  const plant = session.state.status === 'in' ? session.state.user.factory_id : null;
+  return plant !== null && webSessionPlant() === plant;
 }
 
 /** The hand-off address that signs the web view in and opens `next` (a page of the app). */

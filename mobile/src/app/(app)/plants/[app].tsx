@@ -30,7 +30,7 @@ function PlantCards({ app }: { app: AppTile }) {
   const router = useRouter();
   const back = useBack(APP_HOME);
   const company = useCompanyPlants(app);
-  const { open, opening, failed, cover } = useOpenPlant(app, company.sessionPlant);
+  const { open, opening, failed, cover } = useOpenPlant(app, company.sessionPlant, company.plants);
   if (!company.sessionPlant) return <Redirect href={APP_HOME as Href} />;
   if (!company.ready) {
     return (

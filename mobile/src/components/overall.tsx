@@ -38,7 +38,7 @@ function OverallFrame({ app, company, summary, row }: OverallProps & {
 }) {
   const { t } = useT();
   const back = useBack(plantsHref(app));
-  const { open, opening, failed, cover } = useOpenPlant(app, company.sessionPlant);
+  const { open, opening, failed, cover } = useOpenPlant(app, company.sessionPlant, company.plants);
   return (
     <Screen>
       <ScrollView contentContainerStyle={styles.page}>

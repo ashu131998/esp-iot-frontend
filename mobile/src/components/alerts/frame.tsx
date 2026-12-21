@@ -45,14 +45,24 @@ export function AlertsTopBar({ plant, unread, onHome }: { plant: string | null; 
 
 type Tab = { route: string; label: string; Icon: LucideIcon; active: boolean; dot?: boolean };
 
-/** The bottom bar (a tab navigator's tabBar): the alert's own page counts as the Inbox. */
-export function AlertsTabBar({ state, navigateToTab, showStops, unread }: BottomTabBarProps & { showStops: boolean; unread: number }) {
+/** The Alerts app's pages as its bottom bar names them: the alert's own page counts as the Inbox. */
+export type AlertsTabName = 'index' | 'stops' | 'settings';
+
+/**
+ * The bottom bar as it looks: the app's pages as big tabs. `onOpen` absent: the bar is only drawn (the cover while a
+ * plant is opened, components/alerts/skeletons.tsx: the same bar the Alerts screen then has, so nothing moves).
+ */
+export function AlertsTabs({ current, showStops, unread, onOpen }: {
+  current: AlertsTabName;
+  showStops: boolean;
+  unread: number;
+  onOpen?: (route: AlertsTabName) => void;
+}) {
   const { t } = useT();
   const insets = useSafeAreaInsets();
-  const current = state.routes[state.index]?.name;
-  const tabs: Tab[] = [
-    { route: 'index', label: t('Inbox'), Icon: BellRing, active: current === 'index' || current === 'alerts/[id]', dot: unread > 0 },
-    ...(showStops ? [{ route: 'stops', label: t('Stop summary'), Icon: ClipboardList, active: current === 'stops' }] : []),
+  const tabs: Array<Tab & { route: AlertsTabName }> = [
+    { route: 'index', label: t('Inbox'), Icon: BellRing, active: current === 'index', dot: unread > 0 },
+    ...(showStops ? [{ route: 'stops' as const, label: t('Stop summary'), Icon: ClipboardList, active: current === 'stops' }] : []),
     { route: 'settings', label: t('Settings'), Icon: SettingsIcon, active: current === 'settings' },
   ];
   return (
@@ -64,11 +74,8 @@ export function AlertsTabBar({ state, navigateToTab, showStops, unread }: Bottom
           accessibilityRole="tab"
           accessibilityState={{ selected: active }}
           accessibilityLabel={label}
-          onPress={() => {
-            if (active && current !== 'alerts/[id]') return;
-            const target = state.routes.find((r) => r.name === route);
-            if (target) navigateToTab(target.key);
-          }}
+          disabled={!onOpen}
+          onPress={() => onOpen?.(route)}
           android_ripple={{ color: colors.slate100, borderless: true }}
           style={styles.tab}
         >
@@ -80,6 +87,25 @@ export function AlertsTabBar({ state, navigateToTab, showStops, unread }: Bottom
         </Pressable>
       ))}
     </View>
+  );
+}
+
+/** The bottom bar of the Alerts' tab navigator (its tabBar): the alert's own page counts as the Inbox. */
+export function AlertsTabBar({ state, navigateToTab, showStops, unread }: BottomTabBarProps & { showStops: boolean; unread: number }) {
+  const name = state.routes[state.index]?.name;
+  const onAlert = name === 'alerts/[id]';
+  const current: AlertsTabName = name === 'stops' ? 'stops' : name === 'settings' ? 'settings' : 'index';
+  return (
+    <AlertsTabs
+      current={current}
+      showStops={showStops}
+      unread={unread}
+      onOpen={(route) => {
+        if (route === current && !onAlert) return;
+        const target = state.routes.find((r) => r.name === route);
+        if (target) navigateToTab(target.key);
+      }}
+    />
   );
 }
 

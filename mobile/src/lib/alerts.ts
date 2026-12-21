@@ -4,7 +4,7 @@
  * rules and query keys (src/lib/alerts-app/model.ts and the rest), so the home screen's bell and the inbox share one
  * cache, and a word or a figure means the same here as there.
  */
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useIsFocused } from 'expo-router';
 
 import { ALERTS_QUERY_KEY, INBOX_REFRESH_MS, alertQueryKey, inboxPlant, inboxQueryKey, stopsTab, type StopsTab } from '@/lib/alerts-app/model';
@@ -81,6 +81,23 @@ export function useInbox() {
   });
 }
 
+/** For how long a plant's alerts fetched ahead count as fresh (the inbox then draws them without asking first). */
+const AHEAD_FRESH_MS = 15_000;
+
+/**
+ * A plant's inbox fetched ahead, while the app's session moves to that plant (components/plants.tsx): the API gives a
+ * person their alerts of any plant whichever plant the session is at, so the inbox opens drawn instead of under a
+ * second skeleton. Under the key the inbox will use there (a company's admin: the plant's own). Never throws.
+ */
+export function inboxAhead(queryClient: QueryClient, user: { company_id?: string | null } | null, plantId: string): Promise<void> {
+  const plant = inboxPlant({ company_id: user?.company_id, factory_id: plantId }, true);
+  return queryClient.prefetchQuery({
+    queryKey: inboxQueryKey(plant),
+    queryFn: ({ signal }) => alertsCalls.alerts(plant, signal),
+    staleTime: AHEAD_FRESH_MS,
+  });
+}
+
 /** The alert `id` as the phone has it already: from the inbox's list, else from its push. */
 function heldAlert(queryClient: ReturnType<typeof useQueryClient>, plant: string | null, id: string): MyAlert | undefined {
   for (const key of [inboxQueryKey(plant), ALERTS_QUERY_KEY]) {
@@ -114,11 +131,14 @@ export function useAlert(id: string) {
 /** The alerts this app has already told the server were read (once per alert while the app runs). */
 export const readSent = new Set<string>();
 
-/** The Stop summary tab for the person (model.ts stopsTab): the factory's admins, while its downtime section is on. */
-export function useStopsTab(): StopsTab {
+/**
+ * The Stop summary tab for the person at a plant (model.ts stopsTab): the factory's admins, while its downtime section
+ * is on. `plantId`: the plant to say it for (the cover while that plant is opened); the session's own without one.
+ */
+export function useStopsTab(plantId?: string | null): StopsTab {
   const s = useSession();
   const canWrite = s.status === 'in' && canWriteFactoryDashboard(s.user);
-  const factoryId = s.status === 'in' ? s.user.factory_id : null;
+  const factoryId = plantId ?? (s.status === 'in' ? s.user.factory_id : null);
   const factory = useFactory(canWrite ? factoryId : null);
   return stopsTab(canWrite, factoryId, factory.data);
 }

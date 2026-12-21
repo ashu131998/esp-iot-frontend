@@ -6,6 +6,7 @@ import { webAppInstallable } from '@/lib/alerts-app/install';
 import { DASHBOARD_APP_NAME } from '@/lib/dashboard-app';
 import { isDashboardAppHost } from '@/lib/hosts';
 import { getLocale, getMessages } from '@/lib/i18n/server';
+import { LAUNCH_SCREENS } from '@/lib/launch-screens';
 import { sessionUser } from '@/lib/server/session-user';
 import { APP_VIEWPORT } from '@/lib/viewport';
 
@@ -32,7 +33,8 @@ const METADATA: Metadata = {
 /**
  * At the FloorBeat app's address (dashboard.floorbeat.in, lib/dashboard-app.ts) every page is the app:
  * its own Home Screen icon and name, and its manifest (public/dashboard-app.webmanifest), offered to
- * iPhones and iPads only, as the alerts app's is: Android has the APK.
+ * iPhones and iPads only, as the alerts app's is: Android has the APK. Those also get its launch screens
+ * (lib/launch-screens.ts): the app's mark on its background from the tap on the icon, never an empty screen.
  */
 export async function generateMetadata(): Promise<Metadata> {
   const h = await headers();
@@ -40,7 +42,12 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     ...METADATA,
     description: 'Your factory\'s dashboard on your phone: which machines are running, what stopped and for how long.',
-    appleWebApp: { capable: true, title: DASHBOARD_APP_NAME, statusBarStyle: 'default' },
+    appleWebApp: {
+      capable: true,
+      title: DASHBOARD_APP_NAME,
+      statusBarStyle: 'default',
+      ...(webAppInstallable(h.get('user-agent')) ? { startupImage: LAUNCH_SCREENS } : {}),
+    },
     // Next writes the standard mobile-web-app-capable; older iPhones still read Apple's own name.
     other: { 'apple-mobile-web-app-capable': 'yes' },
     formatDetection: { telephone: false },

@@ -1,7 +1,10 @@
+import { downloadKey, serveDownload } from './downloads';
 import { alwaysShown, forwardTarget, shortLink, signInTarget, signedInHome, type Origins } from './redirect';
 
 interface Env extends Origins {
   ASSETS: Fetcher;
+  /** The Android app's downloads (src/downloads.ts): the R2 bucket floorbeat-downloads. */
+  DOWNLOADS?: R2Bucket;
   /** "true" on stage/dev: not indexed, and production's hint cookie is ignored. */
   NON_PRODUCTION?: string;
 }
@@ -61,6 +64,10 @@ export default {
     // floorbeat.in/apk and the like: the apps page (before the assets: /downloads/<file>.apk is a file)
     const short = req.method === 'GET' || req.method === 'HEAD' ? shortLink(url.pathname) : null;
     if (short) return redirect(short);
+
+    // The Android app (floorbeat.in/downloads/floorbeat.apk and each release by name): from R2, too big for an asset.
+    const download = downloadKey(url.pathname);
+    if (download && env.DOWNLOADS) return serveDownload(req, env.DOWNLOADS, download, url.pathname);
 
     if (!isPageRequest(req, url)) return env.ASSETS.fetch(req);
 

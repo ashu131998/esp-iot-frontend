@@ -98,6 +98,12 @@ export function reportLoopNow(lastReportedAt: string | null | undefined, now: nu
   return !lastReportedAt || !Number.isFinite(last) || now - last > LOOP_WINDOW_MS || now < last;
 }
 
+/** Whether something last done at `lastAt` (a time kept as text) is due again `everyMs` later: also when never done, or the clock went back. */
+export function dueAgain(lastAt: string | null | undefined, now: number, everyMs: number): boolean {
+  const last = Number(lastAt);
+  return !lastAt || !Number.isFinite(last) || now - last >= everyMs || now < last;
+}
+
 /** An error as reported: its message and where it came from, short. */
 export function errorDetail(error: unknown, extra: Record<string, unknown> = {}): Record<string, unknown> {
   const e = error as { name?: unknown; message?: unknown; stack?: unknown; digest?: unknown } | null | undefined;

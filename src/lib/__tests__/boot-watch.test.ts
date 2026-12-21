@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  LOADS_KEPT, LOOP_WINDOW_MS, addLoad, errorDetail, loadOf, loopNow, markLeft, markSwChanged, notesKeptAcrossStarts, readLoads, reportLoopNow, type LoadNote,
+  LOADS_KEPT, LOOP_WINDOW_MS, addLoad, dueAgain, errorDetail, loadOf, loopNow, markLeft, markSwChanged, notesKeptAcrossStarts, readLoads, reportLoopNow, type LoadNote,
 } from '@/lib/boot-watch';
 
 const load = (at: number, extra: Partial<LoadNote> = {}): LoadNote => ({ at, nav: 'reload', path: '/', clean: false, ...extra });
@@ -97,5 +97,23 @@ describe('a page whose service worker changed while it was open', () => {
     const notes = markSwChanged([load(1), load(2)], 2);
     expect(notes).toEqual([load(1), { ...load(2), swChanged: true }]);
     expect(readLoads(JSON.stringify(notes))[1].swChanged).toBe(true);
+  });
+});
+
+describe('something done at most every so often (a phone saying its worker could not be moved: once a day)', () => {
+  const DAY = 24 * 60 * 60_000;
+  const NOW = 1_800_000_000_000;
+
+  it('due when never done, when the time kept is not a time, and once the wait is over', () => {
+    expect(dueAgain(null, NOW, DAY)).toBe(true);
+    expect(dueAgain('', NOW, DAY)).toBe(true);
+    expect(dueAgain('yesterday', NOW, DAY)).toBe(true);
+    expect(dueAgain(String(NOW - DAY), NOW, DAY)).toBe(true);
+  });
+
+  it('not due before; due again when the clock went back (never silent for ever)', () => {
+    expect(dueAgain(String(NOW - 1), NOW, DAY)).toBe(false);
+    expect(dueAgain(String(NOW - DAY + 1), NOW, DAY)).toBe(false);
+    expect(dueAgain(String(NOW + 60_000), NOW, DAY)).toBe(true);
   });
 });

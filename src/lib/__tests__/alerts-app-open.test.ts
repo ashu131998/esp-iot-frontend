@@ -9,8 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/alerts-app/api', () => ({ alertsApi: {} }));
 
-const { CHANNEL, OPEN_FRESH_MS, OPEN_KEY, appPage, elsewhere, openTarget } = await import('@/lib/alerts-app/open');
-const { ASK_AGAIN_MS, followAlerts, listenForPushes, takeOpenNote } = await import('@/lib/alerts-app/push-client');
+const { CHANNEL, OPEN_FRESH_MS, OPEN_KEY, appPage, elsewhere, openTarget, pageAddressOn } = await import('@/lib/alerts-app/open');
+const { ASK_AGAIN_MS, SAME_TAP_MS, followAlerts, followTapsAnywhere, forgetFollowers, listenForPushes, takeOpenNote } = await import('@/lib/alerts-app/push-client');
 
 describe('the rules', () => {
   const NOW = 1_800_000_000_000;
@@ -36,6 +36,14 @@ describe('the rules', () => {
     expect(elsewhere('/', '/')).toBe(false);
     expect(elsewhere('/alerts/ntf-1?x=1', '/alerts/ntf-1')).toBe(true);
     expect(elsewhere('/?x=1', '//?x=1')).toBe(false);
+  });
+
+  it('an alert\'s page has its address inside the FloorBeat app under /inbox, on the alerts\' own address at its root (as the worker has it)', () => {
+    expect(pageAddressOn('/alerts/ntf-1', 'dashboard.floorbeat.in')).toBe('/inbox/alerts/ntf-1');
+    expect(pageAddressOn('/', 'dashboard.floorbeat.in')).toBe('/inbox');
+    expect(pageAddressOn('/settings', 'localhost')).toBe('/inbox/settings');
+    expect(pageAddressOn('/alerts/ntf-1', 'alerts.floorbeat.in')).toBe('/alerts/ntf-1');
+    expect(pageAddressOn('/', 'alerts.floorbeat.in')).toBe('/');
   });
 });
 
@@ -86,6 +94,7 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  forgetFollowers();
 });
 
 describe('hearing the worker', () => {
@@ -229,5 +238,103 @@ describe('while the app is open', () => {
     expect(p.listening()).toBe(0);
     await vi.advanceTimersByTimeAsync(ASK_AGAIN_MS);
     expect(a.refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('on every other page of the app (the worker steers no page: none is under it)', () => {
+  it('a tap: the page goes to the alert itself, once though it hears of it twice, and the note is used up', async () => {
+    const p = phone();
+    const go = vi.fn();
+    followTapsAnywhere(go);
+    await settle();
+    p.note('/alerts/ntf-1');
+    p.fromWorker({ type: 'open', url: '/alerts/ntf-1' });
+    p.broadcast({ type: 'open', url: '/alerts/ntf-1' });
+    await settle();
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(go).toHaveBeenCalledWith('/alerts/ntf-1');
+    expect(p.store.size).toBe(0);
+    // the same alert tapped again later moves the page again; another alert at once does too
+    await vi.advanceTimersByTimeAsync(SAME_TAP_MS);
+    p.fromWorker({ type: 'open', url: '/alerts/ntf-1' });
+    p.fromWorker({ type: 'open', url: '/alerts/ntf-2' });
+    expect(go).toHaveBeenCalledTimes(3);
+    expect(go).toHaveBeenLastCalledWith('/alerts/ntf-2');
+  });
+
+  it('a push alone moves nothing; nor does an address that is not a page of the app', () => {
+    const p = phone();
+    const go = vi.fn();
+    followTapsAnywhere(go);
+    p.fromWorker({ type: 'alert', notification_id: 'ntf-1', url: '/alerts/ntf-1' });
+    p.fromWorker({ type: 'open', url: 'https://evil.example/' });
+    p.fromWorker({ type: 'open' });
+    expect(go).not.toHaveBeenCalled();
+  });
+
+  it('a page that is not in front (another of the app\'s tabs on a computer) stays where it is, and leaves the note', async () => {
+    const p = phone();
+    const go = vi.fn();
+    followTapsAnywhere(go);
+    p.toBack();
+    p.note('/alerts/ntf-1');
+    p.broadcast({ type: 'open', url: '/alerts/ntf-1' });
+    await settle();
+    expect(go).not.toHaveBeenCalled();
+    expect(p.store.size).toBe(1);
+  });
+
+  it('where a part of the page follows alerts itself (the home screen, the alerts\' pages), this stands back', async () => {
+    const p = phone();
+    const anywhere = vi.fn();
+    followTapsAnywhere(anywhere);
+    let here = '/home';
+    const own = vi.fn((url: string) => { here = url; });
+    const stop = followAlerts({ refresh: vi.fn(), go: own, here: () => here });
+    await settle();
+    p.note('/alerts/ntf-1');
+    p.fromWorker({ type: 'open', url: '/alerts/ntf-1' });
+    await settle();
+    expect(own).toHaveBeenCalledTimes(1);
+    expect(anywhere).not.toHaveBeenCalled();
+    // that part gone (another page of the app now): this one follows
+    stop();
+    stop();   // stopping twice counts once
+    p.fromWorker({ type: 'open', url: '/alerts/ntf-2' });
+    expect(anywhere).toHaveBeenCalledWith('/alerts/ntf-2');
+  });
+
+  it('brought to the front by a tap: the note is read then, and once more a moment later; never at the start', async () => {
+    const p = phone();
+    p.note('/alerts/ntf-0');
+    const go = vi.fn();
+    followTapsAnywhere(go);
+    await settle();
+    expect(go).not.toHaveBeenCalled();   // a page the worker opened is the alert itself
+    expect(p.store.size).toBe(1);
+    p.store.clear();
+    p.toBack();
+    p.toFront();
+    await settle();
+    expect(go).not.toHaveBeenCalled();
+    p.note('/alerts/ntf-4');
+    await vi.advanceTimersByTimeAsync(1_000);
+    await settle();
+    expect(go).toHaveBeenCalledWith('/alerts/ntf-4');
+  });
+
+  it('stopped: nothing heard, nothing read later', async () => {
+    const p = phone();
+    const go = vi.fn();
+    const stop = followTapsAnywhere(go);
+    p.toBack();
+    p.toFront();
+    stop();
+    expect(p.listening()).toBe(0);
+    p.note('/alerts/ntf-4');
+    await vi.advanceTimersByTimeAsync(1_000);
+    await settle();
+    expect(go).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

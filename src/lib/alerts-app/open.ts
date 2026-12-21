@@ -39,6 +39,16 @@ export function openTarget(note: unknown, nowMs: number): string | null {
   return appPage(url);
 }
 
+/**
+ * The address on this site of one of the alerts app's pages ("/", "/alerts/<id>"), as the worker has it
+ * (public/alerts-sw.js pageAddress): on alerts.floorbeat.in at its root; anywhere else it is the FloorBeat app, where
+ * they are under /inbox.
+ */
+export function pageAddressOn(url: string, hostname: string): string {
+  if (/^alerts\./.test(hostname)) return url;
+  return url === '/' ? '/inbox' : `/inbox${url}`;
+}
+
 /** Whether going to `target` moves the app: not when it is on that page already ("/alerts/a/" is "/alerts/a"). */
 export function elsewhere(target: string, here: string): boolean {
   const plain = (p: string) => {

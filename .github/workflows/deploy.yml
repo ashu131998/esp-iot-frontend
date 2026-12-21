@@ -7,11 +7,15 @@ on:
     paths-ignore:
       - 'marketing/**'
       - '.github/workflows/deploy-marketing.yml'
+      - 'mobile/**'
+      - '.github/workflows/mobile.yml'
   pull_request:
     branches: [main]
     paths-ignore:
       - 'marketing/**'
       - '.github/workflows/deploy-marketing.yml'
+      - 'mobile/**'
+      - '.github/workflows/mobile.yml'
   workflow_dispatch:
 
 jobs:

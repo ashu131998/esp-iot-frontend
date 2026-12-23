@@ -42,11 +42,50 @@ export interface Terminal {
 
 export interface TodayCounts { total: number; in: number; left: number; not_come: number; exit_missing: number }
 
-export interface TodayRow {
+/**
+ * One of the factory's shifts on Today, with how many of its workers were expected and how many signed in (the
+ * owner's client, 2026-12-23). It is the shift's day people sign in for now: the one running, the next one from
+ * an hour before it starts, else the last one that ran (query-api attendance.js shiftSummary).
+ */
+export interface ShiftToday {
+  shift_id: string;
+  name: string;
+  /** Worked by day (drawn with a sun) or by night (a moon): by its hours, the server's rule (worker-details.js shiftByDay). */
+  by_day?: boolean;
+  start_at: string;
+  end_at: string;
+  /** now: it is running · starting: it starts within the hour, its early workers are counted · ended: the last one that ran. */
+  state: 'now' | 'starting' | 'ended';
+  /** Its workers who can punch (still working here, a finger registered), and any of its workers who did sign in. */
+  expected: number;
+  /** Those of them with an entry in it. */
+  signed_in: number;
+}
+
+/** One of the factory's shifts, to put a worker on. `label`: its hours, "08:00 – 20:00". */
+export interface TeamShift {
+  shift_id: string;
+  name: string;
+  start_hour?: number;
+  end_hour?: number;
+  duration_hours?: number;
+  label: string | null;
+  /** Worked by day (a sun) or by night (a moon). A server from before this does not say. */
+  by_day?: boolean;
+}
+
+/** What the factory keeps of a worker besides their name: their profile is `role`. A server that does not know them yet leaves them out. */
+export interface WorkerDetails {
+  role: string | null;
+  department?: string | null;
+  /** The shift they are on: one of the factory's own; null for none. */
+  shift_id?: string | null;
+}
+
+export interface TodayRow extends WorkerDetails {
   worker_id: string;
   name: string;
   employee_code: string | null;
-  role: string | null;
   /** For the Call button (2026-12-20); null: no number. */
   phone?: string | null;
   status: TodayStatus;
@@ -68,6 +107,10 @@ export interface AttendanceToday {
   workers: TodayRow[];
   max_h: number;
   terminals: Terminal[];
+  /** Each of the factory's shifts, in its own order. */
+  shifts?: ShiftToday[];
+  /** Workers who can punch and are on no shift: they are expected nowhere. */
+  no_shift?: number;
 }
 
 export interface WorkerFinger {
@@ -78,11 +121,10 @@ export interface WorkerFinger {
   registered_from: string;
 }
 
-export interface TeamWorker {
+export interface TeamWorker extends WorkerDetails {
   worker_id: string;
   name: string;
   employee_code: string | null;
-  role: string | null;
   phone: string | null;
   status: string;
   left_at: string | null;
@@ -95,6 +137,10 @@ export interface AttendanceWorkers {
   factory_id: string;
   workers: TeamWorker[];
   terminals: Terminal[];
+  /** What a worker can be given: one of the factory's shifts, and a profile or a department its workers have already (or a new one, typed). */
+  shifts?: TeamShift[];
+  profiles?: string[];
+  departments?: string[];
 }
 
 export interface PunchEvent {
@@ -136,9 +182,14 @@ export interface Totals { days_present: number; minutes: number; incomplete_days
 export interface WorkerDays {
   factory_id: string;
   month: string;
-  worker: { worker_id: string; name: string; employee_code: string | null; status: string; phone?: string | null };
+  worker: {
+    worker_id: string; name: string; employee_code: string | null; status: string; phone?: string | null;
+    role?: string | null; department?: string | null; shift_id?: string | null; shift_name?: string | null;
+  };
   days: DayRow[];
   totals: Totals;
+  /** The factory's shifts: the worker's is shown by its sun or moon. */
+  shifts?: TeamShift[];
 }
 
 export interface MonthRow extends Totals {
@@ -326,7 +377,43 @@ export function defaultDayIn(month: string, now: Date = new Date()): string {
 
 // ── today ──
 
-export const STATUS_TONE: Record<TodayStatus, Tone> = { in: 'good', left: 'idle', not_come: 'warn', exit_missing: 'bad' };
+/** Each status's colour. Not come is red (the owner, 2026-12-24: "not come red"; it was amber). */
+export const STATUS_TONE: Record<TodayStatus, Tone> = { in: 'good', left: 'idle', not_come: 'bad', exit_missing: 'bad' };
+
+/** The colour of a "Not come" count: red as soon as anybody has not come, grey when everybody has. */
+export function notComeTone(notCome: number): Tone {
+  return notCome > 0 ? STATUS_TONE.not_come : 'idle';
+}
+
+/**
+ * The statuses in the order Today offers them: who has not come first (the ones to ring), then who is in, who
+ * has left, and whose exit is missing (those are under To fix too).
+ */
+export const STATUS_ORDER: readonly TodayStatus[] = ['not_come', 'in', 'left', 'exit_missing'];
+
+/** How many of a list of today's rows have each status: the counts of what a filter keeps. */
+export function countStatuses(rows: ReadonlyArray<Pick<TodayRow, 'status'>>): TodayCounts {
+  const counts: TodayCounts = { total: rows.length, in: 0, left: 0, not_come: 0, exit_missing: 0 };
+  for (const row of rows) counts[row.status] += 1;
+  return counts;
+}
+
+/**
+ * Whose rows Today lists before the person picks: not everybody at once (the owner, 2026-12-24: "dont show all
+ * data at once", "only show important data first"). Who has not come; when everybody has, whose exit is missing;
+ * else who is in; else who has left.
+ */
+export function firstStatus(counts: TodayCounts): TodayStatus {
+  if (counts.not_come > 0) return 'not_come';
+  if (counts.exit_missing > 0) return 'exit_missing';
+  if (counts.in > 0) return 'in';
+  return counts.left > 0 ? 'left' : 'not_come';
+}
+
+/** A status's colour as a count: red and green only while there is somebody to be red or green about. */
+export function statusCountTone(status: TodayStatus, count: number): Tone {
+  return count > 0 ? STATUS_TONE[status] : 'idle';
+}
 
 /** Today's counts of several plants added up. */
 export function sumTodayCounts(all: ReadonlyArray<Pick<AttendanceToday, 'counts' | 'unregistered'>>): { counts: TodayCounts; unregistered: number } {
@@ -359,6 +446,193 @@ export function todayHeadline(today: Pick<AttendanceToday, 'counts' | 'terminals
   return { kind: 'in', tone: counts.exit_missing > 0 ? 'warn' : counts.in > 0 ? 'good' : 'idle', in: counts.in, total: counts.total };
 }
 
+// ── each shift of today ──
+
+export type ShiftsToday =
+  /** Nothing to show: the server sent no shifts, or nobody can punch yet (the page says that already). */
+  | { kind: 'none' }
+  /** Workers can punch and none of them is on a shift: said once, with the way to Workers. */
+  | { kind: 'nobody_on_a_shift'; noShift: number }
+  | { kind: 'shifts'; shifts: ShiftToday[]; noShift: number };
+
+/**
+ * What Today shows of the shifts: one row each once any worker is on a shift, with how many are on none; before
+ * that, one line that says where shifts are given. Nothing where nobody can punch.
+ */
+export function shiftsToday(today: Pick<AttendanceToday, 'shifts' | 'no_shift'>): ShiftsToday {
+  const shifts = today.shifts ?? [];
+  const noShift = Math.max(0, today.no_shift ?? 0);
+  if (shifts.length === 0) return { kind: 'none' };
+  if (shifts.some((s) => s.expected > 0)) return { kind: 'shifts', shifts, noShift };
+  return noShift > 0 ? { kind: 'nobody_on_a_shift', noShift } : { kind: 'none' };
+}
+
+/**
+ * Whether a shift of the Shifts list is drawn with a sun (a day shift) or a moon (a night shift): the owner,
+ * 2026-12-24, "day shift sun, night shift moon". The server says which, by the shift's hours (not its name: a
+ * factory names its shifts as it likes); one that does not say is a day shift.
+ */
+export function shiftBySun(shift: Pick<ShiftToday, 'by_day'>): boolean {
+  return shift.by_day !== false;
+}
+
+/**
+ * How a worker's shift is shown everywhere but in the Shifts list: by its sun or moon alone, without its name
+ * (the owner, 2026-12-24: "except in the shifts above dont use the words Day shift, Night shift, only tell sun
+ * moon").
+ */
+export interface ShiftMark {
+  name: string;
+  /** A day shift (a sun) or a night shift (a moon); null when the server did not say (one from before this). */
+  byDay: boolean | null;
+  /**
+   * The name has to be written too: the sun or moon alone would not say which shift it is. That is a factory with
+   * two shifts by day (or two by night: of three shifts of eight hours, the morning and the afternoon both have a
+   * sun), and a server that did not say which it is.
+   */
+  named: boolean;
+}
+
+/** The mark of one of the factory's shifts; null for no shift, or for one the factory does not have. */
+export function shiftMark(
+  shifts: ReadonlyArray<Pick<TeamShift, 'shift_id' | 'name' | 'by_day'>> | undefined,
+  shiftId: string | null | undefined,
+): ShiftMark | null {
+  if (!shiftId) return null;
+  const list = shifts ?? [];
+  const shift = list.find((s) => s.shift_id === shiftId);
+  if (!shift) return null;
+  const byDay = typeof shift.by_day === 'boolean' ? shift.by_day : null;
+  const shared = list.some((other) => other.shift_id !== shiftId && other.by_day === byDay);
+  return { name: shift.name, byDay, named: byDay === null || shared };
+}
+
+// ── what the factory keeps of a worker: profile, department, shift ──
+
+/** The profiles offered before a factory has words of its own: the usual ones of a factory's floor and office. */
+export const PROFILE_OPTIONS: readonly string[] = [
+  'Machine Operator', 'Helper', 'Shift Supervisor', 'Manager', 'Accountant', 'Maintenance Technician', 'Electrician', 'Quality Inspector',
+  'Material Handler',
+];
+/** The longest profile or department (query-api worker-details.js LABEL_MAX). */
+export const LABEL_MAX = 40;
+
+const sameWord = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * The words to choose from, each once: `first` (the usual profiles), then the factory's own that are not among
+ * them, then `current` (what the worker has now) if it is none of those, so a form always shows what is saved.
+ */
+export function wordChoices(first: readonly string[], inUse: readonly string[] | undefined, current?: string | null): string[] {
+  const out: string[] = [];
+  for (const word of [...first, ...(inUse ?? []), current ?? '']) {
+    const tidy = word.trim();
+    if (tidy && !out.some((have) => sameWord(have, tidy))) out.push(tidy);
+  }
+  return out;
+}
+
+/** What a form holds of a worker's details: '' is "none". */
+export interface DetailsForm { role: string; department: string; shift_id: string }
+
+/**
+ * A worker's details as a form starts with them; a new worker starts with the first of the usual profiles. A shift
+ * that is not among `shifts` (the factory's, when they are known) is no shift: it could not be saved again.
+ */
+export function detailsFormOf(worker?: WorkerDetails | null, shifts?: ReadonlyArray<Pick<TeamShift, 'shift_id'>>): DetailsForm {
+  const shift = worker?.shift_id ?? '';
+  return {
+    role: worker?.role?.trim() || PROFILE_OPTIONS[0],
+    department: worker?.department?.trim() ?? '',
+    shift_id: shifts && !shifts.some((s) => s.shift_id === shift) ? '' : shift,
+  };
+}
+
+/** The details as they are sent: no department or no shift is null (it is taken away), the profile is always there. */
+export function detailsBody(form: DetailsForm): { role: string; department: string | null; shift_id: string | null } {
+  return { role: form.role.trim(), department: form.department.trim() || null, shift_id: form.shift_id || null };
+}
+
+/** The last line of a list of words: a new one is typed. (No word is this: a word is saved without the space around it.) */
+export const NEW_WORD = ' new ';
+
+/** What picking a line of a list of words means: a new word is being typed (none yet), or that word is the one. */
+export function wordPicked(picked: string): { typing: boolean; value: string } {
+  return picked === NEW_WORD ? { typing: true, value: '' } : { typing: false, value: picked };
+}
+
+/**
+ * A new worker as they are sent: their name and profile always; their code and phone when given; their department
+ * and shift only when they are added at the plant the form is open in (`elsewhere` false). A department and a
+ * shift are a plant's own, so a worker added at another plant is given them there.
+ */
+export function newWorkerBody(
+  form: { name: string; employee_code: string; phone: string },
+  details: DetailsForm,
+  elsewhere: boolean,
+): { name: string; role: string; employee_code?: string; phone?: string; department?: string; shift_id?: string } {
+  const sent = detailsBody(details);
+  const code = form.employee_code.trim();
+  const phone = form.phone.trim();
+  return {
+    name: form.name.trim(),
+    ...(code ? { employee_code: code } : {}),
+    role: sent.role,
+    ...(!elsewhere && sent.department ? { department: sent.department } : {}),
+    ...(!elsewhere && sent.shift_id ? { shift_id: sent.shift_id } : {}),
+    ...(phone ? { phone } : {}),
+  };
+}
+
+/** Whether a form's details can be saved: a profile is there, and no word is too long. */
+export function detailsValid(form: DetailsForm): boolean {
+  const role = form.role.trim();
+  return role.length > 0 && role.length <= LABEL_MAX && form.department.trim().length <= LABEL_MAX;
+}
+
+// ── which workers a list shows: by shift, by department ──
+
+/** Which workers a list shows (the owner, 2026-12-24: "add filters to filter workers based on department/shift"): '' is everybody. */
+export interface WorkerFilter { shift: string; department: string }
+export const NO_FILTER: WorkerFilter = { shift: '', department: '' };
+
+/** Whether a filter leaves anybody out. */
+export function filterOn(filter: WorkerFilter): boolean {
+  return Boolean(filter.shift || filter.department);
+}
+
+/** The departments of a list of workers, each once, in the order of the alphabet: what the department filter offers. */
+export function departmentsOf(workers: ReadonlyArray<Pick<WorkerDetails, 'department'>>): string[] {
+  const out: string[] = [];
+  for (const w of workers) {
+    const department = w.department?.trim();
+    if (department && !out.some((have) => sameWord(have, department))) out.push(department);
+  }
+  return out.sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
+}
+
+/** The factory's shifts that somebody of a list is on: what the shift filter offers (a shift nobody is on would show nobody). */
+export function shiftsInUse<S extends Pick<TeamShift, 'shift_id'>>(shifts: readonly S[] | undefined, workers: ReadonlyArray<Pick<WorkerDetails, 'shift_id'>>): S[] {
+  return (shifts ?? []).filter((s) => workers.some((w) => w.shift_id === s.shift_id));
+}
+
+/**
+ * A filter as it applies to a list now: a shift nobody of the list is on any more, or a department nobody has any
+ * more (the list was read again, a worker was moved), is dropped, so a list never stays empty with no way back.
+ */
+export function validFilter(filter: WorkerFilter, shifts: ReadonlyArray<Pick<TeamShift, 'shift_id'>>, departments: readonly string[]): WorkerFilter {
+  return {
+    shift: shifts.some((s) => s.shift_id === filter.shift) ? filter.shift : '',
+    department: departments.find((d) => sameWord(d, filter.department)) ?? '',
+  };
+}
+
+/** The workers a filter keeps. */
+export function filterWorkers<W extends Pick<WorkerDetails, 'department' | 'shift_id'>>(workers: readonly W[], filter: WorkerFilter): W[] {
+  if (!filterOn(filter)) return [...workers];
+  return workers.filter((w) => (!filter.shift || w.shift_id === filter.shift) && (!filter.department || sameWord(w.department ?? '', filter.department)));
+}
+
 // ── workers and their fingers ──
 
 /** Whether a worker still works here. */
@@ -375,6 +649,17 @@ export function fingerCounts(worker: Pick<TeamWorker, 'fingers'>): { registered:
     else removing += 1;
   }
   return { registered, removing };
+}
+
+/**
+ * What a worker's row says of their fingers: nothing while all is well (the row's dot is green), only what is
+ * still to be done (the owner, 2026-12-24: "only show important data first"). none: no finger registered yet;
+ * removing: one is on its way off the terminal.
+ */
+export function fingerNote(worker: Pick<TeamWorker, 'fingers'>): { kind: 'none' } | { kind: 'removing'; removing: number } | null {
+  const { registered, removing } = fingerCounts(worker);
+  if (removing > 0) return { kind: 'removing', removing };
+  return registered === 0 ? { kind: 'none' } : null;
 }
 
 /** A worker gets two fingers: one more can be registered while they work here and have fewer than two on the terminal. */

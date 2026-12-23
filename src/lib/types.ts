@@ -436,6 +436,9 @@ export interface Worker {
   /** The worker's own FloorBeat account (the alerts app's login), once made from the email + password. */
   user_id?: string | null;
   status: string;
+  /** What the Team app keeps of them (lib/attendance.ts): their department, and the shift they are on (one of the factory's). */
+  department?: string | null;
+  shift_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -443,7 +446,11 @@ export interface Worker {
 export interface CreateWorkerInput {
   name: string;
   employee_code?: string;
+  /** Their profile. */
   role?: string;
+  /** null takes it away again. */
+  department?: string | null;
+  shift_id?: string | null;
   skills?: string[];
   phone?: string;
   status?: string;

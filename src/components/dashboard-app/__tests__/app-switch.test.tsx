@@ -97,7 +97,7 @@ describe('the cover', () => {
     expect(html(<AppSkeleton app="home" />)).toContain('md:grid-cols-3');            // the tiles
     expect(html(<AppSkeleton app="alerts" />)).toContain('max-w-lg');                 // the phone column, with the inbox
     expect(html(<AppSkeleton app="stock" />)).toContain('h-11 w-full rounded-xl');    // the search
-    expect(html(<AppSkeleton app="attendance" />)).toContain('h-24 w-full rounded-2xl');  // the Team app: the four counts of today
+    expect(html(<AppSkeleton app="attendance" />)).toContain('grid grid-cols-4 gap-2');   // the Team app: the four counts of today, in a row
     expect(html(<AppSkeleton app="attendance" />)).toContain('max-w-lg');                // in the phone column
     expect(html(<AppSkeleton app="dashboard" />)).toContain('bg-slate-900');          // the dark menu on a computer
     const plants = html(<AppSkeleton app="plants" />);                                   // the Overall card and the plants'

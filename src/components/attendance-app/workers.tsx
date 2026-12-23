@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, UserPlus } from 'lucide-react';
+import { ChevronDown, ChevronRight, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 
 import { CallButton } from '@/components/attendance-app/call-button';
@@ -9,47 +9,55 @@ import { LoadProblem, failureWords } from '@/components/attendance-app/parts';
 import { RegisterFingerSheet } from '@/components/attendance-app/register-finger';
 import { ListSkeleton } from '@/components/attendance-app/skeletons';
 import { useTeam } from '@/components/attendance-app/team-context';
+import { DetailsFields, DetailsLine, EditDetailsSheet, ShiftValue } from '@/components/attendance-app/worker-details';
+import { WorkerFilters } from '@/components/attendance-app/worker-filters';
 import { PlantField } from '@/components/factory/plant-field';
 import { AppLink } from '@/components/ui/app-link';
 import { Button } from '@/components/ui/button';
-import { Field, Input, Select } from '@/components/ui/input';
+import { Field, Input } from '@/components/ui/input';
+import { LoadMore, useShowMore } from '@/components/ui/load-more';
 import { Sheet } from '@/components/ui/sheet';
 import { ListEmpty, ListGroup, TONE_DOT } from '@/components/ui/simple';
 import { api } from '@/lib/api';
 import {
-  attendanceKeys, canRegisterFinger, fingerCounts, fingerNumber, hasSimulatedTerminal, isActive, retryAttendance, type TeamWorker,
-  type Terminal, type WorkerFinger,
+  NO_FILTER, attendanceKeys, canRegisterFinger, departmentsOf, detailsFormOf, detailsValid, filterWorkers, fingerCounts, fingerNote,
+  fingerNumber, hasSimulatedTerminal, isActive, newWorkerBody, retryAttendance, shiftMark, shiftsInUse, validFilter,
+  type AttendanceWorkers, type DetailsForm, type TeamShift, type TeamWorker, type Terminal, type WorkerFilter, type WorkerFinger,
 } from '@/lib/attendance';
 import { workerHref } from '@/lib/attendance-app';
 import { useAuth } from '@/lib/auth-context';
-import { formatDateTime, formatFullDate } from '@/lib/format';
+import { formatDateTime, formatFullDate, formatInt } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
 import { telHref } from '@/lib/plants';
 import { JUST_FETCHED_MS } from '@/lib/query-freshness';
 import { cn } from '@/lib/utils';
 
-/** The roles a new worker is given, the same ones the dashboard's Team page offers (worker-roster.tsx). */
-const ROLE_OPTIONS = [
-  'Machine Operator', 'Weaver', 'Maintenance Technician', 'Quality Inspector', 'Shift Supervisor', 'Material Handler', 'Electrician',
-];
-
 type Open =
   | { kind: 'add' }
   | { kind: 'manage'; workerId: string }
+  | { kind: 'edit'; workerId: string }
   | { kind: 'register'; workerId: string }
   | null;
 
 /**
- * The factory's workers (the Team app's second tab): each with the fingers the terminal holds for them (none, one
- * or two; one being removed says so), those who left at the end. It is the same list of people the dashboard's
- * Team page has. The factory's admins add a worker, register and remove fingers and mark a worker as left here,
- * each in a sheet; everyone else reads. The terminal's own state is on a card at the top.
+ * The factory's workers (the Team app's second tab): each with their shift (its sun or moon), profile and
+ * department (the owner's client, 2026-12-23). It is the same list of people the dashboard's Team page has. The
+ * factory's admins add a worker, change their profile, department and shift, register and remove fingers and mark
+ * a worker as left here, each in a sheet; everyone else reads. The terminal's own state is on a card at the top.
+ *
+ * What matters first, the rest one tap away (the owner, 2026-12-24: "dont show all data at once", "only show
+ * important data first"): a row says of a worker's fingers only what is still to be done (none registered, one
+ * being removed; the rest is in their sheet), the list comes twenty at a time, filters keep one shift or one
+ * department ("add filters to filter workers based on department/shift"), and those who left the factory are
+ * folded away under one line.
  */
 export function TeamWorkers() {
   const { factoryId, base } = useTeam();
   const { t } = useT();
   const { canWriteFactory } = useAuth();
   const [open, setOpen] = useState<Open>(null);
+  const [filter, setFilter] = useState<WorkerFilter>(NO_FILTER);
+  const [leftOpen, setLeftOpen] = useState(false);
   const query = useQuery({
     queryKey: attendanceKeys.workers(factoryId),
     queryFn: ({ signal }) => api.attendanceWorkers(factoryId, { signal }),
@@ -63,44 +71,41 @@ export function TeamWorkers() {
       ? <LoadProblem error={query.error} words={t('Could not load the workers.')} onRetry={() => query.refetch()} />
       : <ListSkeleton />;
   }
-  const active = data.workers.filter(isActive);
-  const left = data.workers.filter((w) => !isActive(w));
   const simulated = hasSimulatedTerminal(data.terminals);
   const chosen = open && open.kind !== 'add' ? data.workers.find((w) => w.worker_id === open.workerId) ?? null : null;
   return (
     <div className="space-y-5">
       <TerminalCard terminals={data.terminals} />
 
-      <ListGroup
-        title={t('Workers')}
-        count={active.length}
-        action={canWriteFactory ? (
-          <button type="button" className="inline-flex items-center gap-1 text-sm font-medium text-primary" onClick={() => setOpen({ kind: 'add' })}>
-            <UserPlus className="h-4 w-4" aria-hidden="true" />
-            {t('Add a worker')}
-          </button>
-        ) : undefined}
-      >
-        {active.length === 0
-          ? <ListEmpty>{t('No workers yet.')}</ListEmpty>
-          : active.map((w) => (
-            <WorkerRow key={w.worker_id} worker={w} href={workerHref(base, w.worker_id)} onManage={canWriteFactory ? () => setOpen({ kind: 'manage', workerId: w.worker_id }) : null} />
-          ))}
-      </ListGroup>
+      <WorkerLists
+        data={data}
+        base={base}
+        filter={filter}
+        onFilter={setFilter}
+        leftOpen={leftOpen}
+        onLeftOpen={setLeftOpen}
+        onAdd={canWriteFactory ? () => setOpen({ kind: 'add' }) : null}
+        onManage={canWriteFactory ? (workerId) => setOpen({ kind: 'manage', workerId }) : null}
+      />
 
-      {left.length > 0 && (
-        <ListGroup title={t('Left the factory')} count={left.length}>
-          {left.map((w) => <WorkerRow key={w.worker_id} worker={w} href={workerHref(base, w.worker_id)} onManage={null} />)}
-        </ListGroup>
-      )}
-
-      {open?.kind === 'add' && <AddWorkerSheet onClose={() => setOpen(null)} />}
+      {open?.kind === 'add' && <AddWorkerSheet here={data} onClose={() => setOpen(null)} />}
       {open?.kind === 'manage' && chosen && (
         <ManageWorkerSheet
           worker={chosen}
+          shifts={data.shifts}
           simulated={simulated}
+          onEdit={() => setOpen({ kind: 'edit', workerId: chosen.worker_id })}
           onRegister={() => setOpen({ kind: 'register', workerId: chosen.worker_id })}
           onClose={() => setOpen(null)}
+        />
+      )}
+      {open?.kind === 'edit' && chosen && (
+        <EditDetailsSheet
+          worker={chosen}
+          shifts={data.shifts}
+          profiles={data.profiles}
+          departments={data.departments}
+          onClose={() => setOpen({ kind: 'manage', workerId: chosen.worker_id })}
         />
       )}
       {open?.kind === 'register' && chosen && <RegisterFingerSheet worker={chosen} onClose={() => setOpen(null)} />}
@@ -108,23 +113,89 @@ export function TeamWorkers() {
   );
 }
 
-/** How many fingers the terminal holds for a worker, in words. */
-function FingersLine({ worker }: { worker: TeamWorker }) {
-  const { t, tn } = useT();
-  const { registered, removing } = fingerCounts(worker);
+/**
+ * The workers who work here, as the filters keep them, twenty at a time; under them one line for those who left
+ * the factory, which opens their list.
+ */
+export function WorkerLists({ data, base, filter, onFilter, leftOpen, onLeftOpen, onAdd, onManage }: {
+  data: AttendanceWorkers;
+  base: string;
+  filter: WorkerFilter;
+  onFilter: (filter: WorkerFilter) => void;
+  /** Whether those who left the factory are listed (folded away at first). */
+  leftOpen: boolean;
+  onLeftOpen: (open: boolean) => void;
+  /** null: the person only reads. */
+  onAdd: (() => void) | null;
+  onManage: ((workerId: string) => void) | null;
+}) {
+  const { t, locale } = useT();
+  const active = data.workers.filter(isActive);
+  const left = data.workers.filter((w) => !isActive(w));
+  const shifts = shiftsInUse(data.shifts, active);
+  const departments = departmentsOf(active);
+  const applied = validFilter(filter, shifts, departments);
+  const kept = filterWorkers(active, applied);
+  const more = useShowMore(kept.length, `${applied.shift}|${applied.department}`);
+  const card = 'divide-y divide-gray-100 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-gray-100';
   return (
     <>
-      {registered === 0 ? t('No finger registered') : tn(registered, '{count} finger registered', '{count} fingers registered')}
-      {removing > 0 && <span className="text-amber-700"> · {tn(removing, '{count} being removed', '{count} being removed')}</span>}
+      <section className="space-y-3" data-worker-list>
+        <div className="flex items-baseline justify-between gap-3 px-1">
+          <h3 className="text-sm font-semibold text-foreground">
+            {t('Workers')}
+            <span className="font-normal text-muted"> · {formatInt(kept.length, locale)}</span>
+          </h3>
+          {onAdd && (
+            <button type="button" className="inline-flex items-center gap-1 text-sm font-medium text-primary" onClick={onAdd}>
+              <UserPlus className="h-4 w-4" aria-hidden="true" />
+              {t('Add a worker')}
+            </button>
+          )}
+        </div>
+        <WorkerFilters shifts={shifts} departments={departments} filter={applied} onChange={onFilter} />
+        <div className={card}>
+          {kept.length === 0
+            ? <ListEmpty>{active.length === 0 ? t('No workers yet.') : t('Nobody to show yet.')}</ListEmpty>
+            : kept.slice(0, more.shown).map((w) => (
+              <WorkerRow key={w.worker_id} worker={w} shifts={data.shifts} href={workerHref(base, w.worker_id)} onManage={onManage ? () => onManage(w.worker_id) : null} />
+            ))}
+          <LoadMore shown={more.shown} total={kept.length} hasMore={more.hasMore} onMore={more.more} />
+        </div>
+      </section>
+
+      {left.length > 0 && (
+        <section className="space-y-2" data-left-list>
+          <button
+            type="button"
+            aria-expanded={leftOpen}
+            className="flex w-full items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3 text-left text-sm text-muted shadow-sm ring-1 ring-gray-100 hover:bg-gray-50"
+            onClick={() => onLeftOpen(!leftOpen)}
+          >
+            <span>{t('Left the factory')}<span> · {formatInt(left.length, locale)}</span></span>
+            <ChevronDown className={cn('h-4 w-4 shrink-0 text-gray-300 transition-transform', leftOpen && 'rotate-180')} aria-hidden="true" />
+          </button>
+          {leftOpen && (
+            <div className={card}>
+              {left.map((w) => <WorkerRow key={w.worker_id} worker={w} shifts={data.shifts} href={workerHref(base, w.worker_id)} onManage={null} />)}
+            </div>
+          )}
+        </section>
+      )}
     </>
   );
 }
 
-/** A worker's row: their name and code, their fingers; tapping it opens their month. Beside it a button that calls them, and "Manage" for admins. */
-function WorkerRow({ worker, href, onManage }: { worker: TeamWorker; href: string; onManage: (() => void) | null }) {
-  const { t } = useT();
+/**
+ * A worker's row: their name and code; their shift (its sun or moon), profile and department; of their fingers only
+ * what is still to be done (lib/attendance.ts fingerNote: the dot is green once one is registered, the count is in
+ * their sheet). Tapping it opens their month. Beside it a button that calls them, and "Manage" for admins.
+ */
+function WorkerRow({ worker, shifts, href, onManage }: { worker: TeamWorker; shifts: readonly TeamShift[] | undefined; href: string; onManage: (() => void) | null }) {
+  const { t, tn } = useT();
   const gone = !isActive(worker);
   const { registered } = fingerCounts(worker);
+  const note = gone ? null : fingerNote(worker);
   return (
     <div className={cn('flex items-center gap-2', (onManage || telHref(worker.phone)) && 'pr-3', gone && 'opacity-60')} data-worker={worker.worker_id}>
       <AppLink href={href} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3.5 transition-colors hover:bg-gray-50 active:bg-gray-100">
@@ -134,7 +205,12 @@ function WorkerRow({ worker, href, onManage }: { worker: TeamWorker; href: strin
             {worker.name}
             {worker.employee_code && <span className="ml-2 text-sm font-normal text-muted">{worker.employee_code}</span>}
           </p>
-          <p className="truncate text-sm text-muted">{gone ? t('Left the factory') : <FingersLine worker={worker} />}</p>
+          <DetailsLine worker={worker} shifts={shifts} className="text-sm" />
+          {note && (
+            <p className="text-sm text-amber-700" data-finger-note={note.kind}>
+              {note.kind === 'none' ? t('No finger registered') : tn(note.removing, '{count} being removed', '{count} being removed')}
+            </p>
+          )}
         </div>
         <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" aria-hidden="true" />
       </AppLink>
@@ -192,23 +268,22 @@ export function TerminalCard({ terminals }: { terminals: Terminal[] }) {
 }
 
 /**
- * Add a worker: their name, and what the factory keeps of them. The same call the dashboard's Team page makes
- * (one list of people); a login for the alerts is given there, a worker needs none to punch.
+ * Add a worker: their name, and what the factory keeps of them (code, phone, profile, department, shift). The same
+ * call the dashboard's Team page makes (one list of people); a login for the alerts is given there, a worker needs
+ * none to punch. `here`: this plant's shifts and the words it uses.
  */
-function AddWorkerSheet({ onClose }: { onClose: () => void }) {
+export function AddWorkerSheet({ here, onClose }: { here: AttendanceWorkers; onClose: () => void }) {
   const { factoryId } = useTeam();
   const { t } = useT();
   const queryClient = useQueryClient();
-  const [form, setForm] = useState({ name: '', employee_code: '', role: ROLE_OPTIONS[0], phone: '' });
+  const [form, setForm] = useState({ name: '', employee_code: '', phone: '' });
+  const [details, setDetails] = useState<DetailsForm>(() => detailsFormOf());
   // which plant they belong to (a company's admin with several plants is asked: PlantField); this plant to start with
   const [plant, setPlant] = useState(factoryId);
+  // A department and a shift are a plant's own: at another plant they are given there, once the worker is added
+  const elsewhere = plant !== factoryId;
   const add = useMutation({
-    mutationFn: () => api.createWorker(plant, {
-      name: form.name.trim(),
-      ...(form.employee_code.trim() ? { employee_code: form.employee_code.trim() } : {}),
-      role: form.role,
-      ...(form.phone.trim() ? { phone: form.phone.trim() } : {}),
-    }),
+    mutationFn: () => api.createWorker(plant, newWorkerBody(form, details, elsewhere)),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: attendanceKeys.all(plant) });
       onClose();
@@ -229,15 +304,17 @@ function AddWorkerSheet({ onClose }: { onClose: () => void }) {
             <Input placeholder={t('+91 …')} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
           </Field>
         </div>
-        <Field label={t('Role')}>
-          <Select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
-            {ROLE_OPTIONS.map((role) => <option key={role} value={role}>{t(role)}</option>)}
-          </Select>
-        </Field>
+        <DetailsFields
+          form={details}
+          onChange={setDetails}
+          shifts={elsewhere ? [] : here.shifts}
+          profiles={here.profiles}
+          departments={elsewhere ? undefined : here.departments}
+        />
         <p className="text-xs text-muted">{t('Next, register their finger: open the worker and tap "Register a finger".')}</p>
         {add.isError && <p className="text-sm text-red-600" role="alert">{failureWords(add.error, t('Could not add the worker. Try again.'))}</p>}
         <div className="flex gap-2">
-          <Button type="button" className="h-12 flex-1 text-base" disabled={!form.name.trim() || add.isPending} onClick={() => add.mutate()}>
+          <Button type="button" className="h-12 flex-1 text-base" disabled={!form.name.trim() || !detailsValid(details) || add.isPending} onClick={() => add.mutate()}>
             {add.isPending ? t('Saving…') : t('Add a worker')}
           </Button>
           <Button type="button" variant="ghost" className="h-12" onClick={onClose}>{t('Cancel')}</Button>
@@ -248,13 +325,16 @@ function AddWorkerSheet({ onClose }: { onClose: () => void }) {
 }
 
 /**
- * One worker, for the factory's admins: their consent on record, each finger with its removal, registering another,
- * a touch on the simulated terminal (stage), and marking them as left. Removing and leaving each ask once more
- * before they are sent: a removed finger has to be registered again at the terminal.
+ * One worker, for the factory's admins: their profile, department and shift with the way to change them, their
+ * consent on record, each finger with its removal, registering another, a touch on the simulated terminal (stage),
+ * and marking them as left. Removing and leaving each ask once more before they are sent: a removed finger has to
+ * be registered again at the terminal.
  */
-function ManageWorkerSheet({ worker, simulated, onRegister, onClose }: {
+export function ManageWorkerSheet({ worker, shifts, simulated, onEdit, onRegister, onClose }: {
   worker: TeamWorker;
+  shifts: readonly TeamShift[] | undefined;
   simulated: boolean;
+  onEdit: () => void;
   onRegister: () => void;
   onClose: () => void;
 }) {
@@ -316,9 +396,28 @@ function ManageWorkerSheet({ worker, simulated, onRegister, onClose }: {
       </Sheet>
     );
   }
+  const shift = shiftMark(shifts, worker.shift_id);
+  const detail = (label: string, value: React.ReactNode | null) => (
+    <div className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
+      <dt className="shrink-0 text-muted">{label}</dt>
+      <dd className={cn('min-w-0 break-words text-right font-medium', value ? 'text-foreground' : 'text-muted')}>{value ?? t('Not set')}</dd>
+    </div>
+  );
   return (
     <Sheet title={worker.name} onClose={onClose}>
       <div className="space-y-5">
+        <div data-details-block>
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <p className="text-sm font-semibold text-foreground">{t('Details')}</p>
+            <Button type="button" variant="secondary" size="sm" className="h-9" onClick={onEdit}>{t('Edit')}</Button>
+          </div>
+          <dl className="divide-y divide-gray-100 overflow-hidden rounded-xl border">
+            {detail(t('Profile'), worker.role ? t(worker.role) : null)}
+            {detail(t('Department'), worker.department || null)}
+            {detail(t('Shift'), shift ? <ShiftValue mark={shift} /> : null)}
+          </dl>
+        </div>
+
         <div>
           <p className="mb-2 text-sm font-semibold text-foreground">{t('Fingers')}</p>
           {worker.fingers.length === 0 ? (

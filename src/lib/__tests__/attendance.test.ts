@@ -8,14 +8,18 @@ import { describe, expect, it } from 'vitest';
 
 import { ApiError } from '@/lib/api';
 import {
-  NO_ANSWER_MS, REQUEST_POLL_MS, STATUS_TONE, TODAY_REFRESH_MS, attendanceKeys, canCancel, canRegisterFinger, choiceForMonth, clockHours,
-  dayKeyAt, defaultDayIn, factoryMoment, fingerCounts, fingerNumber, hasSimulatedTerminal, hoursText, isActive, isMonthKey, monthCsvName,
-  monthCsvRows, monthKeyAt, monthName, monthOfChoice, onAnotherDay, refusalOf, registrationPhase, retryAttendance, shiftMonth,
-  subscriptionEnded, todayHeadline, totalHoursText, type MonthSheet, type Terminal, type TerminalRequest,
+  LABEL_MAX, NEW_WORD, NO_ANSWER_MS, NO_FILTER, PROFILE_OPTIONS, REQUEST_POLL_MS, STATUS_ORDER, STATUS_TONE, TODAY_REFRESH_MS,
+  attendanceKeys, canCancel, canRegisterFinger, choiceForMonth, clockHours, countStatuses, dayKeyAt, defaultDayIn, departmentsOf,
+  detailsBody, detailsFormOf, detailsValid, factoryMoment, filterOn, filterWorkers, fingerCounts, fingerNote, fingerNumber, firstStatus,
+  hasSimulatedTerminal, hoursText, isActive, isMonthKey, monthCsvName, monthCsvRows, monthKeyAt, monthName, monthOfChoice, newWorkerBody,
+  notComeTone, onAnotherDay, refusalOf, registrationPhase, retryAttendance, shiftBySun, shiftMark, shiftMonth, shiftsInUse, shiftsToday,
+  statusCountTone, subscriptionEnded, todayHeadline, totalHoursText, validFilter, wordChoices, wordPicked, type MonthSheet,
+  type ShiftToday, type Terminal, type TerminalRequest, type TodayStatus,
 } from '@/lib/attendance';
 import {
   TEAM_BASE, TEAM_INNER, staffTeamBase, teamBaseOf, teamHref, teamPageOf, teamPath, teamTabOf, workerHref,
 } from '@/lib/attendance-app';
+import { gu } from '@/lib/i18n/messages/gu';
 import { hi } from '@/lib/i18n/messages/hi';
 import { makeTranslator } from '@/lib/i18n/translate';
 
@@ -137,8 +141,271 @@ describe('the sentence to read first on Today', () => {
     expect(todayHeadline({ counts: none, terminals: [terminal()] })).toEqual({ kind: 'nobody_registered', tone: 'idle' });
   });
 
-  it('each status has its colour', () => {
-    expect(STATUS_TONE).toEqual({ in: 'good', left: 'idle', not_come: 'warn', exit_missing: 'bad' });
+  it('each status has its colour: not come is red (the owner, 2026-12-24), as an exit missing is', () => {
+    expect(STATUS_TONE).toEqual({ in: 'good', left: 'idle', not_come: 'bad', exit_missing: 'bad' });
+  });
+
+  it('a count of who has not come is red as soon as anybody has not, grey when everybody has', () => {
+    expect(notComeTone(1)).toBe('bad');
+    expect(notComeTone(40)).toBe('bad');
+    expect(notComeTone(0)).toBe('idle');
+  });
+});
+
+describe('not everybody at once: whose rows Today lists first (the owner, 2026-12-24: "only show important data first")', () => {
+  const counts = (over: Partial<Record<TodayStatus, number>> = {}) => {
+    const each = { in: 0, left: 0, not_come: 0, exit_missing: 0, ...over };
+    return { total: each.in + each.left + each.not_come + each.exit_missing, ...each };
+  };
+
+  it('the four counts are offered with who has not come first', () => {
+    expect(STATUS_ORDER).toEqual(['not_come', 'in', 'left', 'exit_missing']);
+    expect([...STATUS_ORDER].sort()).toEqual(Object.keys(STATUS_TONE).sort());   // every status has its button
+  });
+
+  it('who has not come is listed first; when everybody has, whose exit is missing; else who is in; else who has left', () => {
+    expect(firstStatus(counts({ in: 40, left: 5, not_come: 3, exit_missing: 2 }))).toBe('not_come');
+    expect(firstStatus(counts({ in: 40, left: 5, exit_missing: 2 }))).toBe('exit_missing');
+    expect(firstStatus(counts({ in: 40, left: 5 }))).toBe('in');
+    expect(firstStatus(counts({ left: 5 }))).toBe('left');
+    expect(firstStatus(counts())).toBe('not_come');   // nobody at all: the first button
+  });
+
+  it('the counts of a list of rows: each status, and all of them', () => {
+    const rows = [{ status: 'in' }, { status: 'in' }, { status: 'not_come' }, { status: 'left' }] as const;
+    expect(countStatuses(rows)).toEqual({ total: 4, in: 2, left: 1, not_come: 1, exit_missing: 0 });
+    expect(countStatuses([])).toEqual({ total: 0, in: 0, left: 0, not_come: 0, exit_missing: 0 });
+  });
+
+  it('a count is coloured only while there is somebody to colour it for', () => {
+    expect(statusCountTone('not_come', 3)).toBe('bad');
+    expect(statusCountTone('not_come', 0)).toBe('idle');
+    expect(statusCountTone('in', 3)).toBe('good');
+    expect(statusCountTone('in', 0)).toBe('idle');
+    expect(statusCountTone('exit_missing', 1)).toBe('bad');
+    expect(statusCountTone('left', 9)).toBe('idle');
+  });
+});
+
+describe('filters: the workers of one shift, of one department (the owner, 2026-12-24)', () => {
+  const people = [
+    { name: 'Ravi', department: 'Cutting', shift_id: 'A', role: 'Machine Operator' },
+    { name: 'Sita', department: 'Gangsaw', shift_id: 'A', role: 'Helper' },
+    { name: 'Amit', department: 'cutting ', shift_id: 'B', role: 'Helper' },
+    { name: 'Nina', department: null, shift_id: null, role: 'Manager' },
+    { name: 'Gita', role: 'Accountant' },
+  ];
+  const names = (list: ReadonlyArray<{ name: string }>) => list.map((w) => w.name);
+  const shifts = [{ shift_id: 'A' }, { shift_id: 'B' }, { shift_id: 'C' }];
+
+  it('no filter keeps everybody', () => {
+    expect(filterOn(NO_FILTER)).toBe(false);
+    expect(names(filterWorkers(people, NO_FILTER))).toEqual(['Ravi', 'Sita', 'Amit', 'Nina', 'Gita']);
+    expect(filterWorkers(people, NO_FILTER)).not.toBe(people);   // a list of its own
+  });
+
+  it('one shift; one department (whatever the letters\' case); both together', () => {
+    expect(filterOn({ shift: 'A', department: '' })).toBe(true);
+    expect(filterOn({ shift: '', department: 'Cutting' })).toBe(true);
+    expect(names(filterWorkers(people, { shift: 'A', department: '' }))).toEqual(['Ravi', 'Sita']);
+    expect(names(filterWorkers(people, { shift: '', department: 'Cutting' }))).toEqual(['Ravi', 'Amit']);
+    expect(names(filterWorkers(people, { shift: 'B', department: 'Cutting' }))).toEqual(['Amit']);
+    expect(names(filterWorkers(people, { shift: 'B', department: 'Gangsaw' }))).toEqual([]);
+  });
+
+  it('the departments to choose from: those of the list, each once, in the order of the alphabet', () => {
+    expect(departmentsOf(people)).toEqual(['Cutting', 'Gangsaw']);
+    expect(departmentsOf([{ department: 'gangsaw' }, { department: 'Admin' }, { department: 'Cutting' }, { department: '  ' }, {}])).toEqual(['Admin', 'Cutting', 'gangsaw']);
+    expect(departmentsOf([])).toEqual([]);
+  });
+
+  it('the shifts to choose from: the factory\'s that somebody of the list is on', () => {
+    expect(shiftsInUse(shifts, people)).toEqual([{ shift_id: 'A' }, { shift_id: 'B' }]);
+    expect(shiftsInUse(shifts, [{ shift_id: null }, {}])).toEqual([]);
+    expect(shiftsInUse(undefined, people)).toEqual([]);
+  });
+
+  it('a filter nobody of the list fits any more is dropped, so a list is never empty with no way back', () => {
+    const offered = shiftsInUse(shifts, people);
+    const departments = departmentsOf(people);
+    expect(validFilter({ shift: 'A', department: 'Gangsaw' }, offered, departments)).toEqual({ shift: 'A', department: 'Gangsaw' });
+    expect(validFilter({ shift: 'C', department: 'Dispatch' }, offered, departments)).toEqual(NO_FILTER);
+    expect(validFilter({ shift: 'A', department: 'gangsaw' }, offered, departments)).toEqual({ shift: 'A', department: 'Gangsaw' });   // as the list spells it
+    expect(validFilter({ shift: 'B', department: '' }, [], [])).toEqual(NO_FILTER);
+  });
+});
+
+describe('each shift of today: how many of its workers were expected, how many signed in', () => {
+  const shift = (over: Partial<ShiftToday> = {}): ShiftToday => ({
+    shift_id: 'A', name: 'Day Shift', start_at: ist('2026-12-18', '08:00').toISOString(), end_at: ist('2026-12-18', '20:00').toISOString(),
+    state: 'now', expected: 20, signed_in: 17, ...over,
+  });
+
+  it('once anyone is on a shift, every shift is shown, with how many workers are on none', () => {
+    const night = shift({ shift_id: 'B', name: 'Night Shift', state: 'ended', expected: 0, signed_in: 0 });
+    expect(shiftsToday({ shifts: [shift(), night], no_shift: 3 })).toEqual({ kind: 'shifts', shifts: [shift(), night], noShift: 3 });
+    expect(shiftsToday({ shifts: [shift()] })).toEqual({ kind: 'shifts', shifts: [shift()], noShift: 0 });
+  });
+
+  it('workers can punch and nobody is on a shift: that is said once, not as rows of nobody', () => {
+    const empty = [shift({ expected: 0, signed_in: 0 }), shift({ shift_id: 'B', expected: 0, signed_in: 0 })];
+    expect(shiftsToday({ shifts: empty, no_shift: 12 })).toEqual({ kind: 'nobody_on_a_shift', noShift: 12 });
+  });
+
+  it('nothing to show: a server that sends no shifts, or a factory where nobody can punch yet', () => {
+    expect(shiftsToday({})).toEqual({ kind: 'none' });
+    expect(shiftsToday({ shifts: [], no_shift: 4 })).toEqual({ kind: 'none' });
+    expect(shiftsToday({ shifts: [shift({ expected: 0, signed_in: 0 })], no_shift: 0 })).toEqual({ kind: 'none' });
+    expect(shiftsToday({ shifts: [shift({ expected: 0, signed_in: 0 })] })).toEqual({ kind: 'none' });
+    expect(shiftsToday({ shifts: [shift({ expected: 0, signed_in: 0 })], no_shift: -1 })).toEqual({ kind: 'none' });
+  });
+
+  it('a shift of the list has a sun or a moon as the server says (by its hours, whatever it is called); one that does not say has a sun', () => {
+    expect(shiftBySun(shift({ by_day: true }))).toBe(true);
+    expect(shiftBySun(shift({ by_day: false }))).toBe(false);
+    expect(shiftBySun(shift({ name: 'Night Shift', by_day: true }))).toBe(true);
+    expect(shiftBySun(shift())).toBe(true);
+  });
+});
+
+describe('a worker\'s shift is shown by its sun or moon, not by its name (the owner, 2026-12-24: "only tell sun moon")', () => {
+  const two = [{ shift_id: 'A', name: 'Day Shift', by_day: true }, { shift_id: 'B', name: 'Night Shift', by_day: false }];
+  const three = [
+    { shift_id: 'M', name: 'Morning', by_day: true }, { shift_id: 'E', name: 'Afternoon', by_day: true }, { shift_id: 'N', name: 'Night', by_day: false },
+  ];
+
+  it('a day shift and a night shift: the sun or the moon says it all, no name', () => {
+    expect(shiftMark(two, 'A')).toEqual({ name: 'Day Shift', byDay: true, named: false });
+    expect(shiftMark(two, 'B')).toEqual({ name: 'Night Shift', byDay: false, named: false });
+  });
+
+  it('one shift around the clock: its sun alone', () => {
+    expect(shiftMark([{ shift_id: 'G', name: 'General', by_day: true }], 'G')).toEqual({ name: 'General', byDay: true, named: false });
+  });
+
+  it('two shifts by day: a sun would not say which, so each has its name too; the one night shift does not', () => {
+    expect(shiftMark(three, 'M')).toEqual({ name: 'Morning', byDay: true, named: true });
+    expect(shiftMark(three, 'E')).toEqual({ name: 'Afternoon', byDay: true, named: true });
+    expect(shiftMark(three, 'N')).toEqual({ name: 'Night', byDay: false, named: false });
+  });
+
+  it('a server that does not say which shifts are by day: the name, as before', () => {
+    const old = [{ shift_id: 'A', name: 'Day Shift' }, { shift_id: 'B', name: 'Night Shift' }];
+    expect(shiftMark(old, 'A')).toEqual({ name: 'Day Shift', byDay: null, named: true });
+    expect(shiftMark(old, 'B')).toEqual({ name: 'Night Shift', byDay: null, named: true });
+  });
+
+  it('no shift, a shift the factory does not have, or no shifts known: nothing to show', () => {
+    expect(shiftMark(two, null)).toBeNull();
+    expect(shiftMark(two, '')).toBeNull();
+    expect(shiftMark(two, undefined)).toBeNull();
+    expect(shiftMark(two, 'Z')).toBeNull();
+    expect(shiftMark(undefined, 'A')).toBeNull();
+    expect(shiftMark([], 'A')).toBeNull();
+  });
+});
+
+describe('a worker\'s profile, department and shift', () => {
+  it('the usual profiles are those of any factory: its floor and its office, no trade of one industry', () => {
+    expect(PROFILE_OPTIONS).toContain('Machine Operator');
+    expect(PROFILE_OPTIONS).toContain('Manager');
+    expect(PROFILE_OPTIONS).toContain('Accountant');
+    for (const profile of PROFILE_OPTIONS) {
+      expect(profile).not.toMatch(/weav|loom/i);
+      expect(profile.length).toBeLessThanOrEqual(LABEL_MAX);
+      // each has its Hindi and its Gujarati
+      expect(hi[profile], profile).toBeTruthy();
+      expect(gu[profile], profile).toBeTruthy();
+    }
+    expect(new Set(PROFILE_OPTIONS).size).toBe(PROFILE_OPTIONS.length);
+  });
+
+  it('the profiles to choose from: the usual ones, then the factory\'s own, each once', () => {
+    expect(wordChoices(PROFILE_OPTIONS, ['Accountant', 'Block Cutter', 'machine operator', 'Weaver'])).toEqual([...PROFILE_OPTIONS, 'Block Cutter', 'Weaver']);
+    expect(wordChoices(PROFILE_OPTIONS, undefined)).toEqual([...PROFILE_OPTIONS]);
+  });
+
+  it('the departments to choose from are the factory\'s own: none before it has any', () => {
+    expect(wordChoices([], ['Cutting', 'Gangsaw'])).toEqual(['Cutting', 'Gangsaw']);
+    expect(wordChoices([], [])).toEqual([]);
+    expect(wordChoices([], undefined, null)).toEqual([]);
+  });
+
+  it('what the worker has now is always in the list, so the form shows what is saved', () => {
+    expect(wordChoices([], ['Cutting'], 'Polishing')).toEqual(['Cutting', 'Polishing']);
+    expect(wordChoices([], ['Cutting'], ' cutting ')).toEqual(['Cutting']);
+    expect(wordChoices(PROFILE_OPTIONS, [], 'operator')).toEqual([...PROFILE_OPTIONS, 'operator']);
+    expect(wordChoices([], ['  ', 'Cutting', ''], '')).toEqual(['Cutting']);
+  });
+
+  it('a form starts with what the worker has; a new worker with the first usual profile and nothing else', () => {
+    expect(detailsFormOf({ role: ' Manager ', department: 'Cutting', shift_id: 'B' })).toEqual({ role: 'Manager', department: 'Cutting', shift_id: 'B' });
+    expect(detailsFormOf({ role: 'Manager' })).toEqual({ role: 'Manager', department: '', shift_id: '' });
+    expect(detailsFormOf({ role: null, department: null, shift_id: null })).toEqual({ role: 'Machine Operator', department: '', shift_id: '' });
+    expect(detailsFormOf()).toEqual({ role: 'Machine Operator', department: '', shift_id: '' });
+    expect(detailsFormOf(null)).toEqual({ role: 'Machine Operator', department: '', shift_id: '' });
+  });
+
+  it('a shift the factory does not have is no shift in the form: it could not be saved again', () => {
+    const shifts = [{ shift_id: 'A' }, { shift_id: 'B' }];
+    expect(detailsFormOf({ role: 'Manager', shift_id: 'Z' }, shifts).shift_id).toBe('');
+    expect(detailsFormOf({ role: 'Manager', shift_id: 'B' }, shifts).shift_id).toBe('B');
+    expect(detailsFormOf({ role: 'Manager', shift_id: null }, shifts).shift_id).toBe('');
+    expect(detailsFormOf({ role: 'Manager', shift_id: 'B' }, []).shift_id).toBe('');
+    expect(detailsFormOf({ role: 'Manager', shift_id: 'B' }).shift_id).toBe('B');   // the shifts are not known here
+  });
+
+  it('what is sent: no department or no shift is null (taken away), never an empty word', () => {
+    expect(detailsBody({ role: ' Manager ', department: ' Cutting ', shift_id: 'B' })).toEqual({ role: 'Manager', department: 'Cutting', shift_id: 'B' });
+    expect(detailsBody({ role: 'Manager', department: '   ', shift_id: '' })).toEqual({ role: 'Manager', department: null, shift_id: null });
+  });
+
+  it('picking a word from a list is that word; picking its last line starts a new one, with nothing typed yet', () => {
+    expect(wordPicked('Cutting')).toEqual({ typing: false, value: 'Cutting' });
+    expect(wordPicked('')).toEqual({ typing: false, value: '' });              // "No department"
+    expect(wordPicked(NEW_WORD)).toEqual({ typing: true, value: '' });
+    // no word a factory can save is the last line itself: a word is saved without the space around it
+    expect(NEW_WORD).not.toBe(NEW_WORD.trim());
+  });
+
+  it('a new worker is sent with their name and profile, and what else was given', () => {
+    const form = { name: '  Mohan Lal ', employee_code: ' IM-7 ', phone: ' +91 90000 00010 ' };
+    expect(newWorkerBody(form, { role: 'Manager', department: 'Cutting', shift_id: 'B' }, false)).toEqual({
+      name: 'Mohan Lal', employee_code: 'IM-7', role: 'Manager', department: 'Cutting', shift_id: 'B', phone: '+91 90000 00010',
+    });
+    expect(newWorkerBody({ name: 'Mohan Lal', employee_code: ' ', phone: '' }, { role: 'Helper', department: ' ', shift_id: '' }, false))
+      .toEqual({ name: 'Mohan Lal', role: 'Helper' });
+  });
+
+  it('a new worker added at another plant is sent without a department or a shift: those are a plant\'s own', () => {
+    const form = { name: 'Mohan Lal', employee_code: '', phone: '' };
+    expect(newWorkerBody(form, { role: 'Manager', department: 'Cutting', shift_id: 'B' }, true)).toEqual({ name: 'Mohan Lal', role: 'Manager' });
+  });
+
+  it('it can be saved with a profile and words that are not too long', () => {
+    expect(detailsValid({ role: 'Manager', department: '', shift_id: '' })).toBe(true);
+    expect(detailsValid({ role: '  ', department: 'Cutting', shift_id: 'A' })).toBe(false);          // a new profile not typed yet
+    expect(detailsValid({ role: 'x'.repeat(LABEL_MAX), department: 'y'.repeat(LABEL_MAX), shift_id: '' })).toBe(true);
+    expect(detailsValid({ role: 'x'.repeat(LABEL_MAX + 1), department: '', shift_id: '' })).toBe(false);
+    expect(detailsValid({ role: 'Manager', department: 'y'.repeat(LABEL_MAX + 1), shift_id: '' })).toBe(false);
+  });
+});
+
+describe('what a worker\'s row says of their fingers: only what is still to be done', () => {
+  const finger = (state: string, n = 0) => ({ finger: n, device_id: 'revb-371f98', state, registered_from: '2026-12-01T04:35:00.000Z' });
+
+  it('nothing while all is well: a finger, or both, registered', () => {
+    expect(fingerNote({ fingers: [finger('registered')] })).toBeNull();
+    expect(fingerNote({ fingers: [finger('registered'), finger('registered', 1)] })).toBeNull();
+  });
+
+  it('no finger registered yet: said', () => {
+    expect(fingerNote({ fingers: [] })).toEqual({ kind: 'none' });
+  });
+
+  it('one on its way off the terminal: said, with how many', () => {
+    expect(fingerNote({ fingers: [finger('registered'), finger('removing', 1)] })).toEqual({ kind: 'removing', removing: 1 });
+    expect(fingerNote({ fingers: [finger('removing'), finger('removing', 1)] })).toEqual({ kind: 'removing', removing: 2 });
   });
 });
 

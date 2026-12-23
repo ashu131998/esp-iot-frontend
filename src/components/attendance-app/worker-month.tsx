@@ -10,6 +10,7 @@ import { LoadProblem, MarkBadges, MonthFilter } from '@/components/attendance-ap
 import { MonthSkeleton } from '@/components/attendance-app/skeletons';
 import { CallButton } from '@/components/attendance-app/call-button';
 import { useTeam } from '@/components/attendance-app/team-context';
+import { DetailsLine } from '@/components/attendance-app/worker-details';
 import { AppLink } from '@/components/ui/app-link';
 import { Button } from '@/components/ui/button';
 import { Sheet } from '@/components/ui/sheet';
@@ -87,6 +88,7 @@ export function WorkerMonth({ workerId }: { workerId: string }) {
           </h2>
           <CallButton phone={worker.phone} name={worker.name} />
         </div>
+        <DetailsLine worker={{ role: worker.role ?? null, department: worker.department, shift_id: worker.shift_id }} shifts={data.shifts} className="mt-0.5 text-sm" />
         {worker.status !== 'active' && <p className="text-sm text-muted">{t('Left the factory')}</p>}
       </div>
 

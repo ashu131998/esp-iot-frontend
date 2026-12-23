@@ -12,7 +12,7 @@ import { LanguageToggle } from '@/components/ui/language-toggle';
 import { ListEmpty, ListGroup, NumberTile, NumberTiles, SummaryCard } from '@/components/ui/simple';
 import { alertsApi } from '@/lib/alerts-app/api';
 import { api } from '@/lib/api';
-import { attendanceKeys, retryAttendance, sumTodayCounts } from '@/lib/attendance';
+import { attendanceKeys, notComeTone, retryAttendance, sumTodayCounts } from '@/lib/attendance';
 import { APP_HOME, TILE_HREF, overallHref, plantsHref, type AppTile } from '@/lib/dashboard-app';
 import { formatInt } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
@@ -392,7 +392,7 @@ function TeamOverall(props: OverallProps) {
             <NumberTiles>
               <NumberTile label={t('In now')} value={formatInt(total.in, locale)} tone="good" />
               <NumberTile label={t('Left')} value={formatInt(total.left, locale)} tone="idle" />
-              <NumberTile label={t('Not come')} value={formatInt(total.not_come, locale)} tone={total.not_come > 0 ? 'warn' : 'idle'} />
+              <NumberTile label={t('Not come')} value={formatInt(total.not_come, locale)} tone={notComeTone(total.not_come)} />
               <NumberTile label={t('Exit missing')} value={formatInt(total.exit_missing, locale)} tone={total.exit_missing > 0 ? 'bad' : 'idle'} />
             </NumberTiles>
           )}

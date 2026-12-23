@@ -127,6 +127,8 @@ describe('an app\'s Overall page: plant-wise figures and all plants together, no
     expect(html).toContain('12 of 15 workers are in · 3 have not come');
     expect(html).toContain('8 of 10 workers are in · 2 have not come');
     expect(html).not.toContain('Suresh Iyer');
+    // "Not come" is red, as in the Team app (the owner, 2026-12-24)
+    expect(html).toMatch(/<span class="h-2\.5 w-2\.5 rounded-full bg-red-500"><\/span>Not come<\/p>/);
   });
 
   it('the Alerts\': new alerts and the last day\'s, by plant and in all', () => {

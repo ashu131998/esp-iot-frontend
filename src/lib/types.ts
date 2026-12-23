@@ -452,7 +452,8 @@ export interface CreateWorkerInput {
   department?: string | null;
   shift_id?: string | null;
   skills?: string[];
-  phone?: string;
+  /** null takes it away again. */
+  phone?: string | null;
   status?: string;
   // Mobile-app login credentials — provisioned in AlertOps on creation.
   email?: string;

@@ -12,9 +12,10 @@ import {
   attendanceKeys, canCancel, canRegisterFinger, choiceForMonth, clockHours, countStatuses, dayKeyAt, defaultDayIn, departmentsOf,
   detailsBody, detailsFormOf, detailsValid, factoryMoment, filterOn, filterWorkers, fingerCounts, fingerNote, fingerNumber, firstStatus,
   hasSimulatedTerminal, hoursText, isActive, isMonthKey, monthCsvName, monthCsvRows, monthKeyAt, monthName, monthOfChoice, newWorkerBody,
-  notComeTone, onAnotherDay, refusalOf, registrationPhase, retryAttendance, shiftBySun, shiftMark, shiftMonth, shiftsInUse, shiftsToday,
-  statusCountTone, subscriptionEnded, todayHeadline, totalHoursText, validFilter, wordChoices, wordPicked, type MonthSheet,
-  type ShiftToday, type Terminal, type TerminalRequest, type TodayStatus,
+  notComeTone, onAnotherDay, phoneNote, phoneNotes, refusalOf, registrationPhase, reminderOn, reminderReach, reminderWaits, retryAttendance,
+  shiftBySun, shiftMark, shiftMonth, shiftsInUse, shiftsToday, statusCountTone, subscriptionEnded, todayHeadline, totalHoursText,
+  validFilter, wordChoices, wordPicked, workerEditBody, type MonthSheet, type PunchReminder, type ShiftToday, type Terminal,
+  type TerminalRequest, type TodayStatus,
 } from '@/lib/attendance';
 import {
   TEAM_BASE, TEAM_INNER, staffTeamBase, teamBaseOf, teamHref, teamPageOf, teamPath, teamTabOf, workerHref,
@@ -388,6 +389,66 @@ describe('a worker\'s profile, department and shift', () => {
     expect(detailsValid({ role: 'x'.repeat(LABEL_MAX), department: 'y'.repeat(LABEL_MAX), shift_id: '' })).toBe(true);
     expect(detailsValid({ role: 'x'.repeat(LABEL_MAX + 1), department: '', shift_id: '' })).toBe(false);
     expect(detailsValid({ role: 'Manager', department: 'y'.repeat(LABEL_MAX + 1), shift_id: '' })).toBe(false);
+  });
+});
+
+describe('the reminder to punch (the owner, 2026-12-24: "send remider to each worker 15/20 or maybe 30 min before to punch")', () => {
+  const reminder = (over: Partial<PunchReminder> = {}): PunchReminder => ({
+    factory_id: 'inani-marbles', minutes: 0, language: 'hi', choices: { minutes: [15, 20, 30], languages: ['hi', 'gu', 'en'] }, available: true,
+    reach: { on_shift: 0, reachable: 0, missing: [] }, last: null, ...over,
+  });
+
+  it('what an admin chooses between: off first, then the waits the server offers', () => {
+    expect(reminderWaits(reminder())).toEqual([0, 15, 20, 30]);
+    expect(reminderWaits({ choices: { minutes: [10, 0, 45], languages: ['hi'] } })).toEqual([0, 10, 45]);
+    expect(reminderWaits({ choices: { minutes: [], languages: [] } })).toEqual([0]);
+  });
+
+  it('on once a wait is set; off at 0, and before the server has said', () => {
+    expect(reminderOn(reminder({ minutes: 15 }))).toBe(true);
+    expect(reminderOn(reminder())).toBe(false);
+    expect(reminderOn(null)).toBe(false);
+    expect(reminderOn(undefined)).toBe(false);
+  });
+
+  it('whom it reaches: nobody on a shift yet; everyone on a shift; or only those with a number', () => {
+    expect(reminderReach({ on_shift: 0, reachable: 0 })).toEqual({ kind: 'nobody' });
+    expect(reminderReach({ on_shift: 20, reachable: 20 })).toEqual({ kind: 'all', count: 20 });
+    expect(reminderReach({ on_shift: 20, reachable: 17 })).toEqual({ kind: 'some', reachable: 17, count: 20 });
+    expect(reminderReach({ on_shift: 3, reachable: 0 })).toEqual({ kind: 'some', reachable: 0, count: 3 });
+    // figures that cannot be are not shown as they came
+    expect(reminderReach({ on_shift: 3, reachable: -1 })).toEqual({ kind: 'some', reachable: 0, count: 3 });
+    expect(reminderReach({ on_shift: 3, reachable: 5 })).toEqual({ kind: 'all', count: 3 });
+  });
+
+  it('whose rows say something of their number: those the server lists, and only while the reminder is on', () => {
+    const on = reminder({ minutes: 20, reach: { on_shift: 3, reachable: 1, missing: ['sita', 'amit'] } });
+    expect([...phoneNotes(on)]).toEqual(['sita', 'amit']);
+    expect([...phoneNotes({ ...on, minutes: 0 })]).toEqual([]);   // off: nothing to put right
+    expect([...phoneNotes(null)]).toEqual([]);
+    expect([...phoneNotes(undefined)]).toEqual([]);
+    expect([...phoneNotes(reminder({ minutes: 15 }))]).toEqual([]);
+  });
+
+  it('what such a row says: no number at all, or one to check; nothing of anybody else', () => {
+    const missing = new Set(['sita', 'amit', 'nina']);
+    expect(phoneNote({ worker_id: 'sita', phone: null }, missing)).toBe('none');
+    expect(phoneNote({ worker_id: 'nina', phone: '   ' }, missing)).toBe('none');
+    expect(phoneNote({ worker_id: 'amit', phone: '123' }, missing)).toBe('check');
+    expect(phoneNote({ worker_id: 'ravi', phone: null }, missing)).toBeNull();   // not on a shift, say: the reminder is not theirs
+    expect(phoneNote({ worker_id: 'sita', phone: null }, new Set())).toBeNull();
+  });
+
+  it('a worker\'s details and number as the edit sheet sends them: the number as typed without the spaces around it; none takes it away', () => {
+    const form = { role: 'Operator', department: 'Cutting', shift_id: 'A' };
+    expect(workerEditBody(form, ' +91 98765 43210 ')).toEqual({ role: 'Operator', department: 'Cutting', shift_id: 'A', phone: '+91 98765 43210' });
+    expect(workerEditBody(form, '')).toEqual({ role: 'Operator', department: 'Cutting', shift_id: 'A', phone: null });
+    expect(workerEditBody({ role: 'Helper', department: '', shift_id: '' }, '   ')).toEqual({ role: 'Helper', department: null, shift_id: null, phone: null });
+  });
+
+  it('the reminder is kept by factory, under the app\'s own key: whatever changes a worker asks for it again', () => {
+    expect(attendanceKeys.reminder('inani-marbles')).toEqual(['attendance', 'inani-marbles', 'reminder']);
+    expect(attendanceKeys.reminder('inani-marbles').slice(0, 2)).toEqual([...attendanceKeys.all('inani-marbles')]);
   });
 });
 

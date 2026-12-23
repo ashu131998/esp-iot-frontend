@@ -11,7 +11,7 @@ import { Field, Input, Select } from '@/components/ui/input';
 import { Sheet } from '@/components/ui/sheet';
 import { api } from '@/lib/api';
 import {
-  LABEL_MAX, NEW_WORD, PROFILE_OPTIONS, attendanceKeys, detailsBody, detailsFormOf, detailsValid, shiftMark, wordChoices, wordPicked,
+  LABEL_MAX, NEW_WORD, PROFILE_OPTIONS, attendanceKeys, detailsFormOf, detailsValid, shiftMark, wordChoices, wordPicked, workerEditBody,
   type DetailsForm, type ShiftMark, type TeamShift, type TeamWorker, type WorkerDetails,
 } from '@/lib/attendance';
 import { useT } from '@/lib/i18n/context';
@@ -207,8 +207,9 @@ export function DetailsFields({ form, onChange, shifts, profiles, departments, s
 }
 
 /**
- * A worker's profile, department and shift, changed by the factory's admins. Saved together; what was not touched
- * is sent as it is, so nothing else of the worker changes.
+ * A worker's profile, department, shift and mobile number, changed by the factory's admins. Saved together; what
+ * was not touched is sent as it is, so nothing else of the worker changes. The number is where the reminder to
+ * punch goes (components/attendance-app/reminder.tsx).
  */
 export function EditDetailsSheet({ worker, shifts, profiles, departments, onClose }: {
   worker: TeamWorker;
@@ -221,8 +222,9 @@ export function EditDetailsSheet({ worker, shifts, profiles, departments, onClos
   const { t } = useT();
   const queryClient = useQueryClient();
   const [form, setForm] = useState<DetailsForm>(() => detailsFormOf(worker, shifts));
+  const [phone, setPhone] = useState(worker.phone ?? '');
   const save = useMutation({
-    mutationFn: () => api.updateWorker(factoryId, worker.worker_id, detailsBody(form)),
+    mutationFn: () => api.updateWorker(factoryId, worker.worker_id, workerEditBody(form, phone)),
     onSuccess: () => {
       // Today counts each shift's workers: every screen of the app reads again
       void queryClient.invalidateQueries({ queryKey: attendanceKeys.all(factoryId) });
@@ -233,6 +235,9 @@ export function EditDetailsSheet({ worker, shifts, profiles, departments, onClos
     <Sheet title={t('Details of {name}', { name: worker.name })} onClose={onClose}>
       <div className="space-y-4">
         <DetailsFields form={form} onChange={setForm} shifts={shifts} profiles={profiles} departments={departments} saved={worker} />
+        <Field label={t('Mobile number')}>
+          <Input type="tel" inputMode="tel" autoComplete="off" aria-label={t('Mobile number')} placeholder={t('+91 …')} value={phone} onChange={(e) => setPhone(e.target.value)} />
+        </Field>
         {save.isError && <p className="text-sm text-red-600" role="alert">{failureWords(save.error, t('Could not save it. Try again.'))}</p>}
         <div className="flex gap-2">
           <Button type="button" className="h-12 flex-1 text-base" disabled={!detailsValid(form) || save.isPending} onClick={() => save.mutate()}>

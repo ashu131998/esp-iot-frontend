@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { CallButton } from '@/components/attendance-app/call-button';
 import { LoadProblem, failureWords } from '@/components/attendance-app/parts';
 import { RegisterFingerSheet } from '@/components/attendance-app/register-finger';
+import { ReminderLine, ReminderSheet } from '@/components/attendance-app/reminder';
 import { ListSkeleton } from '@/components/attendance-app/skeletons';
 import { useTeam } from '@/components/attendance-app/team-context';
 import { DetailsFields, DetailsLine, EditDetailsSheet, ShiftValue } from '@/components/attendance-app/worker-details';
@@ -21,8 +22,9 @@ import { ListEmpty, ListGroup, TONE_DOT } from '@/components/ui/simple';
 import { api } from '@/lib/api';
 import {
   NO_FILTER, attendanceKeys, canRegisterFinger, departmentsOf, detailsFormOf, detailsValid, filterWorkers, fingerCounts, fingerNote,
-  fingerNumber, hasSimulatedTerminal, isActive, newWorkerBody, retryAttendance, shiftMark, shiftsInUse, validFilter,
-  type AttendanceWorkers, type DetailsForm, type TeamShift, type TeamWorker, type Terminal, type WorkerFilter, type WorkerFinger,
+  fingerNumber, hasSimulatedTerminal, isActive, newWorkerBody, phoneNote, phoneNotes, retryAttendance, shiftMark, shiftsInUse,
+  validFilter, type AttendanceWorkers, type DetailsForm, type TeamShift, type TeamWorker, type Terminal, type WorkerFilter,
+  type WorkerFinger,
 } from '@/lib/attendance';
 import { workerHref } from '@/lib/attendance-app';
 import { useAuth } from '@/lib/auth-context';
@@ -32,11 +34,15 @@ import { telHref } from '@/lib/plants';
 import { JUST_FETCHED_MS } from '@/lib/query-freshness';
 import { cn } from '@/lib/utils';
 
+/** Nobody's row says anything of their number (the reminder is off, or not known yet). */
+const NOBODY: ReadonlySet<string> = new Set();
+
 type Open =
   | { kind: 'add' }
   | { kind: 'manage'; workerId: string }
   | { kind: 'edit'; workerId: string }
   | { kind: 'register'; workerId: string }
+  | { kind: 'reminder' }
   | null;
 
 /**
@@ -49,7 +55,8 @@ type Open =
  * important data first"): a row says of a worker's fingers only what is still to be done (none registered, one
  * being removed; the rest is in their sheet), the list comes twenty at a time, filters keep one shift or one
  * department ("add filters to filter workers based on department/shift"), and those who left the factory are
- * folded away under one line.
+ * folded away under one line. Last, for the admins, the reminder to punch (components/attendance-app/reminder.tsx):
+ * while it is on, a worker who would get it but for their mobile number says so on their row.
  */
 export function TeamWorkers() {
   const { factoryId, base } = useTeam();
@@ -65,6 +72,16 @@ export function TeamWorkers() {
     refetchOnWindowFocus: true,
     retry: retryAttendance,
   });
+  // the reminder to punch: a setting, so only the admins ask for it (a server from before it answers "not found": no line then)
+  const reminder = useQuery({
+    queryKey: attendanceKeys.reminder(factoryId),
+    queryFn: ({ signal }) => api.attendanceReminder(factoryId, { signal }),
+    enabled: canWriteFactory,
+    staleTime: JUST_FETCHED_MS,
+    retry: retryAttendance,
+  });
+  // theirs alone: what is still held from an admin's visit is not shown to anyone else
+  const reminding = canWriteFactory ? reminder.data : undefined;
   const data = query.data;
   if (!data) {
     return query.isError
@@ -72,7 +89,7 @@ export function TeamWorkers() {
       : <ListSkeleton />;
   }
   const simulated = hasSimulatedTerminal(data.terminals);
-  const chosen = open && open.kind !== 'add' ? data.workers.find((w) => w.worker_id === open.workerId) ?? null : null;
+  const chosen = open && 'workerId' in open ? data.workers.find((w) => w.worker_id === open.workerId) ?? null : null;
   return (
     <div className="space-y-5">
       <TerminalCard terminals={data.terminals} />
@@ -84,9 +101,12 @@ export function TeamWorkers() {
         onFilter={setFilter}
         leftOpen={leftOpen}
         onLeftOpen={setLeftOpen}
+        noPhone={phoneNotes(reminding)}
         onAdd={canWriteFactory ? () => setOpen({ kind: 'add' }) : null}
         onManage={canWriteFactory ? (workerId) => setOpen({ kind: 'manage', workerId }) : null}
       />
+
+      {reminding && <ReminderLine reminder={reminding} onOpen={() => setOpen({ kind: 'reminder' })} />}
 
       {open?.kind === 'add' && <AddWorkerSheet here={data} onClose={() => setOpen(null)} />}
       {open?.kind === 'manage' && chosen && (
@@ -109,6 +129,7 @@ export function TeamWorkers() {
         />
       )}
       {open?.kind === 'register' && chosen && <RegisterFingerSheet worker={chosen} onClose={() => setOpen(null)} />}
+      {open?.kind === 'reminder' && reminding && <ReminderSheet reminder={reminding} onClose={() => setOpen(null)} />}
     </div>
   );
 }
@@ -117,7 +138,7 @@ export function TeamWorkers() {
  * The workers who work here, as the filters keep them, twenty at a time; under them one line for those who left
  * the factory, which opens their list.
  */
-export function WorkerLists({ data, base, filter, onFilter, leftOpen, onLeftOpen, onAdd, onManage }: {
+export function WorkerLists({ data, base, filter, onFilter, leftOpen, onLeftOpen, noPhone = NOBODY, onAdd, onManage }: {
   data: AttendanceWorkers;
   base: string;
   filter: WorkerFilter;
@@ -125,6 +146,8 @@ export function WorkerLists({ data, base, filter, onFilter, leftOpen, onLeftOpen
   /** Whether those who left the factory are listed (folded away at first). */
   leftOpen: boolean;
   onLeftOpen: (open: boolean) => void;
+  /** The workers whose rows say something of their mobile number (lib/attendance.ts phoneNotes): the reminder would be theirs but for it. */
+  noPhone?: ReadonlySet<string>;
   /** null: the person only reads. */
   onAdd: (() => void) | null;
   onManage: ((workerId: string) => void) | null;
@@ -158,7 +181,7 @@ export function WorkerLists({ data, base, filter, onFilter, leftOpen, onLeftOpen
           {kept.length === 0
             ? <ListEmpty>{active.length === 0 ? t('No workers yet.') : t('Nobody to show yet.')}</ListEmpty>
             : kept.slice(0, more.shown).map((w) => (
-              <WorkerRow key={w.worker_id} worker={w} shifts={data.shifts} href={workerHref(base, w.worker_id)} onManage={onManage ? () => onManage(w.worker_id) : null} />
+              <WorkerRow key={w.worker_id} worker={w} shifts={data.shifts} href={workerHref(base, w.worker_id)} noPhone={noPhone} onManage={onManage ? () => onManage(w.worker_id) : null} />
             ))}
           <LoadMore shown={more.shown} total={kept.length} hasMore={more.hasMore} onMore={more.more} />
         </div>
@@ -191,11 +214,18 @@ export function WorkerLists({ data, base, filter, onFilter, leftOpen, onLeftOpen
  * what is still to be done (lib/attendance.ts fingerNote: the dot is green once one is registered, the count is in
  * their sheet). Tapping it opens their month. Beside it a button that calls them, and "Manage" for admins.
  */
-function WorkerRow({ worker, shifts, href, onManage }: { worker: TeamWorker; shifts: readonly TeamShift[] | undefined; href: string; onManage: (() => void) | null }) {
+function WorkerRow({ worker, shifts, href, noPhone = NOBODY, onManage }: {
+  worker: TeamWorker;
+  shifts: readonly TeamShift[] | undefined;
+  href: string;
+  noPhone?: ReadonlySet<string>;
+  onManage: (() => void) | null;
+}) {
   const { t, tn } = useT();
   const gone = !isActive(worker);
   const { registered } = fingerCounts(worker);
   const note = gone ? null : fingerNote(worker);
+  const phone = gone ? null : phoneNote(worker, noPhone);
   return (
     <div className={cn('flex items-center gap-2', (onManage || telHref(worker.phone)) && 'pr-3', gone && 'opacity-60')} data-worker={worker.worker_id}>
       <AppLink href={href} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3.5 transition-colors hover:bg-gray-50 active:bg-gray-100">
@@ -211,6 +241,7 @@ function WorkerRow({ worker, shifts, href, onManage }: { worker: TeamWorker; shi
               {note.kind === 'none' ? t('No finger registered') : tn(note.removing, '{count} being removed', '{count} being removed')}
             </p>
           )}
+          {phone && <p className="text-sm text-amber-700" data-phone-note={phone}>{phone === 'none' ? t('No mobile number') : t('Check the mobile number')}</p>}
         </div>
         <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" aria-hidden="true" />
       </AppLink>

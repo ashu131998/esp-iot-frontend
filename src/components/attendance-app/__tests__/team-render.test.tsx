@@ -14,8 +14,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api';
 import {
   NO_FILTER, PROFILE_OPTIONS, attendanceKeys, monthKeyAt, type AttendanceToday, type AttendanceWorkers, type MonthSheet, type PunchEvent,
-  type ShiftToday, type TeamShift, type TeamWorker, type Terminal, type ToFix, type TodayRow, type TodayStatus, type WorkerDays,
-  type WorkerFilter,
+  type PunchReminder, type ShiftToday, type TeamShift, type TeamWorker, type Terminal, type ToFix, type TodayRow, type TodayStatus,
+  type WorkerDays, type WorkerFilter,
 } from '@/lib/attendance';
 import { LocaleProvider } from '@/lib/i18n/context';
 import { gu } from '@/lib/i18n/messages/gu';
@@ -38,6 +38,7 @@ const { TeamAppShell } = await import('@/components/attendance-app/shell');
 const { TeamToday, TodayWorkers } = await import('@/components/attendance-app/today');
 const { AddWorkerSheet, ManageWorkerSheet, TeamWorkers, TerminalCard, WorkerLists } = await import('@/components/attendance-app/workers');
 const { DetailsFields, DetailsLine, EditDetailsSheet } = await import('@/components/attendance-app/worker-details');
+const { ReminderLine, ReminderSheet } = await import('@/components/attendance-app/reminder');
 const { RegisterFingerSheet, RegistrationProgress, RegistrationStart } = await import('@/components/attendance-app/register-finger');
 const { WorkerMonth } = await import('@/components/attendance-app/worker-month');
 const { TeamToFix } = await import('@/components/attendance-app/to-fix');
@@ -858,6 +859,129 @@ describe('Workers', () => {
       expect(textOf(viewer)).toContain('Machine Operator · Cutting');
       expect(viewer).not.toContain('>Manage<');
       expect(viewer).not.toContain('>Edit<');
+    });
+  });
+
+  describe('the reminder to punch (the owner, 2026-12-24: "send remider to each worker 15/20 or maybe 30 min before to punch")', () => {
+    const reminder = (over: Partial<PunchReminder> = {}): PunchReminder => ({
+      factory_id: F, minutes: 0, language: 'hi', choices: { minutes: [15, 20, 30], languages: ['hi', 'gu', 'en'] }, available: true,
+      reach: { on_shift: 0, reachable: 0, missing: [] }, last: null, ...over,
+    });
+    const withReminder = (set: PunchReminder | null, data: AttendanceWorkers = workers(), messages: Record<string, string> | null = null) =>
+      render(<TeamWorkers />, (c) => { c.setQueryData(attendanceKeys.workers(F), data); if (set) c.setQueryData(attendanceKeys.reminder(F), set); }, messages);
+    const lineOf = (html: string) => /<button type="button" class="[^"]*" data-reminder="(on|off)">([\s\S]*?)<\/button>/.exec(html);
+    const sheetOf = (set: PunchReminder, messages: Record<string, string> | null = null, locale: 'en' | 'hi' | 'gu' = messages ? 'hi' : 'en') =>
+      render(<ReminderSheet reminder={set} onClose={noop} />, () => {}, messages, locale);
+    /** The buttons of a sheet: [what it stands for, its words, whether it is the chosen one]. */
+    const waits = (html: string) => [...html.matchAll(/<button type="button" aria-pressed="(true|false)" data-reminder-wait="(\d+)"[^>]*>([^<]*)<\/button>/g)].map((m) => [Number(m[2]), m[3], m[1] === 'true'] as const);
+    const languages = (html: string) => [...html.matchAll(/<button type="button" aria-pressed="(true|false)" data-reminder-language="([a-z]+)"[^>]*>([^<]*)<\/button>/g)].map((m) => [m[2], m[3], m[1] === 'true'] as const);
+    const notes = (html: string) => textOf(/<div class="[^"]*" data-reminder-notes="true">([\s\S]*?)<\/div>/.exec(html)?.[1].replace(/<\/p>|<span/g, (tag) => (tag === '</p>' ? '</p>\n' : '\n<span')) ?? '').trim().split('\n');
+
+    it('for an admin, one quiet line under the workers: off until somebody switches it on', () => {
+      const html = withReminder(reminder());
+      const line = lineOf(html);
+      expect(line?.[1]).toBe('off');
+      expect(textOf(line?.[2] ?? '')).toBe('Reminder to punchOff');
+      // last on the screen: after the workers and those who left
+      expect(html.indexOf('data-reminder="off"')).toBeGreaterThan(html.lastIndexOf('data-worker='));
+      expect(html.indexOf('data-reminder="off"')).toBeGreaterThan(html.indexOf('Left the factory'));
+    });
+
+    it('switched on, the line says how long before each shift', () => {
+      const line = lineOf(withReminder(reminder({ minutes: 20 })));
+      expect(line?.[1]).toBe('on');
+      expect(textOf(line?.[2] ?? '')).toBe('Reminder to punch20 min before');
+      expect(render(<ReminderLine reminder={reminder({ minutes: 30 })} onOpen={noop} />)).toContain('>30 min before<');
+    });
+
+    it('nobody but an admin has the line; nor is it drawn before the server has answered (or on a server from before it)', () => {
+      expect(asViewer(() => withReminder(reminder({ minutes: 15 })))).not.toContain('data-reminder=');
+      expect(withReminder(null)).not.toContain('data-reminder=');
+      expect(screen()).not.toContain('Reminder to punch');
+    });
+
+    it('while it is on, a worker it would reach but for their number says so on their row; nobody does while it is off', () => {
+      const data = workers({
+        workers: [
+          worker({ worker_id: 'gita', name: 'Gita', phone: null }), worker({ phone: '+91 98765 43210' }),
+          worker({ worker_id: 'sita', name: 'Sita', phone: '123' }), worker({ worker_id: 'omar', name: 'Omar', status: 'left', left_at: ist('2026-12-10', '10:00'), phone: null, fingers: [] }),
+        ],
+      });
+      const on = reminder({ minutes: 15, reach: { on_shift: 3, reachable: 1, missing: ['gita', 'sita', 'omar'] } });
+      const rows = rowsOf(withReminder(on, data));
+      expect(rows.map((r) => [r.id, /data-phone-note="([a-z]+)">([^<]+)</.exec(r.html)?.slice(1) ?? null])).toEqual([
+        ['gita', ['none', 'No mobile number']], ['ravi', null], ['sita', ['check', 'Check the mobile number']],
+      ]);
+      expect(withReminder({ ...on, minutes: 0 }, data)).not.toContain('data-phone-note');
+      expect(withReminder(null, data)).not.toContain('data-phone-note');
+      expect(asViewer(() => withReminder(on, data))).not.toContain('data-phone-note');   // it is the admins' to put right
+      // one who left the factory gets no reminder, and no note
+      const open = render(<WorkerLists data={data} base="/attendance" filter={NO_FILTER} onFilter={noop} leftOpen onLeftOpen={noop} noPhone={new Set(['gita', 'omar'])} onAdd={noop} onManage={noop} />);
+      expect(rowsOf(open).filter((r) => r.html.includes('data-phone-note')).map((r) => r.id)).toEqual(['gita']);
+    });
+
+    it('the sheet: Off and the three waits, the one in force chosen; the language is asked only once it is on', () => {
+      const off = sheetOf(reminder());
+      expect(off).toContain('data-sheet="Reminder to punch"');
+      expect(off).toContain('Each worker gets a WhatsApp message before their shift starts, to remind them to punch in at the gate.');
+      expect(waits(off)).toEqual([[0, 'Off', true], [15, '15 min before', false], [20, '20 min before', false], [30, '30 min before', false]]);
+      expect(languages(off)).toEqual([]);
+      expect(off).not.toContain('Language of the message');
+      const on = sheetOf(reminder({ minutes: 20, language: 'gu' }));
+      expect(waits(on).filter((w) => w[2]).map((w) => w[0])).toEqual([20]);
+      expect(languages(on)).toEqual([['hi', 'हिन्दी', false], ['gu', 'ગુજરાતી', true], ['en', 'English', false]]);
+      expect(on).toMatch(/<button(?![^>]*disabled="")[^>]*>Save<\/button>/);
+      expect(on).toContain('>Cancel<');
+    });
+
+    it('whom it reaches, in one sentence: nobody on a shift yet, everyone, or only those with a number', () => {
+      expect(notes(sheetOf(reminder()))).toEqual(['No worker is on a shift yet, so nobody would get it.']);
+      expect(notes(sheetOf(reminder({ reach: { on_shift: 1, reachable: 1, missing: [] } })))).toEqual(['1 worker gets it.']);
+      expect(notes(sheetOf(reminder({ reach: { on_shift: 20, reachable: 20, missing: [] } })))).toEqual(['20 workers get it.']);
+      expect(notes(sheetOf(reminder({ reach: { on_shift: 20, reachable: 17, missing: ['a', 'b', 'c'] } }))))
+        .toEqual(['17 of 20 workers on a shift have a mobile number. The others get nothing until theirs is added.']);
+      expect(sheetOf(reminder({ reach: { on_shift: 20, reachable: 17, missing: ['a', 'b', 'c'] } }))).toContain('data-reminder-reach="some"');
+    });
+
+    it('how the last one went, with why one was not sent; and, where WhatsApp is not set up, that nothing can be sent', () => {
+      const went = sheetOf(reminder({ minutes: 15, reach: { on_shift: 20, reachable: 20, missing: [] }, last: { shift_start: ist('2026-12-18', '08:00'), sent: 17, failed: 3, error: '(#131026) Message undeliverable' } }));
+      expect(notes(went)).toEqual(['20 workers get it.', 'For the shift of 18 Dec, 08:00 am: 17 sent, 3 not sent.', '(#131026) Message undeliverable']);
+      const well = sheetOf(reminder({ minutes: 15, last: { shift_start: ist('2026-12-18', '20:00'), sent: 5, failed: 0, error: null } }));
+      expect(notes(well)[1]).toBe('For the shift of 18 Dec, 08:00 pm: 5 sent, 0 not sent.');
+      expect(well).not.toContain('text-amber-700');
+      // an old failure's words are not shown beside a shift that went well
+      expect(notes(sheetOf(reminder({ last: { shift_start: ist('2026-12-18', '20:00'), sent: 5, failed: 0, error: 'stale' } })))).toHaveLength(2);
+      expect(sheetOf(reminder())).not.toContain('data-reminder-last');
+      const none = sheetOf(reminder({ available: false }));
+      expect(none).toMatch(/data-reminder-unavailable="true">WhatsApp is not set up on this server, so nothing can be sent from it\.</);
+      expect(sheetOf(reminder())).not.toContain('data-reminder-unavailable');
+    });
+
+    it('in Hindi and Gujarati: the line, the waits and the sentences; each language under its own name', () => {
+      const on = reminder({ minutes: 15, language: 'hi', reach: { on_shift: 20, reachable: 17, missing: ['gita'] }, last: { shift_start: ist('2026-12-18', '08:00'), sent: 17, failed: 3, error: null } });
+      const hindi = sheetOf(on, hi);
+      expect(hindi).toContain('data-sheet="पंच का रिमाइंडर"');
+      expect(waits(hindi).map((w) => w[1])).toEqual(['बंद', '15 मिनट पहले', '20 मिनट पहले', '30 मिनट पहले']);
+      expect(languages(hindi).map((l) => l[1])).toEqual(['हिन्दी', 'ગુજરાતી', 'English']);
+      expect(notes(hindi)[0]).toBe('शिफ्ट वाले 20 कारीगरों में से 17 के पास मोबाइल नंबर है। बाकी को तब तक कुछ नहीं जाएगा जब तक उनका नंबर न जोड़ा जाए।');
+      expect(notes(hindi)[1]).toMatch(/की शिफ्ट के लिए: 17 भेजे गए, 3 नहीं गए।$/);
+      const gujarati = sheetOf(reminder({ minutes: 30, reach: { on_shift: 2, reachable: 2, missing: [] } }), gu, 'gu');
+      expect(waits(gujarati).map((w) => w[1])).toEqual(['બંધ', '15 મિનિટ પહેલાં', '20 મિનિટ પહેલાં', '30 મિનિટ પહેલાં']);
+      expect(notes(gujarati)).toEqual(['2 કારીગરોને તે મળશે.']);
+      const line = lineOf(withReminder(on, workers({ workers: [worker({ worker_id: 'gita', name: 'Gita', phone: null })] }), hi));
+      expect(textOf(line?.[2] ?? '')).toBe('पंच का रिमाइंडर15 मिनट पहले');
+      expect(withReminder(on, workers({ workers: [worker({ worker_id: 'gita', name: 'Gita', phone: null })] }), hi)).toContain('>मोबाइल नंबर नहीं है<');
+    });
+
+    it('a worker\'s mobile number is kept with their details: there to read and change in the same sheet', () => {
+      const sheet = (w: TeamWorker, messages: Record<string, string> | null = null) =>
+        render(<EditDetailsSheet worker={w} shifts={SHIFTS} profiles={[]} departments={[]} onClose={noop} />, () => {}, messages);
+      const field = (html: string, label: string) => new RegExp(`<input[^>]*aria-label="${label}"[^>]*>`).exec(html)?.[0] ?? '';
+      const has = field(sheet(worker({ phone: '+91 98765 43210' })), 'Mobile number');
+      expect(has).toContain('type="tel"');
+      expect(has).toContain('value="+91 98765 43210"');
+      expect(field(sheet(worker({ phone: null })), 'Mobile number')).toContain('value=""');
+      expect(field(sheet(worker({ phone: null }), hi), 'मोबाइल नंबर')).toContain('type="tel"');
     });
   });
 

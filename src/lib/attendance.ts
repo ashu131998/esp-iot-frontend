@@ -251,6 +251,31 @@ export type CorrectionBody =
   | { kind: 'cancel'; ref_id: number; reason: string }
   | { kind: 'assign'; punch_id: number; worker_id: string; reason: string };
 
+/** The languages the reminder to punch is written in (the WhatsApp template's). */
+export type ReminderLanguage = 'hi' | 'gu' | 'en';
+
+/**
+ * The reminder to punch (the owner, 2026-12-24: "send remider to each worker 15/20 or maybe 30 min before to
+ * punch"): a WhatsApp message to each worker of a shift a little before it starts (query-api
+ * attendance-reminder.js). Off until an admin switches it on.
+ */
+export interface PunchReminder {
+  factory_id: string;
+  /** How long before each shift, in minutes; 0: it is off. */
+  minutes: number;
+  language: ReminderLanguage;
+  choices: { minutes: number[]; languages: ReminderLanguage[] };
+  /** WhatsApp is set up on the server: without it nothing can be sent, whatever is switched on. */
+  available: boolean;
+  /**
+   * Workers who can punch and are on a shift, those of them with a mobile number that can be dialled (only they
+   * get it), and who the others are (`missing`: their worker ids).
+   */
+  reach: { on_shift: number; reachable: number; missing: string[] };
+  /** The last shift it went out for; null: never yet. */
+  last: { shift_start: string; sent: number; failed: number; error: string | null } | null;
+}
+
 // ── asking again ──
 
 /** Today is asked for again every half minute while it is on screen; a registration every 2 seconds. */
@@ -269,6 +294,7 @@ export const attendanceKeys = {
   month: (factoryId: string, month: string) => ['attendance', factoryId, 'month', month] as const,
   workerDays: (factoryId: string, workerId: string, month: string) => ['attendance', factoryId, 'worker', workerId, month] as const,
   request: (factoryId: string, requestId: string) => ['attendance-request', factoryId, requestId] as const,
+  reminder: (factoryId: string) => ['attendance', factoryId, 'reminder'] as const,
 };
 
 /**
@@ -631,6 +657,53 @@ export function validFilter(filter: WorkerFilter, shifts: ReadonlyArray<Pick<Tea
 export function filterWorkers<W extends Pick<WorkerDetails, 'department' | 'shift_id'>>(workers: readonly W[], filter: WorkerFilter): W[] {
   if (!filterOn(filter)) return [...workers];
   return workers.filter((w) => (!filter.shift || w.shift_id === filter.shift) && (!filter.department || sameWord(w.department ?? '', filter.department)));
+}
+
+// ── the reminder to punch ──
+
+/** The waits an admin chooses between, "off" first: [0, 15, 20, 30]. */
+export function reminderWaits(reminder: Pick<PunchReminder, 'choices'>): number[] {
+  return [0, ...reminder.choices.minutes.filter((m) => m > 0)];
+}
+
+/** Whether the reminder goes out at all. */
+export function reminderOn(reminder: Pick<PunchReminder, 'minutes'> | null | undefined): boolean {
+  return (reminder?.minutes ?? 0) > 0;
+}
+
+/**
+ * Whom the reminder reaches, for the sentence under its setting: nobody is on a shift yet; every worker on a
+ * shift has a mobile number; or only some have, and the rest get nothing.
+ */
+export type ReminderReach =
+  | { kind: 'nobody' }
+  | { kind: 'all'; count: number }
+  | { kind: 'some'; reachable: number; count: number };
+
+export function reminderReach(reach: Pick<PunchReminder['reach'], 'on_shift' | 'reachable'>): ReminderReach {
+  if (reach.on_shift <= 0) return { kind: 'nobody' };
+  if (reach.reachable >= reach.on_shift) return { kind: 'all', count: reach.on_shift };
+  return { kind: 'some', reachable: Math.max(0, reach.reachable), count: reach.on_shift };
+}
+
+/**
+ * The workers whose rows say something of their mobile number: while the reminder is on, those who would get it
+ * but for the number. Who they are is the server's to say (reach.missing: the rule that sends is the rule that
+ * lists them); nobody while it is off, or before it is known.
+ */
+export function phoneNotes(reminder: Pick<PunchReminder, 'minutes' | 'reach'> | null | undefined): ReadonlySet<string> {
+  return new Set(reminder && reminderOn(reminder) ? reminder.reach.missing ?? [] : []);
+}
+
+/** What such a row says: they have no number ('none'), or the one they have cannot be dialled ('check'). Null: nothing. */
+export function phoneNote(worker: Pick<TeamWorker, 'worker_id' | 'phone'>, missing: ReadonlySet<string>): 'none' | 'check' | null {
+  if (!missing.has(worker.worker_id)) return null;
+  return worker.phone?.trim() ? 'check' : 'none';
+}
+
+/** A worker's details and mobile number as the edit sheet sends them: no number is null (it is taken away). */
+export function workerEditBody(form: DetailsForm, phone: string): { role: string; department: string | null; shift_id: string | null; phone: string | null } {
+  return { ...detailsBody(form), phone: phone.trim() || null };
 }
 
 // ── workers and their fingers ──

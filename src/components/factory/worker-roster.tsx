@@ -217,7 +217,7 @@ export function WorkerRoster({
             <Field label={t('Phone')}>
               <Input
                 placeholder={t('+91 …')}
-                value={form.phone}
+                value={form.phone ?? ''}
                 onChange={(e) => setForm({ ...form, phone: e.target.value })}
               />
             </Field>

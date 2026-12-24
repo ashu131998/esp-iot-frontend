@@ -147,6 +147,7 @@ export const attendance: Messages = {
   'Taken back, they are expected and reminded again on these days.': 'वापस लेने पर इन दिनों वे फिर से गिने जाएँगे और उन्हें रिमाइंडर जाएगा।',
   'They sign in with this email and password. Note them down now: the password is not shown again.': 'वे इसी ईमेल और पासवर्ड से साइन इन करते हैं। इन्हें अभी लिख लें: पासवर्ड दोबारा नहीं दिखेगा।',
   'This leave is over. Taken back, it is no longer listed.': 'यह छुट्टी पूरी हो चुकी है। वापस लेने पर यह सूची में नहीं रहेगी।',
+  'This worker is not on the list.': 'यह कारीगर सूची में नहीं है।',
   'Tomorrow': 'कल',
   'While they are in, the worker is asked this often to touch the terminal, to show they are present. One they miss is shown as not present; their hours do not change.': 'जब तक कारीगर अंदर है, उससे इतनी-इतनी देर में टर्मिनल छूने को कहा जाता है, ताकि पता चले कि वह मौजूद है। जो पंच छूट जाए वह "हाज़िर नहीं" दिखता है; उसके घंटे नहीं बदलते।',
   'Who': 'कौन',

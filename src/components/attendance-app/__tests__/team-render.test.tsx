@@ -1807,6 +1807,81 @@ describe('a worker\'s month', () => {
   });
 });
 
+describe('a worker\'s own page: the Manage tab (the owner, 2026-12-24: "i want manage tab in worker profile itself, as easy as possible")', () => {
+  const TWELVE = { hours: [1, 2, 3, 4, 5, 6], half_minutes: 360 };
+  const list = (over: Partial<AttendanceWorkers> = {}) => workers({
+    shifts: SHIFTS, shift_days: { from: '2026-12-17', to: '2027-02-16' }, checks: { minutes: 15, live: true },
+    workers: [worker({ shift_id: 'A', check_every_h: 2, check_choices: TWELVE }), worker({ worker_id: 'sita', name: 'Sita', place: 1 })],
+    ...over,
+  });
+  const page = (search = '', seedList: AttendanceWorkers | null = list(), messages: Record<string, string> | null = null) => {
+    nav.search = search;
+    try {
+      return render(<WorkerMonth workerId="ravi" />, (c) => {
+        c.setQueryData(attendanceKeys.workerDays(F, 'ravi', MONTH), month());
+        if (seedList) c.setQueryData(attendanceKeys.workers(F), seedList);
+      }, messages);
+    } finally {
+      nav.search = '';
+    }
+  };
+  const tabs = (html: string) => [...html.matchAll(/<button type="button" role="tab" aria-selected="(true|false)" data-worker-tab="([a-z]+)"[^>]*>([^<]*)<\/button>/g)].map((m) => [m[2], m[3], m[1] === 'true']);
+
+  it('two tabs under the name, Attendance first: the month is shown as before', () => {
+    const html = page();
+    expect(tabs(html)).toEqual([['attendance', 'Attendance', true], ['manage', 'Manage', false]]);
+    expect(html).toContain('This month');
+    expect(html).not.toContain('data-manage-panel');
+  });
+
+  it('Manage: the worker\'s details, a day\'s shift, their punch alert and their fingers, in place on the page (no sheet)', () => {
+    const html = page('tab=manage');
+    expect(tabs(html)).toEqual([['attendance', 'Attendance', false], ['manage', 'Manage', true]]);
+    expect(html).toContain('data-manage-panel="ravi"');
+    expect(html).not.toContain('This month');                                // the month is the other tab
+    expect(html).not.toMatch(/<div data-sheet="Ravi"/);                      // drawn in place, not in a sheet
+    expect(html).toContain('data-details-block');
+    expect(html).toContain('data-punch-alert');
+    expect(chosenOf(html, 'Punch alert')).toBe('Every 2 hours');
+    expect(textOf(html)).toContain('Register a finger');
+    expect(textOf(html)).toContain('Mark as left');
+    // the order on the page: details, then the punch alert, then the fingers
+    const at = (s: string) => html.indexOf(s);
+    expect(at('data-details-block')).toBeLessThan(at('data-punch-alert'));
+    expect(at('data-punch-alert')).toBeLessThan(at('Finger 1'));
+  });
+
+  it('the factory\'s operator manages too, but does not mark anybody as left', () => {
+    const html = asOperator(() => page('tab=manage'));
+    expect(html).toContain('data-manage-panel="ravi"');
+    expect(html).toContain('data-punch-alert');
+    expect(textOf(html)).not.toContain('Mark as left');
+  });
+
+  it('where punch alerts cannot be used (switched off, or the terminal needs an update), there is none to set', () => {
+    expect(page('tab=manage', list({ checks: null }))).not.toContain('data-punch-alert');
+  });
+
+  it('a worker or our read-only staff see no tabs, only the month', () => {
+    for (const html of [asViewer(() => page('tab=manage')), asStaff(() => page('tab=manage'))]) {
+      expect(tabs(html)).toEqual([]);
+      expect(html).toContain('This month');
+      expect(html).not.toContain('data-manage-panel');
+    }
+  });
+
+  it('while the list is on its way: its skeleton; a worker who is not on it: said', () => {
+    expect(page('tab=manage', null)).not.toContain('data-manage-panel');
+    expect(textOf(page('tab=manage', list({ workers: [worker({ worker_id: 'sita', name: 'Sita' })] })))).toContain('This worker is not on the list.');
+  });
+
+  it('in Hindi', () => {
+    const html = page('tab=manage', list(), hi);
+    expect(tabs(html).map((x) => x[1])).toEqual(['हाज़िरी', 'प्रबंधन']);
+    expect(html).toContain('पंच का अलर्ट');
+  });
+});
+
 describe('corrections by hand', () => {
   it('adding an entry or exit: which, the day, the time, and the reason; it will show marked "By hand"', () => {
     const html = render(<AddEntrySheet worker={{ worker_id: 'ravi', name: 'Ravi' }} day="2026-12-16" dir="out" onClose={() => {}} />);

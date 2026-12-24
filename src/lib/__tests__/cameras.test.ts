@@ -115,6 +115,15 @@ describe('measuring: the size of what lies under a camera', () => {
     expect(measurementWords(measuring({ last_measurement: undefined }), t)?.tone).toBe('idle');
   });
 
+  it('a small copy sent ahead of the full-size picture: said so, and its measuring waits for the full-size one', () => {
+    const small = { ...PICTURE, id: 690, width: 800, height: 600, preview: true };
+    expect(pictureKindWord(small, t)).toBe('Small copy: the full-size picture is on its way');
+    expect(pictureKindWord({ ...PICTURE, preview: false }, t)).toBe('Picture on request');
+    expect(measurementWords(measuring({ last_picture: small }), t))
+      .toEqual({ tone: 'idle', title: 'It is measured when the full-size picture arrives, in a few seconds.' });
+    expect(canCalibrate(measuring({ last_picture: small }))).toBe(false);   // the outline on the page is the older picture's
+  });
+
   it('the scale can be set from the newest picture when its outline shows and the distance is known', () => {
     expect(canCalibrate(measuring())).toBe(true);
     expect(canCalibrate(measuring({ last_measurement: { ...BOX, corners: null } }))).toBe(false);

@@ -32,11 +32,13 @@ const noop = () => {};
 describe('adding a person', () => {
   it('a username, an optional email, the role explained, a password already generated', () => {
     const html = render(<AddPersonForm factoryId="mill" onDone={noop} />);
-    for (const text of ['Username', 'Email (optional)', 'Role', 'Password', 'Admins can change everything on the dashboard; employees can only look.', 'Generate', '>Add<']) {
+    for (const text of ['Username', 'Email (optional)', 'Role', 'Password', 'Admins can change everything. Operators run the day&#x27;s work, but cannot add or remove people. Employees can only look.', 'Generate', '>Add<']) {
       expect(html).toContain(text);
     }
-    expect(html).toMatch(/<option value="employee"[^>]*>employee<\/option>/);
-    expect(html).toMatch(/<option value="admin">admin<\/option>/);
+    // the three a factory's account can be: a worker's (chosen to start with), the operator's, an admin's
+    expect([...html.matchAll(/<option value="(employee|operator|admin)"[^>]*>([^<]*)<\/option>/g)].map((m) => [m[1], m[2]]))
+      .toEqual([['employee', 'employee'], ['operator', 'operator'], ['admin', 'admin']]);
+    expect(html).toMatch(/<option value="employee"[^>]*selected/);
     expect(html).toMatch(/name="password"|autocomplete="new-password"/i);
     expect(html).toMatch(/value="[^"]{12,}"/);   // a password to hand over, generated
     expect(render(<AddPersonButton factoryId="mill" />)).toContain('Add person');
@@ -44,7 +46,8 @@ describe('adding a person', () => {
 
   it('in Hindi', () => {
     const html = render(<AddPersonForm factoryId="mill" onDone={noop} />, 'hi');
-    expect(html).toContain('एडमिन डैशबोर्ड पर सब कुछ बदल सकते हैं');
+    expect(html).toContain('एडमिन सब कुछ बदल सकते हैं। ऑपरेटर रोज़ का काम चलाते हैं, पर लोगों को जोड़ या हटा नहीं सकते। कर्मचारी सिर्फ़ देख सकते हैं।');
+    expect(html).toMatch(/<option value="operator">ऑपरेटर<\/option>/);
     expect(html).toContain('बनाएँ');
   });
 });

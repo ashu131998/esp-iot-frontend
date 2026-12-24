@@ -70,7 +70,7 @@ export function FactorySidebar({
   const pathname = usePathname();
   const navigate = useNavigate();
   const ahead = usePrefetchOnRest();
-  const { canWriteFactory, isInternalStaff } = useAuth();
+  const { canWriteFactory, canManagePeople, isInternalStaff } = useAuth();
   const { t } = useT();
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   // Which shift is on now: worked out after the page is up (the server's clock may sit on the other side of a change).
@@ -87,7 +87,7 @@ export function FactorySidebar({
   }, [pathname]);
 
   const inFloorBeat = useSharedAddress();
-  const visible = tabsFor(tabs, { canWrite: canWriteFactory, staff: isInternalStaff });
+  const visible = tabsFor(tabs, { canWrite: canWriteFactory, staff: isInternalStaff, people: canManagePeople });
   const groupTitle = { monitor: t('Monitor'), manage: t('Manage'), help: t('Help') };
   const groups = sidebarGroups(visible).map((g) => ({ ...g, title: groupTitle[g.key] }));
 

@@ -117,6 +117,11 @@ export interface AttendanceToday {
   shifts?: ShiftToday[];
   /** Workers who can punch and are on no shift: they are expected nowhere. */
   no_shift?: number;
+  /**
+   * Workers on leave today with nothing today: not listed, and not "not come" (the owner, 2026-12-24: on a day of
+   * leave nobody is to be disturbed). A server from before leaves leaves it out.
+   */
+  on_leave?: number;
 }
 
 export interface WorkerFinger {
@@ -161,6 +166,11 @@ export interface TeamWorker extends WorkerDetails {
   fingers: WorkerFinger[];
   /** The days they have a shift of their own, oldest first: those that can still be changed. A server from before this leaves it out. */
   shift_days?: ShiftDay[];
+  /**
+   * What they are in the app, for those with a sign-in: 'operator' (the factory's operator: the owner, 2026-12-24)
+   * or 'employee' (a worker); null for no sign-in. A server from before this leaves it out.
+   */
+  login_role?: string | null;
 }
 
 export interface AttendanceWorkers {
@@ -327,6 +337,7 @@ export const attendanceKeys = {
   workerDays: (factoryId: string, workerId: string, month: string) => ['attendance', factoryId, 'worker', workerId, month] as const,
   request: (factoryId: string, requestId: string) => ['attendance-request', factoryId, requestId] as const,
   reminder: (factoryId: string) => ['attendance', factoryId, 'reminder'] as const,
+  leaves: (factoryId: string) => ['attendance', factoryId, 'leaves'] as const,
 };
 
 /**
@@ -628,7 +639,11 @@ export function newWorkerBody(
   form: { name: string; employee_code: string; phone: string },
   details: DetailsForm,
   elsewhere: boolean,
-): { name: string; role: string; employee_code?: string; phone?: string; department?: string; shift_id?: string } {
+  operator: OperatorLogin | null = null,
+): {
+  name: string; role: string; employee_code?: string; phone?: string; department?: string; shift_id?: string;
+  login_role?: 'operator'; email?: string; password?: string;
+} {
   const sent = detailsBody(details);
   const code = form.employee_code.trim();
   const phone = form.phone.trim();
@@ -639,7 +654,26 @@ export function newWorkerBody(
     ...(!elsewhere && sent.department ? { department: sent.department } : {}),
     ...(!elsewhere && sent.shift_id ? { shift_id: sent.shift_id } : {}),
     ...(phone ? { phone } : {}),
+    // the factory's operator: their sign-in is made with them (a worker is sent with none of this)
+    ...(operator ? { login_role: 'operator' as const, email: operator.email.trim().toLowerCase(), password: operator.password } : {}),
   };
+}
+
+/**
+ * What a new person is in the app (the owner, 2026-12-24: "while adding worker: he can be operator too: ask for
+ * roll"): a worker, or the factory's operator, who runs its day's work and so needs a sign-in.
+ */
+export type AppRole = 'employee' | 'operator';
+
+/** The sign-in an operator is added with. */
+export interface OperatorLogin { email: string; password: string }
+
+/** The shortest password a sign-in takes (the server's rule). */
+export const PASSWORD_MIN = 8;
+
+/** Whether an operator's sign-in can be sent: something that reads as an email, and a password long enough. */
+export function operatorLoginValid(login: OperatorLogin): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(login.email.trim()) && login.password.length >= PASSWORD_MIN;
 }
 
 /** Whether a form's details can be saved: a profile is there, and no word is too long. */
@@ -688,6 +722,99 @@ export function shiftOfDay(worker: Pick<TeamWorker, 'shift_id' | 'shift_days'>, 
  */
 export function dayShiftChanges(worker: Pick<TeamWorker, 'shift_id' | 'shift_days'>, day: string, shiftId: string): boolean {
   return shiftOfDay(worker, day) !== shiftId;
+}
+
+// ── leaves ──
+
+/**
+ * A leave (the owner, 2026-12-24: "add one more tab: Leaves ... it helps in applying leaves, on that day no need to
+ * disturb any worker by sending whatsapp alerts"; query-api leaves.js): a worker's, or everybody's (a holiday),
+ * from one day to another, both included.
+ */
+export interface Leave {
+  leave_id: number;
+  /** A holiday: nobody is named. */
+  everybody: boolean;
+  worker_id: string | null;
+  name: string | null;
+  employee_code: string | null;
+  from_day: string;
+  to_day: string;
+  /** How many days, its first and its last both counted. */
+  days: number;
+  note: string | null;
+  /** Running today, still to come, or over. */
+  state: 'now' | 'coming' | 'over';
+  made_by: string | null;
+  made_at: string | null;
+}
+
+/** The Leaves tab's answer: the leaves that stand from a month back on, who can be given one, and for which days. */
+export interface Leaves {
+  factory_id: string;
+  today: string;
+  leaves: Leave[];
+  workers: Array<{ worker_id: string; name: string; employee_code: string | null }>;
+  days: { from: string; to: string };
+}
+
+/** In the form's "Who" list: everybody (a holiday). No worker's id is this. */
+export const EVERYBODY = '*';
+export const LEAVE_NOTE_MAX = 200;
+/** The longest one leave (the server's rule). */
+export const LEAVE_MAX_DAYS = 92;
+
+/** What the form for a new leave holds: who ('' none chosen yet, EVERYBODY, or a worker's id), the days, why. */
+export interface LeaveForm { who: string; from: string; to: string; note: string }
+
+/** A new leave's form as it opens: nobody chosen, today alone. */
+export function leaveFormOf(today: string): LeaveForm {
+  return { who: '', from: today, to: today, note: '' };
+}
+
+/** How many days from `from` to `to`, both counted; 0 when either is not a date or they are the wrong way round. */
+export function leaveDayCount(from: string, to: string): number {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || addDays(from, 0) !== from || addDays(to, 0) !== to || to < from) return 0;
+  const utc = (day: string) => Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)));
+  return Math.round((utc(to) - utc(from)) / 86_400_000) + 1;
+}
+
+/**
+ * What still stops a new leave from being saved, the first of: nobody chosen (`who`), days that are no dates or the
+ * wrong way round (`days`), days outside those the server takes (`range`), too many days (`long`); null: it can go.
+ */
+export function leaveFormProblem(form: LeaveForm, days: { from: string; to: string } | undefined): 'who' | 'days' | 'range' | 'long' | null {
+  if (!form.who) return 'who';
+  const count = leaveDayCount(form.from, form.to);
+  if (count === 0) return 'days';
+  if (days && (form.from < days.from || form.to > days.to)) return 'range';
+  if (count > LEAVE_MAX_DAYS) return 'long';
+  return null;
+}
+
+/** A new leave as it is sent: everybody, or the worker; the days; why, only when something was written. */
+export function leaveBody(form: LeaveForm): { everybody?: true; worker_id?: string; from: string; to: string; note?: string } {
+  const note = form.note.trim();
+  return {
+    ...(form.who === EVERYBODY ? { everybody: true as const } : { worker_id: form.who }),
+    from: form.from,
+    to: form.to,
+    ...(note ? { note } : {}),
+  };
+}
+
+/** The leaves as the tab lists them: those running today, those to come (soonest first), those over (latest first). */
+export function leaveGroups(leaves: readonly Leave[]): { now: Leave[]; coming: Leave[]; over: Leave[] } {
+  return {
+    now: leaves.filter((l) => l.state === 'now'),
+    coming: leaves.filter((l) => l.state === 'coming'),
+    over: leaves.filter((l) => l.state === 'over').reverse(),
+  };
+}
+
+/** Whether a holiday (everybody on leave) runs today. */
+export function holidayToday(leaves: readonly Leave[]): boolean {
+  return leaves.some((l) => l.state === 'now' && l.everybody);
 }
 
 // ── which workers a list shows: by shift, by department ──

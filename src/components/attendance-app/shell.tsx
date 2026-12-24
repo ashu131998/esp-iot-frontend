@@ -1,9 +1,10 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { CalendarCheck, CalendarDays, Users, Wrench } from 'lucide-react';
+import { CalendarCheck, CalendarDays, CalendarOff, Users, Wrench } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 
+import { TeamLeaves } from '@/components/attendance-app/leaves';
 import { TeamMonth } from '@/components/attendance-app/month';
 import { TodaySkeleton } from '@/components/attendance-app/skeletons';
 import { TeamProvider } from '@/components/attendance-app/team-context';
@@ -16,6 +17,7 @@ import { AppFrame, type FrameTab } from '@/components/layout/app-frame';
 import { api } from '@/lib/api';
 import { TO_FIX_REFRESH_MS, attendanceKeys, retryAttendance } from '@/lib/attendance';
 import { teamHref, teamPageOf, teamTabOf, type TeamTab } from '@/lib/attendance-app';
+import { useAuth } from '@/lib/auth-context';
 import { APP_HOME } from '@/lib/dashboard-app';
 import { useT } from '@/lib/i18n/context';
 import { PageSwap, PageSwapScope } from '@/lib/navigation-context';
@@ -25,8 +27,9 @@ import { JUST_FETCHED_MS } from '@/lib/query-freshness';
  * The Team app's frame (the owner, 2026-12-18: "one more app for attendance and team management"): an app of its
  * own in the FloorBeat app, beside Alerts, Dashboard and Stock, built phone first as Stock is. On a phone: on top,
  * the way back to the app's home screen and "Team"; below, a bottom bar with Attendance (today), Workers, To fix
- * (with how many things wait) and Month. On a computer the same pages are in a dark sidebar, as the dashboard's
- * (components/layout/app-frame.tsx; the owner, 2026-12-20).
+ * (with how many things wait), Month and, for the factory's admins and operators (and our staff), Leaves (the
+ * owner, 2026-12-24: "add one more tab: Leaves, this can be accessed by operator and admin"). On a computer the
+ * same pages are in a dark sidebar, as the dashboard's (components/layout/app-frame.tsx; the owner, 2026-12-20).
  *
  * A tap on a tab or a row draws the page asked for on the same frame (PageAhead): each page is one component fed
  * by what the phone already holds, so nothing has to come back from the server first.
@@ -43,6 +46,7 @@ export function TeamAppShell({ factoryId, factoryName = null, base, home = APP_H
   children: React.ReactNode;
 }) {
   const { t } = useT();
+  const { canWriteFactory, isInternalStaff } = useAuth();
   const current = teamTabOf(teamPageOf(usePathname()));
   // how many things wait under To fix: the tab's badge
   const toFix = useQuery({
@@ -61,6 +65,8 @@ export function TeamAppShell({ factoryId, factoryName = null, base, home = APP_H
     tab('workers', '/workers', t('Workers'), Users),
     tab('to-fix', '/to-fix', t('To fix'), Wrench, { count: waiting, label: t('{count} to fix', { count: waiting }) }),
     tab('month', '/month', t('Month'), CalendarDays),
+    // who is on leave is the admins' and operators' to see and to set (our staff read it): not in a worker's bar
+    ...(canWriteFactory || isInternalStaff ? [tab('leaves', '/leaves', t('Leaves'), CalendarOff)] : []),
   ];
   return (
     <TeamProvider factoryId={factoryId} base={base}>
@@ -92,5 +98,6 @@ function PageAhead({ path }: { path: string }) {
   if (page?.page === 'worker') return <WorkerMonth workerId={page.workerId} />;
   if (page?.page === 'to-fix') return <TeamToFix />;
   if (page?.page === 'month') return <TeamMonth />;
+  if (page?.page === 'leaves') return <TeamLeaves />;
   return <TodaySkeleton />;
 }

@@ -10,7 +10,7 @@ import {
 } from 'react';
 
 import type { AuthUser } from '@/lib/auth-types';
-import { canWriteFactoryDashboard, isInternalStaff } from '@/lib/internal-auth';
+import { canManagePeople, canWriteFactoryDashboard, isInternalStaff } from '@/lib/internal-auth';
 import { fetchWithSignal, isAbortError } from '@/lib/request-signal';
 import { reloadForSessionOver, saysNobody } from '@/lib/session-over';
 
@@ -34,9 +34,13 @@ interface AuthContextValue {
   refresh: () => Promise<void>;
   isSuperAdmin: boolean;
   isAdmin: boolean;
+  isOperator: boolean;
   isEmployee: boolean;
   isInternalStaff: boolean;
+  /** May change the factory's data: its admin, its operator, our super admin. */
   canWriteFactory: boolean;
+  /** May add and delete workers and manage the factory's sign-ins: its admin, our super admin. Never its operator. */
+  canManagePeople: boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -120,9 +124,11 @@ export function AuthProvider({ children, initialUser }: { children: React.ReactN
       refresh,
       isSuperAdmin: user?.role === 'super_admin',
       isAdmin: user?.role === 'admin',
+      isOperator: user?.role === 'operator',
       isEmployee: user?.role === 'employee',
       isInternalStaff: isInternalStaff(user),
       canWriteFactory: canWriteFactoryDashboard(user),
+      canManagePeople: canManagePeople(user),
     }),
     [user, loading, login, logout, refresh],
   );

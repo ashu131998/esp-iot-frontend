@@ -65,7 +65,7 @@ import { livePath, type LiveScope, type LiveStart, type LiveStatus } from '@/lib
 import type { ResultsResponse, ResultsSettings, SetupProgress, StopFollowUp } from '@/lib/results';
 import type { StopSummary } from '@/lib/stop-summary';
 import type {
-  AttendanceToday, AttendanceWorkers, CorrectionBody, MonthSheet, PunchReminder, ReminderLanguage, TerminalRequest, ToFix, WorkerDays, WorkerShiftDays,
+  AttendanceToday, AttendanceWorkers, CorrectionBody, Leave, Leaves, MonthSheet, PunchReminder, ReminderLanguage, TerminalRequest, ToFix, WorkerDays, WorkerShiftDays,
   WorkerFinger,
 } from '@/lib/attendance';
 import type { CameraEvent, CamerasResponse, CamSettings, CamSettingsBody } from '@/lib/cameras';
@@ -843,6 +843,22 @@ export const api = {
       method: 'DELETE', ...options,
     }),
 
+  /** The leaves that stand, from a month back on; who can be given one. For the factory's admins and operators (and our staff). */
+  attendanceLeaves: (factoryId: string, options?: ApiRequestOptions) =>
+    request<Leaves>(`/v1/factories/${factoryId}/attendance/leaves`, options),
+
+  /** Put a worker (or everybody: a holiday) on leave from one day to another. */
+  attendanceAddLeave: (
+    factoryId: string,
+    body: { everybody?: true; worker_id?: string; from: string; to: string; note?: string },
+    options?: ApiRequestOptions,
+  ) =>
+    request<{ leave: Leave }>(`/v1/factories/${factoryId}/attendance/leaves`, { method: 'POST', body: JSON.stringify(body), ...options }),
+
+  /** Take a leave back: it is kept on record and counts for nothing from then on. */
+  attendanceCancelLeave: (factoryId: string, leaveId: number, options?: ApiRequestOptions) =>
+    request<{ leave: Leave & { cancelled: true } }>(`/v1/factories/${factoryId}/attendance/leaves/${leaveId}`, { method: 'DELETE', ...options }),
+
   /** The worker left: kept and marked, their fingers taken off the terminal. */
   attendanceWorkerLeft: (factoryId: string, workerId: string, options?: ApiRequestOptions) =>
     request<{ worker_id: string; status: string; fingers_removing: number[] }>(`/v1/factories/${factoryId}/attendance/workers/${encodeURIComponent(workerId)}/left`, {
@@ -941,7 +957,7 @@ export const api = {
   /** A factory's admins manage its team: add an account (an admin of a company's factory becomes the company's). */
   factoryCreateUser: (
     factoryId: string,
-    body: { username: string; password: string; email?: string | null; phone?: string | null; role: 'admin' | 'employee' },
+    body: { username: string; password: string; email?: string | null; phone?: string | null; role: 'admin' | 'operator' | 'employee' },
     options?: ApiRequestOptions,
   ) =>
     request<import('./auth-types').AuthUser & { welcome_email: { sent: boolean; error?: string } | null }>(
@@ -952,7 +968,7 @@ export const api = {
   factoryUpdateUser: (
     factoryId: string,
     userId: string,
-    body: { status?: 'active' | 'disabled'; role?: 'admin' | 'employee'; phone?: string | null },
+    body: { status?: 'active' | 'disabled'; role?: 'admin' | 'operator' | 'employee'; phone?: string | null },
     options?: ApiRequestOptions,
   ) =>
     request<import('./auth-types').AuthUser>(`/v1/factories/${factoryId}/users/${userId}`, {

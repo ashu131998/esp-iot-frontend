@@ -46,7 +46,7 @@ export function RingRulesCard() {
   const answer = query.data;
   // While the rules are on their way an admin's card holds its place (a worker has none): it came in late
   // and pushed the three sections under it down the screen (layout shift 0.27, measured 2026-11-24).
-  if (query.isPending) return user?.role === 'admin' ? <RingRulesPlaceholder /> : null;
+  if (query.isPending) return user?.role === 'admin' || user?.role === 'operator' ? <RingRulesPlaceholder /> : null;
   if (!answer?.allowed) return null;
   const { rules } = answer;
   const change = (c: Parameters<typeof withChange>[1]) => save.mutate(withChange(rules, c));

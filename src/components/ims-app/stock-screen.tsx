@@ -8,6 +8,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { FilterSheet } from '@/components/ims-app/filter-sheet';
 import { useImsHref } from '@/components/ims-app/ims-links';
 import { LoadMore } from '@/components/ui/load-more';
+import { Table, TBody, TD, TH, THead, TR } from '@/components/ui/table';
 import { useLocale, useT } from '@/lib/i18n/context';
 import { imsApi, retryImsCall, stockProblem } from '@/lib/ims/api';
 import { itemChoiceFields } from '@/lib/ims/fields';
@@ -15,6 +16,7 @@ import { EMPTY_FILTER, parseStockFilter, pickedCount, stockFilterQuery, toggleCh
 import { ageDays, qtyText, specFieldsOf, specsText, toStockView, unitTotalText } from '@/lib/ims/stock-view';
 import type { Facet, FacetKind, StockRow } from '@/lib/ims/types';
 import { useNavigate } from '@/lib/navigation-context';
+import { useComputerScreen } from '@/lib/use-wide-screen';
 import { cn } from '@/lib/utils';
 
 /** The chips of what is picked, named as the filter sheet names them. */
@@ -81,6 +83,7 @@ export function StockScreen({ factoryId }: { factoryId: string }) {
   const first = setup.data ? views[0] : undefined;
   const problem = stockProblem(setup.error) ?? stockProblem(stock.error);
   const rows: StockRow[] = views.flatMap((v) => v.rows);
+  const computer = useComputerScreen();
   // the items are the chips above; the sheet holds the rest
   const facets = (first?.facets ?? []).filter((f) => f.kind !== 'product');
   const itemChoices = (first?.facets ?? []).find((f) => f.kind === 'product')?.options ?? [];
@@ -93,7 +96,7 @@ export function StockScreen({ factoryId }: { factoryId: string }) {
       <h1 className="text-2xl font-semibold text-foreground">{t('Available stock')}</h1>
 
       {itemChoices.length > 0 && (
-        <nav aria-label={t('Items')} className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+        <nav aria-label={t('Items')} className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0">
           <button
             type="button"
             aria-pressed={filter.products.length === 0}
@@ -119,7 +122,7 @@ export function StockScreen({ factoryId }: { factoryId: string }) {
         </nav>
       )}
 
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0">
         <button
           type="button"
           onClick={() => setSheet(true)}
@@ -196,6 +199,8 @@ export function StockScreen({ factoryId }: { factoryId: string }) {
                 </button>
               )}
             </div>
+          ) : computer ? (
+            <StockTable rows={rows} fieldsOf={fieldsOf} />
           ) : (
             <ul className="divide-y divide-slate-100 rounded-2xl bg-white shadow-sm ring-1 ring-gray-100">
               {rows.map((r) => {
@@ -247,6 +252,67 @@ export function StockScreen({ factoryId }: { factoryId: string }) {
           onApply={(next) => { setSheet(false); go(next); }}
         />
       )}
+    </div>
+  );
+}
+
+/**
+ * The stock on a computer, as the dashboard's lists are there (the owner, 2026-12-25: "alert and stock app should also be
+ * made similar to dashboard and teams on desktop"): a table, a line an item as it is kept, with its picture, what it is,
+ * how old the oldest of it is, how much there is, in how many entries, and what is still to be counted.
+ */
+function StockTable({ rows, fieldsOf }: { rows: readonly StockRow[]; fieldsOf: (productId: string) => ReturnType<typeof specFieldsOf> }) {
+  const { t, tn, locale } = useT();
+  return (
+    <div className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-gray-100">
+      <Table>
+        <THead>
+          <tr>
+            <TH className="pl-4 sm:pl-5">{t('Item')}</TH>
+            <TH>{t('Oldest')}</TH>
+            <TH className="text-right">{t('Quantity')}</TH>
+            <TH className="text-right">{t('Entries')}</TH>
+            <TH className="pr-4 sm:pr-5">{t('Notes')}</TH>
+          </tr>
+        </THead>
+        <TBody>
+          {rows.map((r) => {
+            const age = ageDays(r.oldest_on);
+            const specs = specsText(r.specs, fieldsOf(r.product_id));
+            return (
+              <TR key={r.key} data-stock-row={r.key}>
+                <TD className="pl-4 sm:pl-5">
+                  <div className="flex items-center gap-3">
+                    {r.thumb_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- a short-lived R2 link, not a file of ours
+                      <img src={r.thumb_url} alt="" width={40} height={40} loading="lazy" className="h-10 w-10 shrink-0 rounded-lg bg-slate-100 object-cover" />
+                    ) : (
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-400" aria-hidden><ImageOff className="h-4 w-4" /></span>
+                    )}
+                    <div className="min-w-0">
+                      <p className="font-semibold text-foreground">{r.name}</p>
+                      {specs && <p className="text-xs text-muted">{specs}</p>}
+                    </div>
+                  </div>
+                </TD>
+                <TD className="whitespace-nowrap text-muted">{age !== null ? tn(age, '{count} day', '{count} days', { count: age }) : '—'}</TD>
+                <TD className="whitespace-nowrap text-right">
+                  <span className="text-base font-semibold text-foreground">{qtyText(r.qty, locale)}</span> <span className="text-muted">{r.unit}</span>
+                </TD>
+                <TD className="text-right tabular-nums">{r.pallets}</TD>
+                <TD className="pr-4 sm:pr-5">
+                  {r.needs_count_pallets === 0 && r.uncounted_pallets === 0 ? <span className="text-muted">—</span> : (
+                    <div className="space-y-0.5 text-xs font-medium text-amber-700">
+                      {r.needs_count_pallets > 0 && <p>{tn(r.needs_count_pallets, '{count} needs count', '{count} need count', { count: r.needs_count_pallets })}</p>}
+                      {r.uncounted_pallets > 0 && <p>{tn(r.uncounted_pallets, '{count} not counted', '{count} not counted', { count: r.uncounted_pallets })}</p>}
+                    </div>
+                  )}
+                </TD>
+              </TR>
+            );
+          })}
+        </TBody>
+      </Table>
     </div>
   );
 }

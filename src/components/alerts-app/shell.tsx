@@ -106,6 +106,7 @@ export function AlertsAppShell({ children }: { children: React.ReactNode }) {
         )}
         tabs={tabs}
         width="max-w-lg"
+        wide
         factoryId={user?.factory_id ?? undefined}
         devicesHref={inFloorBeat ? '/devices' : undefined}
       >

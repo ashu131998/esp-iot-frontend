@@ -50,7 +50,8 @@ export function AlertsSettings() {
   const native = useSyncExternalStore(noSubscription, inNativeApp, () => false);
 
   return (
-    <div className="space-y-5">
+    // on a computer two columns of cards (the owner, 2026-12-25: "similar to dashboard and teams on desktop")
+    <div className="space-y-5 lg:grid lg:grid-cols-2 lg:items-start lg:gap-5 lg:space-y-0" data-settings-columns>
       <NotificationsCard />
       <RingRulesCard />
       {canWriteFactory && currentId && <FactoryAlertSettings factoryId={currentId} />}

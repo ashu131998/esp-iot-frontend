@@ -118,58 +118,63 @@ export function AlertDetail({ id }: { id: string }) {
     <div className="space-y-4">
       <BackLink href={href('/')} label={t('Back to inbox')} />
 
-      <article className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-100">
-        <p className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted">
-          <span className={cn('h-2.5 w-2.5 rounded-full', TONE_DOT[severityTone(alert)])} />
-          <KindLabel alert={alert} />
-        </p>
-        <h1 className="mt-2 text-xl font-semibold leading-snug text-foreground">{words.title}</h1>
-        {(alert.machine_name || alert.factory_name) && (
-          <p className="mt-1 text-sm text-muted">{[alert.machine_name, alert.factory_name].filter(Boolean).join(' · ')}</p>
-        )}
-        <p className="mt-0.5 text-sm text-muted">{formatFullDateTime(alert.created_at, 'en')}</p>
-        <p className="mt-4 whitespace-pre-wrap text-[15px] leading-relaxed text-foreground">{words.body ?? alert.message}</p>
-      </article>
-
-      {camera && <AlertCameraCard alertId={alert.notification_id} camera={camera} />}
-
-      {(open || answered) && (
-        <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-100">
-          <h2 className="text-sm font-semibold text-foreground">{t('Your answer')}</h2>
-          {open && !words.body && alert.payload?.prompt && <p className="mt-1 text-sm text-muted">{String(alert.payload.prompt)}</p>}
-          {open && isReason ? (
-            <ReasonChoice className="mt-3" options={options} pending={reply.isPending} onSubmit={(option) => reply.mutate(option)} />
-          ) : open ? (
-            <div className="mt-3 grid gap-2">
-              {options.map((option) => (
-                <Button
-                  key={option.id}
-                  variant="secondary"
-                  className="h-12 justify-start px-4 text-base"
-                  disabled={reply.isPending}
-                  onClick={() => reply.mutate(option)}
-                >
-                  {option.label}
-                </Button>
-              ))}
-            </div>
-          ) : (
-            <p className="mt-2 flex items-center gap-2 text-emerald-700">
-              <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
-              <span>{t('Answered: {answer}', { answer: isReason && answered ? reasonWords(answered, t) : answered })}</span>
+      {/* on a computer: the alert and the answer on the left, its camera on the right; a phone keeps them one under another (order) */}
+      <div className={cn('flex flex-col gap-4', camera ? 'lg:grid lg:grid-cols-2 lg:items-start lg:gap-6' : 'lg:max-w-3xl')} data-alert-layout={camera ? 'two' : 'one'}>
+        <div className="contents lg:flex lg:flex-col lg:gap-4">
+          <article className="order-1 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-100">
+            <p className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted">
+              <span className={cn('h-2.5 w-2.5 rounded-full', TONE_DOT[severityTone(alert)])} />
+              <KindLabel alert={alert} />
             </p>
+            <h1 className="mt-2 text-xl font-semibold leading-snug text-foreground">{words.title}</h1>
+            {(alert.machine_name || alert.factory_name) && (
+              <p className="mt-1 text-sm text-muted">{[alert.machine_name, alert.factory_name].filter(Boolean).join(' · ')}</p>
+            )}
+            <p className="mt-0.5 text-sm text-muted">{formatFullDateTime(alert.created_at, 'en')}</p>
+            <p className="mt-4 whitespace-pre-wrap text-[15px] leading-relaxed text-foreground">{words.body ?? alert.message}</p>
+          </article>
+
+          {(open || answered) && (
+            <section className="order-3 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-100">
+              <h2 className="text-sm font-semibold text-foreground">{t('Your answer')}</h2>
+              {open && !words.body && alert.payload?.prompt && <p className="mt-1 text-sm text-muted">{String(alert.payload.prompt)}</p>}
+              {open && isReason ? (
+                <ReasonChoice className="mt-3" options={options} pending={reply.isPending} onSubmit={(option) => reply.mutate(option)} />
+              ) : open ? (
+                <div className="mt-3 grid gap-2">
+                  {options.map((option) => (
+                    <Button
+                      key={option.id}
+                      variant="secondary"
+                      className="h-12 justify-start px-4 text-base"
+                      disabled={reply.isPending}
+                      onClick={() => reply.mutate(option)}
+                    >
+                      {option.label}
+                    </Button>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-2 flex items-center gap-2 text-emerald-700">
+                  <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
+                  <span>{t('Answered: {answer}', { answer: isReason && answered ? reasonWords(answered, t) : answered })}</span>
+                </p>
+              )}
+              {answer?.ack && <p className="mt-2 text-sm text-muted">{answer.ack}</p>}
+              {reply.isPending && !isReason && <p className="mt-2 text-sm text-muted" role="status">{t('Sending…')}</p>}
+              {reply.isError && (
+                <p className={cn('mt-2 text-sm', replyError?.status === 409 ? 'text-muted' : 'text-red-600')} role="alert">
+                  {replyError?.status === 409
+                    ? (isReason ? t('Someone already gave the reason. It cannot be changed.') : t('Someone already answered this one.'))
+                    : t('Could not send your answer. Try again.')}
+                </p>
+              )}
+            </section>
           )}
-          {answer?.ack && <p className="mt-2 text-sm text-muted">{answer.ack}</p>}
-          {reply.isPending && !isReason && <p className="mt-2 text-sm text-muted" role="status">{t('Sending…')}</p>}
-          {reply.isError && (
-            <p className={cn('mt-2 text-sm', replyError?.status === 409 ? 'text-muted' : 'text-red-600')} role="alert">
-              {replyError?.status === 409
-                ? (isReason ? t('Someone already gave the reason. It cannot be changed.') : t('Someone already answered this one.'))
-                : t('Could not send your answer. Try again.')}
-            </p>
-          )}
-        </section>
-      )}
+        </div>
+
+        {camera && <div className="order-2 min-w-0 lg:col-start-2 lg:row-start-1"><AlertCameraCard alertId={alert.notification_id} camera={camera} /></div>}
+      </div>
     </div>
   );
 }

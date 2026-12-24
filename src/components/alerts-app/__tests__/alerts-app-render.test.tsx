@@ -25,6 +25,9 @@ const auth = {
   loading: false, logout: vi.fn(async () => {}), refresh: vi.fn(async () => {}),
 };
 vi.mock('@/lib/auth-context', () => ({ useAuth: () => auth, getClientCsrf: () => 'csrf' }));
+// the screen: a phone's (rows) unless a test says a computer's (tables and columns)
+const display = { computer: false };
+vi.mock('@/lib/use-wide-screen', () => ({ useComputerScreen: () => display.computer, useWideScreen: () => display.computer }));
 vi.mock('@/lib/alerts-app/api', async (original) => {
   const mod = await original<typeof import('@/lib/alerts-app/api')>();
   return { ...mod, alertsApi: { ...mod.alertsApi, markRead: vi.fn(async () => ({ read_at: 'now' })) } };
@@ -649,3 +652,57 @@ describe('when my phone rings', () => {
     expect(render(<RingRulesCard />, seed(true), hi)).toContain('मेरा फ़ोन कब बजे');
   });
 });
+
+describe('on a computer (the owner, 2026-12-25: "alert and stock app should also be made similar to dashboard and teams on desktop")', () => {
+  const onComputer = (draw: () => string) => {
+    display.computer = true;
+    try {
+      return draw();
+    } finally {
+      display.computer = false;
+    }
+  };
+  const TRUCK = alert({
+    notification_id: 'ntf-cam', type: 'camera_truck', title: 'A truck at camera cam-478998 at Gate 1 (4:42 pm).', severity: 'MEDIUM',
+    message: 'A truck at camera cam-478998 at Gate 1 (4:42 pm).', machine_id: null, machine_name: null,
+    payload: { view: { kind: 'camera_truck', camera: 'cam-478998', machine: 'Gate 1', at: '2026-11-21T11:12:00.000Z', count: 1, picture_id: 42 } },
+  });
+
+  it('the app takes the computer\'s width', () => {
+    nav.pathname = '/';
+    const html = render(<AlertsAppShell><p>page</p></AlertsAppShell>, seedInbox([]));
+    expect(html).toMatch(/<main class="[^"]*lg:max-w-6xl[^"]*" data-frame-main="wide">/);
+  });
+
+  it('the inbox: each list a table (alert, machine, time), the whole line a link, a question marked; the phone\'s rows not drawn besides', () => {
+    const html = onComputer(() => render(<AlertsInbox />, seedInbox([DOWN, SHIFT, OLD])));
+    const heads = [...html.matchAll(/<div class="[^"]*" aria-hidden="true" data-alert-table-head="true">([\s\S]*?)<\/div>/g)].map((m) => m[1].replace(/<[^>]+>/g, '|').split('|').filter(Boolean));
+    expect(heads.length).toBeGreaterThanOrEqual(2);                    // "Needs your answer" and each day
+    expect(heads[0]).toEqual(['Alert', 'Machine', 'Time']);
+    const rows = [...html.matchAll(/<a [^>]*data-alert-table-row="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => [m[1], m[2]]);
+    expect(rows.map((r) => r[0])).toEqual(['ntf-1', 'ntf-2', 'ntf-3']);   // the question first (under "Needs your answer"), then by day
+    expect(rows[0][1]).toContain('Loom 3 is DOWN');
+    expect(rows[0][1]).toContain('aria-label="Needs your answer"');
+    expect(rows[0][1]).toMatch(/font-semibold/);                          // unread: bold
+    expect(rows[1][1]).toContain('Day Shift starts in 30 minutes');
+    expect(rows[1][1]).toContain('>—<');                                   // no machine: a dash
+    expect(html).toContain('href="/alerts/ntf-1"');
+    expect(html).not.toMatch(/<a [^>]*class="flex items-center gap-3 px-4 py-3\.5/);   // no phone row besides
+  });
+
+  it('an alert with a camera: its words and the answer on the left, the camera on the right; without one, a readable width', () => {
+    const cam = onComputer(() => render(<AlertDetail id="ntf-cam" />, (c) => c.setQueryData(alertQueryKey('ntf-cam'), TRUCK)));
+    expect(cam).toMatch(/<div class="[^"]*lg:grid-cols-2[^"]*" data-alert-layout="two">/);
+    expect(cam).toContain('lg:col-start-2');
+    const plain = onComputer(() => render(<AlertDetail id="ntf-1" />, (c) => c.setQueryData(alertQueryKey('ntf-1'), DOWN)));
+    expect(plain).toMatch(/<div class="[^"]*lg:max-w-3xl[^"]*" data-alert-layout="one">/);
+    // a phone keeps the order: the alert, its camera, the answer
+    expect(cam.indexOf('order-1')).toBeLessThan(cam.indexOf('order-2'));
+  });
+
+  it('settings: two columns of cards', () => {
+    const html = onComputer(() => render(<AlertsSettings />, seedInbox([])));
+    expect(html).toMatch(/<div class="[^"]*lg:grid-cols-2[^"]*" data-settings-columns="true">/);
+  });
+});
+

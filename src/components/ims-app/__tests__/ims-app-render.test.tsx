@@ -20,6 +20,9 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
 }));
 
+// the screen: a phone's (rows) unless a test says a computer's (a table)
+const display = { computer: false };
+vi.mock('@/lib/use-wide-screen', () => ({ useComputerScreen: () => display.computer, useWideScreen: () => display.computer }));
 vi.mock('@/lib/auth-context', () => ({ useAuth: () => ({ user: null, loading: false, logout: vi.fn(async () => {}), refresh: vi.fn(async () => {}) }), getClientCsrf: () => 'csrf' }));
 
 const { ImsAppShell, imsTabActive } = await import('@/components/ims-app/shell');
@@ -343,3 +346,45 @@ describe('the dashboard\'s Stock tab (one app)', () => {
     expect(html).toMatch(/aria-current="page"[^>]*href="\/factories\/shree-tiles\/ims\/add"|href="\/factories\/shree-tiles\/ims\/add"[^>]*aria-current="page"/);
   });
 });
+
+describe('on a computer (the owner, 2026-12-25: "alert and stock app should also be made similar to dashboard and teams on desktop")', () => {
+  const onComputer = (draw: () => string) => {
+    display.computer = true;
+    try {
+      return draw();
+    } finally {
+      display.computer = false;
+    }
+  };
+
+  it('the app takes the computer\'s width', () => {
+    nav.pathname = '/stock';
+    const html = render(<ImsAppShell factoryId="shree-tiles" factoryName="Shree Tiles"><p>page</p></ImsAppShell>);
+    expect(html).toMatch(/<main class="[^"]*lg:max-w-6xl[^"]*" data-frame-main="wide">/);
+  });
+
+  it('the stock is a table: item, oldest, quantity, entries, notes; the phone\'s list not drawn besides', () => {
+    nav.search = '';
+    const html = onComputer(() => render(<StockScreen factoryId="shree-tiles" />, seedStock('', PAGE))).replace(/<!-- -->/g, '');
+    const heads = [...(/<thead[^>]*>([\s\S]*?)<\/thead>/.exec(html)?.[1] ?? '').matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((m) => m[1].replace(/<[^>]+>/g, ''));
+    expect(heads).toEqual(['Item', 'Oldest', 'Quantity', 'Entries', 'Notes']);
+    const lines = [...html.matchAll(/<tr [^>]*data-stock-row="([^"]+)"[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => [m[1], [...m[2].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) => c[1].replace(/<[^>]+>/g, '').trim())]);
+    expect(lines).toHaveLength(2);
+    expect(lines[0][1][0]).toContain('Vitrified tile 600×600');
+    expect(lines[0][1][2]).toMatch(/1,240\s*boxes/);
+    expect(lines[0][1][3]).toBe('14');
+    expect(lines[0][1][4]).toBe('—');
+    expect(lines[1][1][1]).toBe('—');                                     // no oldest date: a dash
+    expect(lines[1][1][4]).toContain('1 needs count');
+    expect(lines[1][1][4]).toContain('2 not counted');
+    expect(html).not.toContain('<ul class="divide-y divide-slate-100');  // no phone list besides
+    // the chips wrap instead of scrolling sideways
+    expect(html).toContain('lg:flex-wrap');
+  });
+
+  it('the add form keeps a form\'s width', () => {
+    const html = onComputer(() => render(<ImsQueueProvider factoryId="shree-tiles"><AddItemScreen factoryId="shree-tiles" /></ImsQueueProvider>, (c) => c.setQueryData(['ims-setup', 'shree-tiles'], SETUP)));
+    expect(html).toMatch(/<div class="[^"]*lg:max-w-2xl[^"]*" data-add-form="true">/);
+  });
+});
+

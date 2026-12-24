@@ -13,7 +13,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '@/lib/api';
 import {
-  NO_FILTER, PROFILE_OPTIONS, attendanceKeys, monthKeyAt, type AttendanceToday, type AttendanceWorkers, type MonthSheet, type PunchEvent,
+  NO_FILTER, PROFILE_OPTIONS, attendanceKeys, monthKeyAt, type AttendanceToday, type AttendanceWorkers, type Leave, type Leaves, type MonthSheet, type PunchEvent,
   type PunchReminder, type ShiftToday, type TeamShift, type TeamWorker, type Terminal, type ToFix, type TodayRow, type TodayStatus,
   type WorkerDays, type WorkerFilter,
 } from '@/lib/attendance';
@@ -22,7 +22,7 @@ import { gu } from '@/lib/i18n/messages/gu';
 import { hi } from '@/lib/i18n/messages/hi';
 
 // who is signed in: a factory's admin to start with (changes things, and manages its people)
-const auth: { canWriteFactory: boolean; canManagePeople: boolean } = { canWriteFactory: true, canManagePeople: true };
+const auth: { canWriteFactory: boolean; canManagePeople: boolean; isInternalStaff: boolean } = { canWriteFactory: true, canManagePeople: true, isInternalStaff: false };
 const nav: { pathname: string; search: string } = { pathname: '/attendance', search: '' };
 vi.mock('@/lib/auth-context', () => ({ useAuth: () => auth, getClientCsrf: () => 'csrf' }));
 vi.mock('next/navigation', () => ({
@@ -41,6 +41,7 @@ const { AddWorkerSheet, AppRoleFields, ManageWorkerSheet, TeamWorkers, TerminalC
 const { DetailsFields, DetailsLine, EditDetailsSheet } = await import('@/components/attendance-app/worker-details');
 const { ReminderLine, ReminderSheet } = await import('@/components/attendance-app/reminder');
 const { DayShiftBlock, DayShiftSheet } = await import('@/components/attendance-app/day-shift');
+const { AddLeaveSheet, LeaveSheet, TeamLeaves } = await import('@/components/attendance-app/leaves');
 const { RegisterFingerSheet, RegistrationProgress, RegistrationStart } = await import('@/components/attendance-app/register-finger');
 const { WorkerMonth } = await import('@/components/attendance-app/worker-month');
 const { TeamToFix } = await import('@/components/attendance-app/to-fix');
@@ -180,6 +181,19 @@ const asViewer = (draw: () => string) => {
     auth.canManagePeople = true;
   }
 };
+/** As one of our staff who only look: reads everything, changes nothing. */
+const asStaff = (draw: () => string) => {
+  auth.canWriteFactory = false;
+  auth.canManagePeople = false;
+  auth.isInternalStaff = true;
+  try {
+    return draw();
+  } finally {
+    auth.canWriteFactory = true;
+    auth.canManagePeople = true;
+    auth.isInternalStaff = false;
+  }
+};
 /** As the factory's operator: changes things as an admin does, but does not add workers or mark them as left. */
 const asOperator = (draw: () => string) => {
   auth.canManagePeople = false;
@@ -199,13 +213,22 @@ describe('the frame', () => {
     return render(<TeamAppShell factoryId={F} base={base} {...extra}><p>page</p></TeamAppShell>, seed, null, 'en', base);
   };
 
-  it('"Team" on top with the way home; four tabs below: Attendance, Workers, To fix, Month', () => {
+  const barOf = (html: string) => [...html.slice(html.indexOf('<nav aria-label="Main pages"')).matchAll(/<span class="max-w-full truncate px-1">([^<]+)<\/span>/g)].map((m) => m[1]);
+
+  it('"Team" on top with the way home; five tabs below for an admin: Attendance, Workers, To fix, Month, Leaves', () => {
     const html = shell('/attendance');
     expect(html).toContain('>Team</p>');
-    expect(hrefs(phone(html))).toEqual(['/', '/attendance', '/attendance/workers', '/attendance/to-fix', '/attendance/month']);
-    const bar = html.slice(html.indexOf('<nav aria-label="Main pages"'));
-    expect([...bar.matchAll(/<span class="max-w-full truncate px-1">([^<]+)<\/span>/g)].map((m) => m[1])).toEqual(['Attendance', 'Workers', 'To fix', 'Month']);
+    expect(hrefs(phone(html))).toEqual(['/', '/attendance', '/attendance/workers', '/attendance/to-fix', '/attendance/month', '/attendance/leaves']);
+    expect(barOf(html)).toEqual(['Attendance', 'Workers', 'To fix', 'Month', 'Leaves']);
     expect(html).toContain('>page</p>');
+  });
+
+  it('Leaves is the admins\' and operators\' tab (and our staff\'s to read): a worker\'s bar has the four others', () => {
+    expect(barOf(asOperator(() => shell('/attendance')))).toEqual(['Attendance', 'Workers', 'To fix', 'Month', 'Leaves']);
+    expect(barOf(asStaff(() => shell('/attendance')))).toEqual(['Attendance', 'Workers', 'To fix', 'Month', 'Leaves']);
+    const worker = asViewer(() => shell('/attendance'));
+    expect(barOf(worker)).toEqual(['Attendance', 'Workers', 'To fix', 'Month']);
+    expect(hrefs(phone(worker))).not.toContain('/attendance/leaves');
   });
 
   it.each([
@@ -214,6 +237,7 @@ describe('the frame', () => {
     ['/attendance/workers/wkr-1', 'Workers'],   // a worker's month is under Workers
     ['/attendance/to-fix', 'To fix'],
     ['/attendance/month', 'Month'],
+    ['/attendance/leaves', 'Leaves'],
   ])('at %s the %s tab is the current one', (pathname, label) => {
     const html = phone(shell(pathname));
     const current = [...html.matchAll(/<a [^>]*aria-current="page"[^>]*>[\s\S]*?<span class="max-w-full truncate px-1">([^<]+)<\/span>/g)].map((m) => m[1]);
@@ -233,7 +257,7 @@ describe('the frame', () => {
     const base = '/factories/inani-marbles/attendance';
     const html = shell(`${base}/month`, () => {}, base, { home: '/factories/inani-marbles/apps', factoryName: 'Inani Marbles' });
     expect(html).toContain('Inani Marbles');
-    expect(hrefs(phone(html))).toEqual(['/factories/inani-marbles/apps', base, `${base}/workers`, `${base}/to-fix`, `${base}/month`]);
+    expect(hrefs(phone(html))).toEqual(['/factories/inani-marbles/apps', base, `${base}/workers`, `${base}/to-fix`, `${base}/month`, `${base}/leaves`]);
     expect(html).toMatch(/aria-current="page"[^>]*>[\s\S]*?Month/);
   });
 
@@ -1113,6 +1137,149 @@ describe('the factory\'s operator, and the role asked when a worker is added', (
     const gujarati = fields('operator', gu, 'gu');
     expect(roles(gujarati).map((r) => r[1])).toEqual(['કારીગર', 'ફેક્ટરી ઓપરેટર']);
     expect(textOf(gujarati)).toContain('ઓપરેટર એપમાં રોજનું કામ ચલાવે છે: શિફ્ટ, હાજરી, એલર્ટ. લોકોને ફક્ત એડમિન ઉમેરી કે દૂર કરી શકે છે.');
+  });
+});
+
+describe('Leaves', () => {
+  // Today is Friday 18 Dec 2026.
+  const TODAY = '2026-12-18';
+  const noop = () => {};
+  const leave = (over: Partial<Leave>): Leave => ({
+    leave_id: 1, everybody: false, worker_id: 'ravi', name: 'Ravi', employee_code: 'E-7', from_day: TODAY, to_day: TODAY, days: 1, note: null,
+    state: 'now', made_by: 'meena', made_at: ist('2026-12-17', '10:00'), ...over,
+  });
+  const answer = (over: Partial<Leaves> = {}): Leaves => ({
+    factory_id: F, today: TODAY, days: { from: '2026-11-17', to: '2027-12-19' },
+    workers: [{ worker_id: 'ravi', name: 'Ravi', employee_code: 'E-7' }, { worker_id: 'sita', name: 'Sita', employee_code: null }],
+    leaves: [
+      leave({ leave_id: 1, from_day: '2026-12-01', to_day: '2026-12-02', days: 2, state: 'over' }),
+      leave({ leave_id: 2, from_day: '2026-12-17', to_day: TODAY, days: 2, note: 'fever' }),
+      leave({ leave_id: 3, worker_id: 'sita', name: 'Sita', employee_code: null, from_day: '2026-12-19', to_day: '2026-12-21', days: 3, state: 'coming', note: 'sister\'s wedding' }),
+      leave({ leave_id: 4, everybody: true, worker_id: null, name: null, employee_code: null, from_day: '2026-12-25', to_day: '2026-12-25', state: 'coming', note: 'Christmas' }),
+    ],
+    ...over,
+  });
+  const screen = (data: Leaves | null = answer(), messages: Record<string, string> | null = null, locale?: 'en' | 'hi' | 'gu') =>
+    render(<TeamLeaves />, (c) => { if (data) c.setQueryData(attendanceKeys.leaves(F), data); }, messages, locale ?? (messages ? 'hi' : 'en'));
+  /** The leaves listed: [id, where it stands, whose, its days, why]. */
+  const rows = (html: string) => [...html.matchAll(/<button type="button" data-leave="(\d+)" data-leave-state="([a-z]+)"[^>]*>([\s\S]*?)<\/button>/g)].map((m) => [
+    Number(m[1]), m[2], textOf(/<p class="break-words font-medium[^"]*">([\s\S]*?)<\/p>/.exec(m[3])?.[1] ?? ''),
+    textOf(/data-leave-days="true">([\s\S]*?)<\/p>/.exec(m[3])?.[1] ?? ''), /data-leave-note="true">([^<]*)</.exec(m[3])?.[1] ?? null,
+  ]);
+
+  it('first, who is away today; then those running and those to come, each with its date; those over are folded away', () => {
+    const html = screen();
+    expect(textOf(html)).toContain('1 worker is on leave today');
+    expect(textOf(html)).toContain('Nobody on leave is sent a reminder, or listed as not come.');
+    expect(rows(html)).toEqual([
+      [2, 'now', 'RaviE-7', 'Thu, 17 Dec to Fri, 18 Dec · 2 days · last day', 'fever'],
+      [3, 'coming', 'Sita', 'Sat, 19 Dec to Mon, 21 Dec · 3 days', 'sister&#x27;s wedding'],
+      [4, 'coming', 'Everybody (holiday)', 'Fri, 25 Dec', 'Christmas'],
+    ]);
+    // the one that is over is counted on its line, and not listed until the line is tapped
+    expect(html).toMatch(/data-leaves-over[\s\S]*Over, in the last month<span> · 1<\/span>/);
+    expect(html).toMatch(/<button[^>]*aria-expanded="false"/);
+  });
+
+  it('an admin and an operator add a leave; our staff only read; each row is big enough for a thumb', () => {
+    const admin = screen();
+    expect(admin).toMatch(/<button[^>]*data-leave-add[^>]*>[\s\S]*?Add a leave<\/button>/);
+    expect(asOperator(() => screen())).toContain('data-leave-add');
+    const staff = asStaff(() => screen());
+    expect(staff).not.toContain('data-leave-add');
+    expect(rows(staff)).toHaveLength(3);
+    expect([...admin.matchAll(/data-leave-state="[a-z]+" class="([^"]*)"/g)].every((m) => m[1].includes('min-h-14'))).toBe(true);
+  });
+
+  it('a worker with a sign-in is told the tab is not theirs, and nothing is asked of the server', () => {
+    const html = asViewer(() => screen());
+    expect(textOf(html)).toBe('Leaves are for admins and operatorsAsk an admin of your factory about your leave.');
+    expect(html).not.toContain('data-leave=');
+  });
+
+  it('nobody away, nothing coming: said in words; a holiday today is the headline', () => {
+    const none = screen(answer({ leaves: [] }));
+    expect(textOf(none)).toContain('Nobody is on leave today');
+    expect(textOf(none).startsWith('Nobody is on leave today')).toBe(true);   // a tick before it, not a nought in a circle
+    expect(textOf(screen()).startsWith('1')).toBe(true);                      // one away: their number is the badge
+    expect(textOf(none)).toContain('No leave is coming up.');
+    expect(none).not.toContain('data-leaves-over');
+    const holiday = screen(answer({ leaves: [leave({ everybody: true, worker_id: null, name: null, employee_code: null, note: 'Diwali' })] }));
+    expect(textOf(holiday)).toContain('Holiday today: everybody is on leave');
+    expect(rows(holiday)).toEqual([[1, 'now', 'Everybody (holiday)', 'Fri, 18 Dec', 'Diwali']]);
+  });
+
+  it('while it loads: the skeleton; when it cannot: that is said, with the way to try again', () => {
+    expect(screen(null)).toContain('animate-pulse');
+    const failedHtml = render(<TeamLeaves />, failed(attendanceKeys.leaves(F), new Error('network')));
+    expect(textOf(failedHtml)).toContain('Could not load the leaves.');
+  });
+
+  it('a new leave: who (the workers by name, then everybody), today chosen, why if anybody wants to say; nothing to save until somebody is chosen', () => {
+    const html = render(<AddLeaveSheet data={answer()} onClose={noop} />);
+    expect(html).toContain('data-sheet="Add a leave"');
+    // nobody is chosen to start with (a first line that cannot be picked says so), then the workers by name, then everybody
+    expect(html).toMatch(/<option value="" disabled=""[^>]*>Choose a worker<\/option>/);
+    expect(optionsOf(html, 'Who').map((o) => [o[0], o[1]])).toEqual([['ravi', 'Ravi (E-7)'], ['sita', 'Sita'], ['*', 'Everybody (holiday)']]);
+    expect([...html.matchAll(/<button type="button" aria-pressed="(true|false)" data-leave-pick="([a-z]+)"[^>]*>([^<]*)<\/button>/g)].map((m) => [m[2], m[3], m[1] === 'true']))
+      .toEqual([['today', 'Today', true], ['tomorrow', 'Tomorrow', false], ['other', 'Other days', false]]);
+    expect(html).not.toContain('type="date"');
+    expect(html).toContain('data-leave-chosen="2026-12-18/2026-12-18"');
+    expect(textOf(html)).toContain('Fri, 18 Dec');
+    expect(html).toMatch(/<input[^>]*aria-label="Why \(optional\)"[^>]*maxLength="200"|<input[^>]*maxLength="200"[^>]*aria-label="Why \(optional\)"/);
+    expect(textOf(html)).toContain('On these days they get no reminder to punch, and are not listed as not come.');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save<\/button>/);
+    expect([...html.matchAll(/data-leave-pick="[a-z]+" class="([^"]*)"/g)].map((m) => m[1].includes('h-11'))).toEqual([true, true, true]);
+  });
+
+  it('one leave opened: its days, where it stands, why, who put it down; an admin or operator can take it back, our staff cannot', () => {
+    const sita = answer().leaves[2];
+    const html = render(<LeaveSheet leave={sita} today={TODAY} canWrite onClose={noop} />);
+    expect(html).toContain('data-sheet="Leave of Sita"');
+    expect([...html.matchAll(/<dt[^>]*>([^<]*)<\/dt><dd[^>]*>([\s\S]*?)<\/dd>/g)].map((m) => [m[1], textOf(m[2])])).toEqual([
+      ['Days', 'Sat, 19 Dec to Mon, 21 Dec · 3 days'], ['Status', 'Coming'], ['Why', 'sister&#x27;s wedding'], ['Put down by', 'meena · 17 Dec'],
+    ]);
+    expect(html).toMatch(/<button[^>]*data-leave-back[^>]*>Take this leave back<\/button>/);
+    expect(textOf(html)).toContain('Taken back, they are expected and reminded again on these days.');
+    const read = render(<LeaveSheet leave={sita} today={TODAY} canWrite={false} onClose={noop} />);
+    expect(read).not.toContain('data-leave-back');
+    const over = render(<LeaveSheet leave={answer().leaves[0]} today={TODAY} canWrite onClose={noop} />);
+    expect(textOf(over)).toContain('This leave is over. Taken back, it is no longer listed.');
+    expect(render(<LeaveSheet leave={answer().leaves[3]} today={TODAY} canWrite onClose={noop} />)).toContain('data-sheet="Leave of Everybody (holiday)"');
+  });
+
+  it('Attendance says who is on leave today in one quiet line, which leads to Leaves for those who have the tab', () => {
+    const page = (data: AttendanceToday) => render(<TeamToday />, (c) => c.setQueryData(attendanceKeys.today(F), data));
+    const admin = page(today({ on_leave: 2 }));
+    const line = /<a ([^>]*data-on-leave="2"[^>]*)>([\s\S]*?)<\/a>/.exec(admin);
+    expect(line?.[1]).toContain('href="/attendance/leaves"');
+    expect(textOf(line?.[2] ?? '')).toBe('2 workers are on leave today');
+    expect(page(today({ on_leave: 1 }))).toContain('1 worker is on leave today');
+    // nobody away, or a server that says nothing of leaves: no line
+    expect(page(today({ on_leave: 0 }))).not.toContain('data-on-leave');
+    expect(page(today())).not.toContain('data-on-leave');
+    // a worker reads it, and is led nowhere
+    const worker = asViewer(() => page(today({ on_leave: 2 })));
+    expect(worker).toMatch(/<p [^>]*data-on-leave="2"[^>]*>2 workers are on leave today<\/p>/);
+    expect(hrefs(worker)).not.toContain('/attendance/leaves');
+  });
+
+  it('in Hindi and Gujarati', () => {
+    const hindi = screen(answer(), hi);
+    expect(textOf(hindi)).toContain('आज 1 कारीगर छुट्टी पर है');
+    expect(textOf(hindi)).toContain('छुट्टी जोड़ें');
+    expect(rows(hindi).map((r) => r[2])).toEqual(['RaviE-7', 'Sita', 'सब लोग (छुट्टी का दिन)']);
+    expect(rows(hindi)[1][3]).toBe('शनि, 19 दिस॰ से सोम, 21 दिस॰ · 3 दिन');
+    const sheetHi = render(<AddLeaveSheet data={answer()} onClose={noop} />, () => {}, hi);
+    expect(sheetHi).toContain('data-sheet="छुट्टी जोड़ें"');
+    expect(sheetHi).toContain('>कारीगर चुनें</option>');
+    expect(optionsOf(sheetHi, 'कौन').map((o) => o[1])).toEqual(['Ravi (E-7)', 'Sita', 'सब लोग (छुट्टी का दिन)']);
+    const gujarati = screen(answer(), gu, 'gu');
+    expect(textOf(gujarati)).toContain('આજે 1 કારીગર રજા પર છે');
+    expect(textOf(gujarati)).toContain('રજા ઉમેરો');
+    nav.pathname = '/attendance/leaves';
+    expect(render(<TeamAppShell factoryId={F} base="/attendance"><p /></TeamAppShell>, () => {}, hi)).toContain('>छुट्टियाँ</span>');
+    expect(render(<TeamAppShell factoryId={F} base="/attendance"><p /></TeamAppShell>, () => {}, gu, 'gu')).toContain('>રજાઓ</span>');
   });
 });
 

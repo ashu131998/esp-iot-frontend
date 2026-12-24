@@ -65,7 +65,7 @@ import { livePath, type LiveScope, type LiveStart, type LiveStatus } from '@/lib
 import type { ResultsResponse, ResultsSettings, SetupProgress, StopFollowUp } from '@/lib/results';
 import type { StopSummary } from '@/lib/stop-summary';
 import type {
-  AttendanceToday, AttendanceWorkers, CorrectionBody, MonthSheet, PunchReminder, ReminderLanguage, TerminalRequest, ToFix, WorkerDays, WorkerShiftDays,
+  AttendanceToday, AttendanceWorkers, CorrectionBody, Leave, Leaves, MonthSheet, PunchReminder, ReminderLanguage, TerminalRequest, ToFix, WorkerDays, WorkerShiftDays,
   WorkerFinger,
 } from '@/lib/attendance';
 import type { CameraEvent, CamerasResponse, CamSettings, CamSettingsBody } from '@/lib/cameras';
@@ -842,6 +842,22 @@ export const api = {
     request<WorkerShiftDays>(`/v1/factories/${factoryId}/attendance/workers/${encodeURIComponent(workerId)}/shift-days/${encodeURIComponent(day)}`, {
       method: 'DELETE', ...options,
     }),
+
+  /** The leaves that stand, from a month back on; who can be given one. For the factory's admins and operators (and our staff). */
+  attendanceLeaves: (factoryId: string, options?: ApiRequestOptions) =>
+    request<Leaves>(`/v1/factories/${factoryId}/attendance/leaves`, options),
+
+  /** Put a worker (or everybody: a holiday) on leave from one day to another. */
+  attendanceAddLeave: (
+    factoryId: string,
+    body: { everybody?: true; worker_id?: string; from: string; to: string; note?: string },
+    options?: ApiRequestOptions,
+  ) =>
+    request<{ leave: Leave }>(`/v1/factories/${factoryId}/attendance/leaves`, { method: 'POST', body: JSON.stringify(body), ...options }),
+
+  /** Take a leave back: it is kept on record and counts for nothing from then on. */
+  attendanceCancelLeave: (factoryId: string, leaveId: number, options?: ApiRequestOptions) =>
+    request<{ leave: Leave & { cancelled: true } }>(`/v1/factories/${factoryId}/attendance/leaves/${leaveId}`, { method: 'DELETE', ...options }),
 
   /** The worker left: kept and marked, their fingers taken off the terminal. */
   attendanceWorkerLeft: (factoryId: string, workerId: string, options?: ApiRequestOptions) =>

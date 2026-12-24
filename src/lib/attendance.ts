@@ -161,6 +161,11 @@ export interface TeamWorker extends WorkerDetails {
   fingers: WorkerFinger[];
   /** The days they have a shift of their own, oldest first: those that can still be changed. A server from before this leaves it out. */
   shift_days?: ShiftDay[];
+  /**
+   * What they are in the app, for those with a sign-in: 'operator' (the factory's operator: the owner, 2026-12-24)
+   * or 'employee' (a worker); null for no sign-in. A server from before this leaves it out.
+   */
+  login_role?: string | null;
 }
 
 export interface AttendanceWorkers {
@@ -628,7 +633,11 @@ export function newWorkerBody(
   form: { name: string; employee_code: string; phone: string },
   details: DetailsForm,
   elsewhere: boolean,
-): { name: string; role: string; employee_code?: string; phone?: string; department?: string; shift_id?: string } {
+  operator: OperatorLogin | null = null,
+): {
+  name: string; role: string; employee_code?: string; phone?: string; department?: string; shift_id?: string;
+  login_role?: 'operator'; email?: string; password?: string;
+} {
   const sent = detailsBody(details);
   const code = form.employee_code.trim();
   const phone = form.phone.trim();
@@ -639,7 +648,26 @@ export function newWorkerBody(
     ...(!elsewhere && sent.department ? { department: sent.department } : {}),
     ...(!elsewhere && sent.shift_id ? { shift_id: sent.shift_id } : {}),
     ...(phone ? { phone } : {}),
+    // the factory's operator: their sign-in is made with them (a worker is sent with none of this)
+    ...(operator ? { login_role: 'operator' as const, email: operator.email.trim().toLowerCase(), password: operator.password } : {}),
   };
+}
+
+/**
+ * What a new person is in the app (the owner, 2026-12-24: "while adding worker: he can be operator too: ask for
+ * roll"): a worker, or the factory's operator, who runs its day's work and so needs a sign-in.
+ */
+export type AppRole = 'employee' | 'operator';
+
+/** The sign-in an operator is added with. */
+export interface OperatorLogin { email: string; password: string }
+
+/** The shortest password a sign-in takes (the server's rule). */
+export const PASSWORD_MIN = 8;
+
+/** Whether an operator's sign-in can be sent: something that reads as an email, and a password long enough. */
+export function operatorLoginValid(login: OperatorLogin): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(login.email.trim()) && login.password.length >= PASSWORD_MIN;
 }
 
 /** Whether a form's details can be saved: a profile is there, and no word is too long. */

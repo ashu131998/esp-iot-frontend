@@ -22,15 +22,16 @@ import { Sheet } from '@/components/ui/sheet';
 import { ListEmpty, ListGroup, TONE_DOT } from '@/components/ui/simple';
 import { api } from '@/lib/api';
 import {
-  NO_FILTER, attendanceKeys, canRegisterFinger, departmentsOf, detailsFormOf, detailsValid, filterWorkers, fingerCounts, fingerNote,
-  fingerNumber, hasSimulatedTerminal, isActive, newWorkerBody, phoneNote, phoneNotes, retryAttendance, shiftMark, shiftsInUse,
-  validFilter, type AttendanceWorkers, type DetailsForm, type ShiftDayRange, type TeamShift, type TeamWorker, type Terminal,
-  type WorkerFilter, type WorkerFinger,
+  NO_FILTER, PASSWORD_MIN, attendanceKeys, canRegisterFinger, departmentsOf, detailsFormOf, detailsValid, filterWorkers, fingerCounts,
+  fingerNote, fingerNumber, hasSimulatedTerminal, isActive, newWorkerBody, operatorLoginValid, phoneNote, phoneNotes, retryAttendance,
+  shiftMark, shiftsInUse, validFilter, type AppRole, type AttendanceWorkers, type DetailsForm, type ShiftDayRange, type TeamShift,
+  type TeamWorker, type Terminal, type WorkerFilter, type WorkerFinger,
 } from '@/lib/attendance';
 import { workerHref } from '@/lib/attendance-app';
 import { useAuth } from '@/lib/auth-context';
 import { formatDateTime, formatFullDate, formatInt } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
+import { generatePassword } from '@/lib/onboarding';
 import { telHref } from '@/lib/plants';
 import { JUST_FETCHED_MS } from '@/lib/query-freshness';
 import { cn } from '@/lib/utils';
@@ -53,7 +54,10 @@ type Open =
  * department (the owner's client, 2026-12-23). It is the same list of people the dashboard's Team page has. The
  * factory's admins add a worker, change their profile, department and shift, put them on another shift for one day
  * (components/attendance-app/day-shift.tsx), register and remove fingers and mark a worker as left here, each in a
- * sheet; everyone else reads. The terminal's own state is on a card at the top.
+ * sheet; everyone else reads. The factory's operator does all of that except adding a worker and marking one as
+ * left, which are the admins' alone (the owner, 2026-12-24: "addition deletion of worker is only on admin hands,
+ * not operator also"; "shift management of worker can be done by operator"). The terminal's own state is on a card
+ * at the top.
  *
  * What matters first, the rest one tap away (the owner, 2026-12-24: "dont show all data at once", "only show
  * important data first"): a row says of a worker's fingers only what is still to be done (none registered, one
@@ -65,7 +69,7 @@ type Open =
 export function TeamWorkers() {
   const { factoryId, base } = useTeam();
   const { t } = useT();
-  const { canWriteFactory } = useAuth();
+  const { canWriteFactory, canManagePeople } = useAuth();
   const [open, setOpen] = useState<Open>(null);
   const [filter, setFilter] = useState<WorkerFilter>(NO_FILTER);
   const [leftOpen, setLeftOpen] = useState(false);
@@ -106,7 +110,7 @@ export function TeamWorkers() {
         leftOpen={leftOpen}
         onLeftOpen={setLeftOpen}
         noPhone={phoneNotes(reminding)}
-        onAdd={canWriteFactory ? () => setOpen({ kind: 'add' }) : null}
+        onAdd={canManagePeople ? () => setOpen({ kind: 'add' }) : null}
         onManage={canWriteFactory ? (workerId) => setOpen({ kind: 'manage', workerId }) : null}
       />
 
@@ -118,6 +122,7 @@ export function TeamWorkers() {
           worker={chosen}
           shifts={data.shifts}
           shiftDays={data.shift_days}
+          canLeave={canManagePeople}
           simulated={simulated}
           onEdit={() => setOpen({ kind: 'edit', workerId: chosen.worker_id })}
           onDayShift={(day) => setOpen({ kind: 'day-shift', workerId: chosen.worker_id, day })}
@@ -324,12 +329,16 @@ export function AddWorkerSheet({ here, onClose }: { here: AttendanceWorkers; onC
   const queryClient = useQueryClient();
   const [form, setForm] = useState({ name: '', employee_code: '', phone: '' });
   const [details, setDetails] = useState<DetailsForm>(() => detailsFormOf());
+  // what they are in the app: a worker, or the factory's operator (who needs a sign-in: their email and a password)
+  const [appRole, setAppRole] = useState<AppRole>('employee');
+  const [login, setLogin] = useState({ email: '', password: '' });
+  const operator = appRole === 'operator' ? login : null;
   // which plant they belong to (a company's admin with several plants is asked: PlantField); this plant to start with
   const [plant, setPlant] = useState(factoryId);
   // A department and a shift are a plant's own: at another plant they are given there, once the worker is added
   const elsewhere = plant !== factoryId;
   const add = useMutation({
-    mutationFn: () => api.createWorker(plant, newWorkerBody(form, details, elsewhere)),
+    mutationFn: () => api.createWorker(plant, newWorkerBody(form, details, elsewhere, operator)),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: attendanceKeys.all(plant) });
       onClose();
@@ -357,10 +366,11 @@ export function AddWorkerSheet({ here, onClose }: { here: AttendanceWorkers; onC
           profiles={here.profiles}
           departments={elsewhere ? undefined : here.departments}
         />
+        <AppRoleFields role={appRole} onRole={setAppRole} login={login} onLogin={setLogin} />
         <p className="text-xs text-muted">{t('Next, register their finger: open the worker and tap "Register a finger".')}</p>
         {add.isError && <p className="text-sm text-red-600" role="alert">{failureWords(add.error, t('Could not add the worker. Try again.'))}</p>}
         <div className="flex gap-2">
-          <Button type="button" className="h-12 flex-1 text-base" disabled={!form.name.trim() || !detailsValid(details) || add.isPending} onClick={() => add.mutate()}>
+          <Button type="button" className="h-12 flex-1 text-base" disabled={!form.name.trim() || !detailsValid(details) || (operator !== null && !operatorLoginValid(operator)) || add.isPending} onClick={() => add.mutate()}>
             {add.isPending ? t('Saving…') : t('Add a worker')}
           </Button>
           <Button type="button" variant="ghost" className="h-12" onClick={onClose}>{t('Cancel')}</Button>
@@ -371,17 +381,66 @@ export function AddWorkerSheet({ here, onClose }: { here: AttendanceWorkers; onC
 }
 
 /**
+ * What a new person is in the app (the owner, 2026-12-24: "while adding worker: he can be operator too: ask for
+ * roll"): a worker, or the factory's operator. An operator runs the day's work in the app, so their sign-in is asked
+ * for here: their email and a password, shown as typed so the admin can hand them over (they are not shown again).
+ */
+export function AppRoleFields({ role, onRole, login, onLogin }: {
+  role: AppRole;
+  onRole: (role: AppRole) => void;
+  login: { email: string; password: string };
+  onLogin: (login: { email: string; password: string }) => void;
+}) {
+  const { t } = useT();
+  const choice = (on: boolean) => cn(
+    'inline-flex h-11 items-center rounded-lg border px-3 text-sm font-medium transition-colors',
+    on ? 'border-primary text-foreground ring-1 ring-primary' : 'border-gray-200 text-muted hover:text-foreground',
+  );
+  return (
+    <div className="space-y-4" data-app-role={role}>
+      <Field label={t('Role')}>
+        <div role="group" aria-label={t('Role')} className="flex flex-wrap gap-2">
+          <button type="button" aria-pressed={role === 'employee'} data-role-choice="employee" className={choice(role === 'employee')} onClick={() => onRole('employee')}>{t('Worker')}</button>
+          <button type="button" aria-pressed={role === 'operator'} data-role-choice="operator" className={choice(role === 'operator')} onClick={() => onRole('operator')}>{t('Factory operator')}</button>
+        </div>
+        <p className="pt-2 text-xs text-muted">
+          {role === 'operator'
+            ? t('An operator runs the day\'s work in the app: shifts, attendance, alerts. Only an admin adds or removes people.')
+            : t('A worker punches at the terminal. They need no sign-in for that.')}
+        </p>
+      </Field>
+      {role === 'operator' && (
+        <div className="grid gap-4 sm:grid-cols-2" data-operator-login>
+          <Field label={t('Email')}>
+            <Input type="email" inputMode="email" autoComplete="off" placeholder={t('name@example.com')} value={login.email} onChange={(e) => onLogin({ ...login, email: e.target.value })} />
+          </Field>
+          <Field label={t('Password')}>
+            <div className="flex gap-2">
+              <Input type="text" autoComplete="new-password" className="font-mono" minLength={PASSWORD_MIN} placeholder={t('At least 8 characters')} value={login.password} onChange={(e) => onLogin({ ...login, password: e.target.value })} />
+              <Button type="button" variant="secondary" className="h-10 shrink-0" onClick={() => onLogin({ ...login, password: generatePassword() })}>{t('Generate')}</Button>
+            </div>
+          </Field>
+          <p className="text-xs text-muted sm:col-span-2">{t('They sign in with this email and password. Note them down now: the password is not shown again.')}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
  * One worker, for the factory's admins: their profile, department and shift with the way to change them, the days
  * they are on another shift than their usual one (and the way to set one), their consent on record, each finger
  * with its removal, registering another, a touch on the simulated terminal (stage), and marking them as left.
  * Removing and leaving each ask once more before they are sent: a removed finger has to be registered again at the
  * terminal.
  */
-export function ManageWorkerSheet({ worker, shifts, shiftDays, simulated, onEdit, onDayShift, onRegister, onClose }: {
+export function ManageWorkerSheet({ worker, shifts, shiftDays, canLeave = true, simulated, onEdit, onDayShift, onRegister, onClose }: {
   worker: TeamWorker;
   shifts: readonly TeamShift[] | undefined;
   /** The days whose shift can be set now; none from a server that does not take a day's shift yet. */
   shiftDays?: ShiftDayRange;
+  /** Whether this person may mark the worker as left: the factory's admins, not its operator. */
+  canLeave?: boolean;
   simulated: boolean;
   onEdit: () => void;
   /** Open the day's shift: on a listed day, or (null) to set a new one. */
@@ -466,6 +525,7 @@ export function ManageWorkerSheet({ worker, shifts, shiftDays, simulated, onEdit
             {detail(t('Profile'), worker.role ? t(worker.role) : null)}
             {detail(t('Department'), worker.department || null)}
             {detail(t('Shift'), shift ? <ShiftValue mark={shift} /> : null)}
+            {worker.login_role === 'operator' && detail(t('Role'), t('Factory operator'))}
           </dl>
         </div>
 
@@ -515,7 +575,9 @@ export function ManageWorkerSheet({ worker, shifts, shiftDays, simulated, onEdit
             </Button>
           )}
           {touch.isError && <p className="text-sm text-red-600" role="alert">{failureWords(touch.error, t('Could not save it. Try again.'))}</p>}
-          <Button type="button" variant="ghost" className="h-12 w-full border text-base text-red-600" onClick={() => setAsking({ kind: 'left' })}>{t('Mark as left')}</Button>
+          {canLeave && (
+            <Button type="button" variant="ghost" className="h-12 w-full border text-base text-red-600" onClick={() => setAsking({ kind: 'left' })}>{t('Mark as left')}</Button>
+          )}
         </div>
       </div>
     </Sheet>

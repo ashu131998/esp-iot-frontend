@@ -21,7 +21,8 @@ import { LocaleProvider } from '@/lib/i18n/context';
 import { gu } from '@/lib/i18n/messages/gu';
 import { hi } from '@/lib/i18n/messages/hi';
 
-const auth: { canWriteFactory: boolean } = { canWriteFactory: true };
+// who is signed in: a factory's admin to start with (changes things, and manages its people)
+const auth: { canWriteFactory: boolean; canManagePeople: boolean } = { canWriteFactory: true, canManagePeople: true };
 const nav: { pathname: string; search: string } = { pathname: '/attendance', search: '' };
 vi.mock('@/lib/auth-context', () => ({ useAuth: () => auth, getClientCsrf: () => 'csrf' }));
 vi.mock('next/navigation', () => ({
@@ -36,7 +37,7 @@ vi.mock('@/components/ui/sheet', () => ({
 const { TeamProvider } = await import('@/components/attendance-app/team-context');
 const { TeamAppShell } = await import('@/components/attendance-app/shell');
 const { TeamToday, TodayWorkers } = await import('@/components/attendance-app/today');
-const { AddWorkerSheet, ManageWorkerSheet, TeamWorkers, TerminalCard, WorkerLists } = await import('@/components/attendance-app/workers');
+const { AddWorkerSheet, AppRoleFields, ManageWorkerSheet, TeamWorkers, TerminalCard, WorkerLists } = await import('@/components/attendance-app/workers');
 const { DetailsFields, DetailsLine, EditDetailsSheet } = await import('@/components/attendance-app/worker-details');
 const { ReminderLine, ReminderSheet } = await import('@/components/attendance-app/reminder');
 const { DayShiftBlock, DayShiftSheet } = await import('@/components/attendance-app/day-shift');
@@ -171,10 +172,21 @@ const failed = (key: readonly unknown[], error: unknown): Seed => (client) => {
 };
 const asViewer = (draw: () => string) => {
   auth.canWriteFactory = false;
+  auth.canManagePeople = false;
   try {
     return draw();
   } finally {
     auth.canWriteFactory = true;
+    auth.canManagePeople = true;
+  }
+};
+/** As the factory's operator: changes things as an admin does, but does not add workers or mark them as left. */
+const asOperator = (draw: () => string) => {
+  auth.canManagePeople = false;
+  try {
+    return draw();
+  } finally {
+    auth.canManagePeople = true;
   }
 };
 const hrefs = (html: string) => [...html.matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) => m[1]);
@@ -710,6 +722,12 @@ describe('Workers', () => {
     expect(lists(workers(), NO_FILTER, true).match(/>Manage</g)).toHaveLength(3);   // not the one who left
   });
 
+  it('the factory\'s operator manages each worker as an admin does, but has no way to add one', () => {
+    const operator = asOperator(() => screen());
+    expect(operator).not.toContain('Add a worker');
+    expect(operator.match(/>Manage</g)).toHaveLength(3);
+  });
+
   it('a long list comes twenty at a time', () => {
     const many = workers({ workers: Array.from({ length: 30 }, (_, i) => worker({ worker_id: `w${i}`, name: `Worker ${i}` })) });
     const html = screen(many);
@@ -1028,6 +1046,73 @@ describe('Workers', () => {
     expect(html).toContain(hi['No finger registered']);
     expect(html).toContain(hi['Add a worker']);
     expect(html).toContain(hi['Left the factory']);
+  });
+});
+
+describe('the factory\'s operator, and the role asked when a worker is added', () => {
+  const noop = () => {};
+  const ravi = worker({ shift_id: 'A', role: 'Machine Operator', department: 'Cutting' });
+  /** The two role choices: [which, its words, chosen]. */
+  const roles = (html: string) => [...html.matchAll(/<button type="button" aria-pressed="(true|false)" data-role-choice="([a-z]+)"[^>]*>([^<]*)<\/button>/g)].map((m) => [m[2], m[3], m[1] === 'true']);
+  const fields = (role: 'employee' | 'operator', messages: Record<string, string> | null = null, locale: 'en' | 'hi' | 'gu' = messages ? 'hi' : 'en') => render(
+    <AppRoleFields role={role} onRole={noop} login={{ email: '', password: '' }} onLogin={noop} />, () => {}, messages, locale,
+  );
+
+  it('adding a worker asks what they are in the app: a worker (chosen to start with) or the factory\'s operator', () => {
+    const html = render(<AddWorkerSheet here={workers({ shifts: SHIFTS })} onClose={noop} />);
+    expect(roles(html)).toEqual([['employee', 'Worker', true], ['operator', 'Factory operator', false]]);
+    expect(html).toContain('data-app-role="employee"');
+    expect(html).not.toContain('data-operator-login');   // a worker needs no sign-in to punch
+    expect(textOf(html)).toContain('A worker punches at the terminal. They need no sign-in for that.');
+  });
+
+  it('each choice is big enough for a thumb', () => {
+    expect([...fields('employee').matchAll(/data-role-choice="[a-z]+" class="([^"]*)"/g)].map((m) => m[1].includes('h-11'))).toEqual([true, true]);
+  });
+
+  it('the factory\'s operator: their sign-in is asked for (an email, a password shown as typed), and what an operator does is said', () => {
+    const html = fields('operator');
+    expect(roles(html).map((r) => [r[0], r[2]])).toEqual([['employee', false], ['operator', true]]);
+    expect(html).toContain('data-operator-login');
+    expect(html).toMatch(/<input[^>]*type="email"[^>]*>/);
+    const password = /<input[^>]*autoComplete="new-password"[^>]*>|<input[^>]*autocomplete="new-password"[^>]*>/.exec(html)?.[0] ?? '';
+    expect(password).toContain('type="text"');   // shown, so that the admin can hand it over
+    expect(password).toContain('minLength="8"');
+    expect(html).toMatch(/<button[^>]*>Generate<\/button>/);
+    expect(textOf(html)).toContain('An operator runs the day&#x27;s work in the app: shifts, attendance, alerts. Only an admin adds or removes people.');
+    expect(textOf(html)).toContain('They sign in with this email and password. Note them down now: the password is not shown again.');
+    expect(textOf(html)).not.toContain('A worker punches at the terminal.');
+  });
+
+  it('a worker\'s sheet says when they are the factory\'s operator; an ordinary worker\'s says nothing of a role', () => {
+    const sheetOf = (w: TeamWorker) => render(<ManageWorkerSheet worker={w} shifts={SHIFTS} simulated={false} onEdit={noop} onRegister={noop} onClose={noop} />);
+    const rows = (html: string) => [...html.slice(html.indexOf('data-details-block'), html.indexOf('>Fingers<')).matchAll(/<dt[^>]*>([^<]*)<\/dt><dd[^>]*>([\s\S]*?)<\/dd>/g)].map((m) => [m[1], textOf(m[2])]);
+    expect(rows(sheetOf(worker({ ...ravi, login_role: 'operator' }))).at(-1)).toEqual(['Role', 'Factory operator']);
+    expect(rows(sheetOf(worker({ ...ravi, login_role: 'employee' }))).map((r) => r[0])).toEqual(['Profile', 'Department', 'Shift']);
+    expect(rows(sheetOf(ravi)).map((r) => r[0])).toEqual(['Profile', 'Department', 'Shift']);
+  });
+
+  it('marking a worker as left is the admin\'s alone: the operator\'s sheet has everything else, and no such button', () => {
+    const admin = render(<ManageWorkerSheet worker={ravi} shifts={SHIFTS} canLeave simulated={false} onEdit={noop} onRegister={noop} onClose={noop} />);
+    const operator = render(<ManageWorkerSheet worker={ravi} shifts={SHIFTS} canLeave={false} simulated={false} onEdit={noop} onRegister={noop} onClose={noop} />);
+    expect(admin).toMatch(/<button[^>]*>Mark as left<\/button>/);
+    expect(operator).not.toContain('Mark as left');
+    for (const html of [admin, operator]) {
+      expect(html).toMatch(/<button[^>]*>Edit<\/button>/);
+      expect(html).toMatch(/<button[^>]*>Register a finger<\/button>/);
+      expect(html).toMatch(/<button[^>]*>Remove<\/button>/);
+    }
+  });
+
+  it('in Hindi and Gujarati', () => {
+    const hindi = fields('operator', hi);
+    expect(roles(hindi).map((r) => r[1])).toEqual(['कारीगर', 'फैक्ट्री ऑपरेटर']);
+    expect(textOf(hindi)).toContain('ऑपरेटर ऐप में रोज़ का काम चलाता है: शिफ्ट, हाज़िरी, अलर्ट। लोगों को सिर्फ़ एडमिन जोड़ या हटा सकता है।');
+    expect(textOf(hindi)).toContain('वे इसी ईमेल और पासवर्ड से साइन इन करते हैं। इन्हें अभी लिख लें: पासवर्ड दोबारा नहीं दिखेगा।');
+    expect(textOf(fields('employee', hi))).toContain('कारीगर टर्मिनल पर पंच करता है। इसके लिए उसे साइन-इन की ज़रूरत नहीं।');
+    const gujarati = fields('operator', gu, 'gu');
+    expect(roles(gujarati).map((r) => r[1])).toEqual(['કારીગર', 'ફેક્ટરી ઓપરેટર']);
+    expect(textOf(gujarati)).toContain('ઓપરેટર એપમાં રોજનું કામ ચલાવે છે: શિફ્ટ, હાજરી, એલર્ટ. લોકોને ફક્ત એડમિન ઉમેરી કે દૂર કરી શકે છે.');
   });
 });
 

@@ -458,6 +458,11 @@ export interface CreateWorkerInput {
   // Mobile-app login credentials — provisioned in AlertOps on creation.
   email?: string;
   password?: string;
+  /**
+   * What they are in the app (the owner, 2026-12-24: "while adding worker: he can be operator too: ask for roll"):
+   * a worker (the default), or the factory's operator, who needs a sign-in (email and password) to be one.
+   */
+  login_role?: 'employee' | 'operator';
 }
 
 export interface WorkerSchedule {

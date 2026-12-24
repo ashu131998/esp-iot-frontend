@@ -6,11 +6,17 @@ export const CSRF_COOKIE = 'esp_csrf';
 /** Non-secret "signed in, home is X" hint shared with the marketing site. */
 export const SESSION_HINT_COOKIE = 'fb_home';
 
+/**
+ * Who a signed-in person is (the owner, 2026-12-24): super_admin the platform's owner, internal_* our staff,
+ * admin a factory's owner, operator the factory's operator (what an admin does, except adding and deleting workers
+ * and the factory's sign-ins), employee a worker with a sign-in.
+ */
 export type Role =
   | 'super_admin'
   | 'internal_admin'
   | 'internal_viewer'
   | 'admin'
+  | 'operator'
   | 'employee';
 export type UserStatus = 'active' | 'pending' | 'disabled';
 

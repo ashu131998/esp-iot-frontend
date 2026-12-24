@@ -34,7 +34,7 @@ export interface FrameTab {
  * mark there instead: `mark`). `headerEnd`: what the phone's top bar has on its right (an unread count, the factory).
  */
 export function AppFrame({
-  app, title, subtitle = null, home, mark = null, headerEnd = null, tabs, tabSize = 'normal', width = 'max-w-2xl',
+  app, title, subtitle = null, home, mark = null, headerEnd = null, tabs, tabSize = 'normal', width = 'max-w-2xl', wide = false,
   factoryId, devicesHref, children,
 }: {
   app: AppTile;
@@ -49,6 +49,11 @@ export function AppFrame({
   tabSize?: 'normal' | 'large';
   /** How wide the page is on a phone or a tablet (wider on a computer). */
   width?: string;
+  /**
+   * The computer's whole width for the page (the Team app: the owner, 2026-12-24, "for laptop/desktop, make better ui
+   * similar to dashboard, i see mobile size pages in desktop too"), its pages laid out in columns there.
+   */
+  wide?: boolean;
   /** For signing out from the sidebar. */
   factoryId?: string;
   /** The devices page, in the FloorBeat app. */
@@ -113,7 +118,7 @@ export function AppFrame({
           </div>
         </header>
 
-        <main className={cn('mx-auto w-full flex-1 px-4 pb-24 pt-4 lg:max-w-3xl lg:px-8 lg:pb-10 lg:pt-8', width)}>{children}</main>
+        <main className={cn('mx-auto w-full flex-1 px-4 pb-24 pt-4 lg:px-8 lg:pb-10 lg:pt-8', width, wide ? 'lg:max-w-6xl' : 'lg:max-w-3xl')} data-frame-main={wide ? 'wide' : 'narrow'}>{children}</main>
 
         <nav aria-label={t('Main pages')} data-frame="bottom-bar" className="fixed inset-x-0 bottom-0 z-30 border-t bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
           <ul className={cn('mx-auto flex', width)}>

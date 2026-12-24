@@ -31,6 +31,9 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(nav.search),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
 }));
+// the screen: a phone's (rows) unless a test says a computer's (tables; components/attendance-app on a computer)
+const display = { computer: false };
+vi.mock('@/lib/use-wide-screen', () => ({ useComputerScreen: () => display.computer, useWideScreen: () => display.computer }));
 vi.mock('@/components/ui/sheet', () => ({
   Sheet: ({ title, children }: { title: string; children: ReactNode }) => <div data-sheet={title}>{children}</div>,
 }));
@@ -2060,6 +2063,219 @@ describe('the month\'s sheet', () => {
     expect(html).toMatch(/<option value="2026-12"[^>]*>December 2026<\/option>/);
     expect(html).toMatch(/<option value="2025-01"/);
     expect(html).not.toMatch(/<option value="2027-01"/);
+  });
+});
+
+describe('on a computer (the owner, 2026-12-24: "for laptop/desktop, make better ui similar to dashboard, i see mobile size pages in desktop too")', () => {
+  const noop = () => {};
+  const onComputer = (draw: () => string) => {
+    display.computer = true;
+    try {
+      return draw();
+    } finally {
+      display.computer = false;
+    }
+  };
+  /** A table's column heads, as written (a head only a screen reader reads is in brackets). */
+  const headsOf = (html: string) => [...(/<thead[^>]*>([\s\S]*?)<\/thead>/.exec(html)?.[1] ?? '').matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)]
+    .map((m) => (m[1].includes('sr-only') ? `[${textOf(m[1])}]` : textOf(m[1])));
+  /** A table's lines: each cell's words. */
+  const linesOf = (html: string, mark: string) => [...html.matchAll(new RegExp(`<tr [^>]*${mark}[^>]*>([\\s\\S]*?)</tr>`, 'g'))]
+    .map((m) => [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) => textOf(c[1])));
+  const classOf = (html: string, attribute: string) => new RegExp(`<[a-z]+ (?:[a-z-]+="[^"]*" )*class="([^"]*)"[^>]*${attribute}`).exec(html)?.[1] ?? null;
+
+  it('the Team app takes the computer\'s width: its pages are no longer a phone\'s column', () => {
+    nav.pathname = '/attendance';
+    const html = render(<TeamAppShell factoryId={F} base="/attendance"><p>page</p></TeamAppShell>);
+    expect(html).toMatch(/<main class="[^"]*lg:max-w-6xl[^"]*" data-frame-main="wide">/);
+    expect(html).not.toContain('lg:max-w-3xl');
+  });
+
+  describe('Workers', () => {
+    const data = () => workers({
+      shifts: SHIFTS,
+      workers: [
+        worker({ worker_id: 'gita', name: 'Gita', employee_code: null, consent: null, place: null, fingers: [], shift_id: 'A', department: 'Cutting', phone: '+91 98765 43210' }),
+        worker({ worker_id: 'ravi', name: 'Ravi', shift_id: 'B', role: 'Machine Operator', department: null, phone: null }),
+        worker({ worker_id: 'omar', name: 'Omar', status: 'left', left_at: ist('2026-12-10', '10:00'), place: null, fingers: [] }),
+      ],
+    });
+    const table = (filter: WorkerFilter = NO_FILTER, onManage: ((id: string) => void) | null = noop, noPhone?: ReadonlySet<string>) =>
+      onComputer(() => render(<WorkerLists data={data()} base="/attendance" filter={filter} onFilter={noop} noPhone={noPhone} onAdd={noop} onManage={onManage} />));
+
+    it('a table across the page: fingerprint and name, shift, role, department, phone, Manage; each worker once', () => {
+      const html = table();
+      expect(headsOf(html)).toEqual(['Worker', 'Shift', 'Role', 'Department', 'Phone', '[Manage]']);
+      expect(linesOf(html, 'data-worker-table-row')).toEqual([
+        ['GitaNo finger registered', '', 'operator', 'Cutting', '+91 98765 43210', 'Manage'],
+        ['RaviE-7', '', 'Machine Operator', '—', '—', 'Manage'],
+      ]);
+      expect(html.match(/data-worker="/g)).toHaveLength(2);               // no phone rows besides
+      expect(html).toMatch(/data-worker="gita"[\s\S]*?data-finger-mark="none"/);
+      expect(html).toMatch(/data-worker="ravi"[\s\S]*?data-finger-mark="registered"/);
+      expect(html).toMatch(/data-worker="gita"[\s\S]*?data-shift-sign="sun"[\s\S]*?data-worker="ravi"[\s\S]*?data-shift-sign="moon"/);
+      expect(html).toContain('href="/attendance/workers/gita"');          // the name opens their month
+      expect(html).toContain('href="tel:+919876543210"');
+    });
+
+    it('"All": those who left are greyed, with their grey dot and no Manage; somebody who only reads has no Manage at all', () => {
+      const html = table({ ...NO_FILTER, everyone: true });
+      const omar = /<tr class="([^"]*)" data-worker="omar"[^>]*>([\s\S]*?)<\/tr>/.exec(html);
+      expect(omar?.[1]).toContain('opacity-60');
+      expect(omar?.[2]).toContain('data-left-dot');
+      expect(textOf(omar?.[2] ?? '')).toContain('Left the factory');
+      expect(omar?.[2]).not.toContain('>Manage</button>');
+      const reader = table(NO_FILTER, null);
+      expect(headsOf(reader)).toEqual(['Worker', 'Shift', 'Role', 'Department', 'Phone']);
+      expect(reader).not.toContain('>Manage</button>');
+    });
+
+    it('while the reminder is on, a worker it would miss says so under their number', () => {
+      const html = table(NO_FILTER, noop, new Set(['ravi']));
+      expect(html).toMatch(/data-worker="ravi"[\s\S]*?data-phone-note="none">No mobile number</);
+    });
+
+    it('the terminal and the reminder side by side on top, the workers across the page below; a phone keeps its order', () => {
+      const html = onComputer(() => render(<TeamWorkers />, (c) => c.setQueryData(attendanceKeys.workers(F), data())));
+      expect(classOf(html, 'data-workers-layout')).toContain('lg:grid-cols-2');
+      expect(html).toMatch(/<div class="order-1 [^"]*"><section>[\s\S]*?Terminal/);
+      expect(html).toMatch(/<div class="order-2 min-w-0 lg:order-3 lg:col-span-2"><section class="space-y-3" data-worker-list/);
+    });
+  });
+
+  describe('Attendance', () => {
+    const data = () => today({
+      shifts: [dayShift(), nightShift()],
+      workers: [
+        row({ shift_id: 'A', department: 'Cutting', phone: '+91 98765 43210' }),
+        row({ worker_id: 'nina', name: 'Nina', employee_code: null, status: 'exit_missing', in_at: ist('2026-12-18', '00:10'), marks: ['exit_missing', 'time_uncertain'], shift_id: 'B' }),
+        row({ worker_id: 'sita', name: 'Sita', employee_code: null, status: 'left', in_at: ist('2026-12-18', '09:05'), out_at: ist('2026-12-18', '13:00'), minutes: 235, marks: ['by_hand'] }),
+        row({ worker_id: 'amit', name: 'Amit', employee_code: null, status: 'not_come', in_at: null, fingers: 1, shift_id: 'A' }),
+      ],
+    });
+    const table = (status: TodayStatus, messages: Record<string, string> | null = null) =>
+      onComputer(() => render(<TodayWorkers today={data()} picked={status} onPick={noop} filter={NO_FILTER} onFilter={noop} base="/attendance" />, () => {}, messages));
+
+    it('the workers of the count picked are a table: name, shift, department, entry, exit, hours, what the day is marked with, a call', () => {
+      const html = table('in');
+      expect(headsOf(html)).toEqual(['Worker', 'Shift', 'Department', 'Entry', 'Exit', 'Hours', 'Notes', '[Call]']);
+      expect(linesOf(html, 'data-today-table-row')).toEqual([['RaviE-7', '', 'Cutting', '09:00 am', '—', '—', '—', '']]);
+      expect(html).toContain('aria-label="Call Ravi"');
+      expect(html).toContain('href="/attendance/workers/ravi"');
+      expect(html).not.toMatch(/<a [^>]*data-status=/);                    // no phone rows besides
+    });
+
+    it('an exit that is missing says so in red; a day done has its hours and its marks', () => {
+      const missing = table('exit_missing');
+      expect(linesOf(missing, 'data-today-table-row')).toEqual([['Nina', '', '—', '12:10 am', 'Exit missing', '—', 'Time not certain', '']]);
+      expect(missing).toContain('<span class="font-medium text-red-600">Exit missing</span>');
+      expect(linesOf(table('left'), 'data-today-table-row')).toEqual([['Sita', '—', '—', '09:05 am', '01:00 pm', '3 h 55 m', 'By hand', '']]);   // on no shift: a dash
+    });
+
+    it('who has not come has no entry, exit or hours: those columns are left out', () => {
+      const html = table('not_come');
+      expect(headsOf(html)).toEqual(['Worker', 'Shift', 'Department', 'Notes', '[Call]']);
+      expect(linesOf(html, 'data-today-table-row')).toEqual([['Amit', '', '—', '—', '']]);
+    });
+
+    it('the sentence and the shifts side by side on top, the workers across the page; a phone keeps its order', () => {
+      const html = onComputer(() => render(<TeamToday />, (c) => c.setQueryData(attendanceKeys.today(F), { ...data(), on_leave: 1, no_shift: 1 })));
+      expect(classOf(html, 'data-today-layout')).toContain('lg:grid-cols-2');
+      expect(classOf(html, 'data-today-main')).toBe('order-3 min-w-0 lg:col-span-2');
+      expect(classOf(html, 'data-today-top')).toBe('contents lg:flex lg:flex-col lg:gap-5');
+      // on a phone: the sentence, the shifts, the workers, who is on leave, what is to set up
+      const order = ['<div class="order-1"', '<div class="order-2 min-w-0"', 'data-today-main', '<div class="order-4 empty:hidden"', '<div class="order-5 '].map((mark) => html.indexOf(mark));
+      expect(order.every((at) => at >= 0)).toBe(true);
+      // with no shifts the sentence takes the whole top
+      const alone = onComputer(() => render(<TeamToday />, (c) => c.setQueryData(attendanceKeys.today(F), today())));
+      expect(classOf(alone, 'data-today-top')).toContain('lg:col-span-2');
+    });
+
+    it('in Hindi', () => {
+      const html = table('in', hi);
+      expect(headsOf(html)).toEqual([hi.Worker, hi.Shift, hi.Department, hi.Entry, hi.Exit, hi.Hours, hi.Notes, `[${hi.Call}]`]);
+      expect(hi.Call).toBe('कॉल');
+    });
+  });
+
+  describe('a worker\'s own page', () => {
+    const page = (search = '') => {
+      nav.search = search;
+      try {
+        return onComputer(() => render(<WorkerMonth workerId="ravi" />, (c) => {
+          c.setQueryData(attendanceKeys.workerDays(F, 'ravi', MONTH), month());
+          c.setQueryData(attendanceKeys.workers(F), workers({ shifts: SHIFTS }));
+        }));
+      } finally {
+        nav.search = '';
+      }
+    };
+
+    it('the days are a table, newest first: entry, exit, hours, marks; each line opens its day', () => {
+      const html = page();
+      expect(headsOf(html)).toEqual(['Day', 'Entry', 'Exit', 'Hours', 'Notes', '']);
+      const lines = linesOf(html, 'data-day');
+      expect(lines.map((l) => l.slice(1))).toEqual([
+        ['09:00 am', '—', '—', 'Exit missing', ''],
+        ['09:00 am', '06:05 pm', '9 h 5 m', 'By hand', ''],
+      ]);
+      expect(html).toMatch(new RegExp(`<tr class="[^"]*cursor-pointer[^"]*" data-day="${MONTH}-03">`));
+      expect(html).toMatch(new RegExp(`data-day="${MONTH}-03"><td[^>]*><button type="button" class="whitespace-nowrap font-medium text-foreground[^"]*">`));   // the date: a button, for keyboards, on one line
+      expect(classOf(html, 'data-worker-tabs')).toContain('lg:max-w-sm');
+    });
+
+    it('Manage is in two columns: who they are on the left, their fingers on the right (in a sheet, one)', () => {
+      const html = page('tab=manage');
+      expect(html).toContain('data-manage-columns="two"');
+      expect(classOf(html, 'data-manage-columns')).toContain('lg:grid-cols-2');
+      const left = html.indexOf('data-details-block');
+      const fingers = html.indexOf('>Fingers</p>');
+      expect(left).toBeGreaterThan(0);
+      expect(fingers).toBeGreaterThan(left);
+      const sheet = onComputer(() => render(<ManageWorkerSheet worker={worker({})} shifts={SHIFTS} simulated={false} onEdit={noop} onRegister={noop} onClose={noop} />));
+      expect(sheet).toContain('data-manage-columns="one"');
+      expect(classOf(sheet, 'data-manage-columns')).toBe('space-y-5');
+    });
+  });
+
+  it('the month\'s sheet is a table: days present, days not whole, hours; the total last', () => {
+    const html = onComputer(() => render(<TeamMonth />, (c) => c.setQueryData(attendanceKeys.month(F, MONTH), sheet())));
+    expect(headsOf(html)).toEqual(['Worker', 'Days present', 'Days not complete', 'Hours']);
+    expect(linesOf(html, 'data-worker')).toEqual([
+      ['Gita', '0', '—', '—'],
+      ['RaviE-7', '3', '1', '17 h 30 m'],
+      ['OmarLeft the factory', '1', '—', '6 h'],
+    ]);
+    expect(linesOf(html, 'data-total')).toEqual([['Total', '4', '1', '23 h 30 m']]);
+    expect(html).toMatch(/<tr class="[^"]*opacity-60[^"]*" data-worker="omar">/);
+    expect(html).not.toContain('>Total</p>');                         // the phone's total line is not there besides
+  });
+
+  it('To fix: its lists side by side, each line\'s button at its right; one list alone keeps the width', () => {
+    const html = onComputer(() => render(<TeamToFix />, (c) => c.setQueryData(attendanceKeys.toFix(F), fix())));
+    expect(html).toContain('data-fix-lists="3"');
+    expect(classOf(html, 'data-fix-lists')).toContain('lg:grid-cols-2');
+    expect(html).toMatch(/<div class="px-4 py-3.5 lg:flex lg:items-center lg:gap-4" data-missing="exit">/);
+    const one = onComputer(() => render(<TeamToFix />, (c) => c.setQueryData(attendanceKeys.toFix(F), fix({ unknown_punches: [], fingers_lost: [], total: 2 }))));
+    expect(one).toContain('data-fix-lists="1"');
+    expect(classOf(one, 'data-fix-lists')).toBe('space-y-5');
+  });
+
+  it('Leaves: who is away now and who is to be, side by side', () => {
+    const html = onComputer(() => render(<TeamLeaves />, (c) => c.setQueryData(attendanceKeys.leaves(F), {
+      factory_id: F, today: '2026-12-18', days: { from: '2026-11-17', to: '2027-12-19' }, workers: [], leaves: [],
+    } satisfies Leaves)));
+    expect(classOf(html, 'data-leave-lists')).toContain('lg:grid-cols-2');
+    expect(html.indexOf('On leave now')).toBeLessThan(html.indexOf('Coming'));
+  });
+
+  it('a phone keeps its rows: no table anywhere', () => {
+    const phoneHtml = [
+      render(<WorkerLists data={workers()} base="/attendance" filter={NO_FILTER} onFilter={noop} onAdd={noop} onManage={noop} />),
+      render(<TodayWorkers today={today()} picked="in" onPick={noop} filter={NO_FILTER} onFilter={noop} base="/attendance" />),
+      render(<TeamMonth />, (c) => c.setQueryData(attendanceKeys.month(F, MONTH), sheet())),
+    ].join('');
+    expect(phoneHtml).not.toContain('<table');
   });
 });
 

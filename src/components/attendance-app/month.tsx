@@ -9,16 +9,20 @@ import { MonthSkeleton } from '@/components/attendance-app/skeletons';
 import { useTeam } from '@/components/attendance-app/team-context';
 import { AppLink } from '@/components/ui/app-link';
 import { Button } from '@/components/ui/button';
+import { ScrollTable } from '@/components/ui/load-more';
 import { ListEmpty, ListGroup, NumberTile, NumberTiles } from '@/components/ui/simple';
+import { TBody, TD, TH, THead, TR } from '@/components/ui/table';
 import { api } from '@/lib/api';
 import {
   attendanceKeys, monthCsvName, monthCsvRows, monthName, monthOfChoice, retryAttendance, totalHoursText, type MonthChoice, type MonthRow,
+  type MonthSheet,
 } from '@/lib/attendance';
 import { workerHref } from '@/lib/attendance-app';
 import { buildCsv, downloadCsv } from '@/lib/export-csv';
 import { formatInt } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
 import { JUST_FETCHED_MS } from '@/lib/query-freshness';
+import { useComputerScreen } from '@/lib/use-wide-screen';
 import { cn } from '@/lib/utils';
 
 /**
@@ -28,11 +32,15 @@ import { cn } from '@/lib/utils';
  *
  * Download makes a file of the same sheet. It is built from the answer of the download call alone, which is the
  * call the audit log records, so the file is the screen, figure for figure.
+ *
+ * On a computer (the owner, 2026-12-24: "make better ui similar to dashboard") the sheet is a table, its total the
+ * last line.
  */
 export function TeamMonth() {
   const { factoryId, base } = useTeam();
   const { t, tn, locale } = useT();
   const [choice, setChoice] = useState<MonthChoice>({ kind: 'this' });
+  const computer = useComputerScreen();
   const month = monthOfChoice(choice);
   const query = useQuery({
     queryKey: attendanceKeys.month(factoryId, month),
@@ -90,8 +98,10 @@ export function TeamMonth() {
           >
             {data.rows.length === 0
               ? <ListEmpty>{t('No workers yet.')}</ListEmpty>
-              : data.rows.map((row) => <SheetRow key={row.worker_id} row={row} href={workerHref(base, row.worker_id, data.month)} />)}
-            {data.rows.length > 0 && (
+              : computer
+                ? <MonthTable sheet={data} base={base} />
+                : data.rows.map((row) => <SheetRow key={row.worker_id} row={row} href={workerHref(base, row.worker_id, data.month)} />)}
+            {data.rows.length > 0 && !computer && (
               <div className="flex items-center gap-3 bg-slate-50 px-4 py-3.5" data-total>
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold text-foreground">{t('Total')}</p>
@@ -105,6 +115,49 @@ export function TeamMonth() {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * The month's sheet on a computer, as the dashboard's lists are there: a worker a line (their name opens their
+ * month) with their days present, the days not whole (left out of the hours) and their hours; the total last.
+ */
+function MonthTable({ sheet, base }: { sheet: MonthSheet; base: string }) {
+  const { t, locale } = useT();
+  const notWhole = (count: number) => (count > 0
+    ? <span className="font-medium text-red-600">{formatInt(count, locale)}</span>
+    : <span className="text-muted">—</span>);
+  return (
+    <ScrollTable rowCount={sheet.rows.length} resetKey={sheet.month}>
+      <THead>
+        <tr>
+          <TH className="pl-4 sm:pl-5">{t('Worker')}</TH>
+          <TH className="text-right">{t('Days present')}</TH>
+          <TH className="text-right">{t('Days not complete')}</TH>
+          <TH className="pr-4 text-right sm:pr-5">{t('Hours')}</TH>
+        </tr>
+      </THead>
+      <TBody>
+        {sheet.rows.map((row) => (
+          <TR key={row.worker_id} className={cn(row.status !== 'active' && 'opacity-60')} data-worker={row.worker_id}>
+            <TD className="pl-4 sm:pl-5">
+              <AppLink href={workerHref(base, row.worker_id, sheet.month)} className="font-medium text-foreground hover:text-primary hover:underline">{row.name}</AppLink>
+              {row.employee_code && <span className="ml-2 whitespace-nowrap text-xs text-muted">{row.employee_code}</span>}
+              {row.status !== 'active' && <span className="ml-2 whitespace-nowrap text-xs text-muted">{t('Left the factory')}</span>}
+            </TD>
+            <TD className="text-right tabular-nums">{formatInt(row.days_present, locale)}</TD>
+            <TD className="text-right tabular-nums">{notWhole(row.incomplete_days)}</TD>
+            <TD className="whitespace-nowrap pr-4 text-right font-semibold tabular-nums text-foreground sm:pr-5">{totalHoursText(row, t)}</TD>
+          </TR>
+        ))}
+        <tr className="bg-slate-50 font-semibold text-foreground" data-total>
+          <TD className="pl-4 sm:pl-5">{t('Total')}</TD>
+          <TD className="text-right tabular-nums">{formatInt(sheet.totals.days_present, locale)}</TD>
+          <TD className="text-right tabular-nums">{notWhole(sheet.totals.incomplete_days)}</TD>
+          <TD className="whitespace-nowrap pr-4 text-right tabular-nums sm:pr-5">{totalHoursText(sheet.totals, t)}</TD>
+        </tr>
+      </TBody>
+    </ScrollTable>
   );
 }
 

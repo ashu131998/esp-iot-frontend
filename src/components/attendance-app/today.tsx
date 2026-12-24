@@ -9,15 +9,16 @@ import { LoadProblem, MarkBadges } from '@/components/attendance-app/parts';
 import { PresenceMarks } from '@/components/attendance-app/presence';
 import { TodaySkeleton } from '@/components/attendance-app/skeletons';
 import { useTeam } from '@/components/attendance-app/team-context';
-import { DetailsLine } from '@/components/attendance-app/worker-details';
+import { DetailsLine, ShiftValue } from '@/components/attendance-app/worker-details';
 import { WorkerFilters } from '@/components/attendance-app/worker-filters';
 import { AppLink } from '@/components/ui/app-link';
-import { LoadMore, useShowMore } from '@/components/ui/load-more';
+import { LoadMore, ScrollTable, useShowMore } from '@/components/ui/load-more';
 import { ListEmpty, ListGroup, SummaryCard, TONE_DOT } from '@/components/ui/simple';
+import { TBody, TD, TH, THead, TR } from '@/components/ui/table';
 import { api } from '@/lib/api';
 import {
   NO_FILTER, STATUS_ORDER, STATUS_TONE, TODAY_REFRESH_MS, attendanceKeys, countStatuses, departmentsOf, filterWorkers, firstStatus,
-  hoursText, onAnotherDay, retryAttendance, rolesOf, shiftBySun, shiftsInUse, shiftsToday, statusCountTone, todayHeadline, validFilter,
+  hoursText, onAnotherDay, retryAttendance, rolesOf, shiftBySun, shiftMark, shiftsInUse, shiftsToday, statusCountTone, todayHeadline, validFilter,
   type AttendanceToday, type ShiftToday, type ShiftsToday, type TodayRow, type TodayStatus, type WorkerFilter,
 } from '@/lib/attendance';
 import { teamHref, workerHref } from '@/lib/attendance-app';
@@ -26,6 +27,7 @@ import { dayKeyToDate, formatDateTime, formatInt, formatTime, formatWeekdayDayMo
 import { useT } from '@/lib/i18n/context';
 import { telHref } from '@/lib/plants';
 import { JUST_FETCHED_MS } from '@/lib/query-freshness';
+import { useComputerScreen } from '@/lib/use-wide-screen';
 import { cn } from '@/lib/utils';
 
 /**
@@ -42,6 +44,10 @@ import { cn } from '@/lib/utils';
  *
  * Hours that are not known yet are a dash, never zero. A worker with no finger registered cannot punch, so they
  * are not counted as "not come". Asked for again every half minute; what is shown stays while the new figures come.
+ *
+ * On a computer (the owner, 2026-12-24: "make better ui similar to dashboard"): the sentence (with who is on leave)
+ * and the shifts side by side on top, the workers below as a table across the page, what is to set up last. A phone
+ * keeps the order above.
  */
 export function TeamToday() {
   const { factoryId, base } = useTeam();
@@ -65,17 +71,28 @@ export function TeamToday() {
       : <TodaySkeleton />;
   }
   const shifts = shiftsToday(data);
+  const listed = data.counts.total > 0;
+  const shiftsShown = shifts.kind === 'shifts';
   return (
-    <div className="space-y-5">
-      <Headline today={data} />
-      {shifts.kind === 'shifts' && (
-        <ListGroup title={t('Shifts')}>
-          {shifts.shifts.map((shift) => <ShiftRow key={shift.shift_id} shift={shift} day={data.day} />)}
-        </ListGroup>
+    <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6" data-today-layout>
+      {/* on a computer the top left (the whole top when there are no shifts); on a phone its two pieces keep their places (order) */}
+      <div className={cn('contents lg:flex lg:flex-col lg:gap-5', !shiftsShown && 'lg:col-span-2')} data-today-top>
+        <div className="order-1"><Headline today={data} /></div>
+        <div className="order-4 empty:hidden"><OnLeaveLine count={data.on_leave ?? 0} href={teamHref(base, '/leaves')} /></div>
+      </div>
+      {shiftsShown && (
+        <div className="order-2 min-w-0">
+          <ListGroup title={t('Shifts')}>
+            {shifts.shifts.map((shift) => <ShiftRow key={shift.shift_id} shift={shift} day={data.day} />)}
+          </ListGroup>
+        </div>
       )}
-      {data.counts.total > 0 && <TodayWorkers today={data} picked={picked} onPick={setPicked} filter={filter} onFilter={setFilter} base={base} />}
-      <OnLeaveLine count={data.on_leave ?? 0} href={teamHref(base, '/leaves')} />
-      <ToSetUp today={data} shifts={shifts} workersHref={teamHref(base, '/workers')} />
+      {listed && (
+        <div className="order-3 min-w-0 lg:col-span-2" data-today-main>
+          <TodayWorkers today={data} picked={picked} onPick={setPicked} filter={filter} onFilter={setFilter} base={base} />
+        </div>
+      )}
+      <div className="order-5 min-w-0 empty:hidden lg:col-span-2"><ToSetUp today={data} shifts={shifts} workersHref={teamHref(base, '/workers')} /></div>
     </div>
   );
 }
@@ -178,7 +195,9 @@ export function TodayWorkers({ today, picked, onPick, filter, onFilter, base }: 
   const counts = countStatuses(kept);
   const status = picked ?? firstStatus(counts);
   const rows = kept.filter((row) => row.status === status);
-  const more = useShowMore(rows.length, `${status}|${applied.shift}|${applied.department}|${applied.role}`);
+  const listKey = `${status}|${applied.shift}|${applied.department}|${applied.role}`;
+  const more = useShowMore(rows.length, listKey);
+  const computer = useComputerScreen();
   const label: Record<TodayStatus, string> = { not_come: t('Not come'), in: t('In now'), left: t('Left'), exit_missing: t('Exit missing') };
   const nobody: Record<TodayStatus, string> = {
     not_come: t('Everybody has come.'), in: t('Nobody is in now.'), left: t('Nobody has left yet.'), exit_missing: t('No exit is missing.'),
@@ -217,9 +236,11 @@ export function TodayWorkers({ today, picked, onPick, filter, onFilter, base }: 
       <div className="divide-y divide-gray-100 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-gray-100" data-status-list={status}>
         {rows.length === 0
           ? <ListEmpty>{nobody[status]}</ListEmpty>
-          : rows.slice(0, more.shown).map((row) => (
-            <WorkerToday key={row.worker_id} row={row} day={today.day} shifts={today.shifts} href={workerHref(base, row.worker_id)} />
-          ))}
+          : computer
+            ? <TodayTable rows={rows.slice(0, more.shown)} status={status} day={today.day} shifts={today.shifts} base={base} listKey={listKey} />
+            : rows.slice(0, more.shown).map((row) => (
+              <WorkerToday key={row.worker_id} row={row} day={today.day} shifts={today.shifts} href={workerHref(base, row.worker_id)} />
+            ))}
         <LoadMore shown={more.shown} total={rows.length} hasMore={more.hasMore} onMore={more.more} />
       </div>
     </section>
@@ -283,6 +304,80 @@ function ToSetUp({ today, shifts, workersHref }: { today: AttendanceToday; shift
         </AppLink>
       )}
     </div>
+  );
+}
+
+/**
+ * Today's workers on a computer, as the dashboard's lists are there: a table of the status shown (the owner,
+ * 2026-12-24: "make better ui similar to dashboard"). Their name (it opens their month), shift, department, entry,
+ * exit, hours, what the day is marked with, and a button that calls them. Who has not come has no entry, exit or
+ * hours: those columns are left out for them.
+ */
+function TodayTable({ rows, status, day, shifts, base, listKey }: {
+  rows: readonly TodayRow[];
+  status: TodayStatus;
+  day: string;
+  shifts: AttendanceToday['shifts'];
+  base: string;
+  listKey: string;
+}) {
+  const { t, locale } = useT();
+  // a night shift's entry was yesterday: its date is written with its time
+  const at = (iso: string) => (onAnotherDay(iso, day) ? formatDateTime(iso, locale) : formatTime(iso, locale));
+  const timed = status !== 'not_come';
+  const none = <span className="text-muted">—</span>;
+  return (
+    <ScrollTable rowCount={rows.length} resetKey={listKey}>
+      <THead>
+        <tr>
+          <TH className="pl-4 sm:pl-5">{t('Worker')}</TH>
+          <TH>{t('Shift')}</TH>
+          <TH>{t('Department')}</TH>
+          {timed && <TH>{t('Entry')}</TH>}
+          {timed && <TH>{t('Exit')}</TH>}
+          {timed && <TH className="text-right">{t('Hours')}</TH>}
+          <TH>{t('Notes')}</TH>
+          <TH className="pr-4 sm:pr-5"><span className="sr-only">{t('Call')}</span></TH>
+        </tr>
+      </THead>
+      <TBody>
+        {rows.map((row) => {
+          const mark = shiftMark(shifts, row.shift_id);
+          const marks = row.status === 'exit_missing' ? row.marks.filter((m) => m !== 'exit_missing') : row.marks;
+          return (
+            <TR key={row.worker_id} data-status={row.status} data-today-table-row={row.worker_id}>
+              <TD className="pl-4 sm:pl-5">
+                <div className="flex items-center gap-3">
+                  <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', TONE_DOT[STATUS_TONE[row.status]])} aria-hidden="true" />
+                  <div className="min-w-0">
+                    <AppLink href={workerHref(base, row.worker_id)} className="font-medium text-foreground hover:text-primary hover:underline">{row.name}</AppLink>
+                    {row.employee_code && <span className="ml-2 whitespace-nowrap text-xs text-muted">{row.employee_code}</span>}
+                  </div>
+                </div>
+              </TD>
+              <TD>{mark ? <ShiftValue mark={mark} /> : none}</TD>
+              <TD className="break-words">{row.department || none}</TD>
+              {timed && <TD className="whitespace-nowrap tabular-nums">{row.in_at ? at(row.in_at) : none}</TD>}
+              {timed && (
+                <TD className="whitespace-nowrap tabular-nums">
+                  {row.out_at ? at(row.out_at) : row.status === 'exit_missing' ? <span className="font-medium text-red-600">{t('Exit missing')}</span> : none}
+                </TD>
+              )}
+              {timed && <TD className="whitespace-nowrap text-right font-semibold tabular-nums text-foreground">{hoursText(row.minutes, t)}</TD>}
+              <TD>
+                {marks.length === 0 && !row.checks?.length ? none : (
+                  <div className="space-y-1">
+                    <MarkBadges marks={marks} />
+                    <PresenceMarks checks={row.checks} day={day} />
+                  </div>
+                )}
+              </TD>
+              <TD className="pr-4 sm:pr-5"><CallButton phone={row.phone} name={row.name} className="h-8 w-8" /></TD>
+            </TR>
+          );
+        })}
+      </TBody>
+    </ScrollTable>
   );
 }
 

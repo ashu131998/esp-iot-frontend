@@ -35,6 +35,7 @@ export const attendance: Messages = {
   'Being removed: waiting for the terminal': 'हटाई जा रही है: टर्मिनल का इंतज़ार',
   'Both of this worker\'s fingers are registered already.': 'इस कारीगर की दोनों उंगलियाँ पहले से दर्ज हैं।',
   'By hand': 'हाथ से',
+  'Call': 'कॉल',
   'Cancelling…': 'रद्द हो रहा है…',
   'Check that it is switched on and connected, then try again.': 'देखें कि वह चालू है और जुड़ा है, फिर दोबारा कोशिश करें।',
   'Check the mobile number': 'मोबाइल नंबर जाँचें',

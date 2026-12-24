@@ -1,7 +1,7 @@
 'use client';
 
 import { type QueryClient, useIsFetching, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { Camera as CameraIcon, RefreshCw, Settings2, Video } from 'lucide-react';
+import { Camera as CameraIcon, RefreshCw, Ruler, Settings2, Video } from 'lucide-react';
 import { useState } from 'react';
 
 import { LiveSheet } from '@/components/cam/live-view';
@@ -14,8 +14,8 @@ import { ListEmpty, ListGroup, SummaryCard, TONE_DOT } from '@/components/ui/sim
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
-  EVENT_TONE, cameraEventsQueryKey, cameraTitle, camerasQueryKey, eventWords, pictureKindWord, pictureUrl, summaryWords,
-  type Camera, type CameraEvent,
+  EVENT_TONE, cameraEventsQueryKey, cameraTitle, camerasQueryKey, eventWords, measureOf, measurementWords, outlinePoints, pictureKindWord,
+  pictureUrl, summaryWords, type Camera, type CameraEvent,
 } from '@/lib/cameras';
 import { useLineName } from '@/lib/factory-refs-context';
 import { formatDateTime } from '@/lib/format';
@@ -28,7 +28,8 @@ const REFRESH_MS = 15_000;
 
 /**
  * Cameras: the factory's cameras — the sentence to read first, then each camera with its last picture, its live view
- * and (for admins) a picture now and its settings, then what each saw (a truck, a hand) with the pictures.
+ * and (for admins) a picture now and its settings, then what each saw (a truck) with the pictures. A camera that
+ * measures has the thing under it outlined on its last picture, and its size said under it.
  */
 export function CamerasDashboard({ factoryId }: { factoryId: string }) {
   return (
@@ -139,6 +140,7 @@ function CameraCard({ factoryId, camera }: { factoryId: string; camera: Camera }
       )}
       {snap.error && <p className="mb-3 text-sm text-red-600">{snap.error.message}</p>}
       <LastPicture factoryId={factoryId} camera={camera} />
+      <Measured camera={camera} />
       {!camera.view_alert && canWriteFactory && (
         <p className="mt-2 text-xs text-muted">{t('Its alert is switched off: what it sees is only listed below.')}</p>
       )}
@@ -150,10 +152,19 @@ function CameraCard({ factoryId, camera }: { factoryId: string; camera: Camera }
   );
 }
 
-/** The camera's last picture. */
+/**
+ * The camera's last picture. On a measuring camera's: the outline of what was measured, drawn over it (in the
+ * picture's own pixels, so it stays on the thing however the picture is scaled), and a small cross at the middle,
+ * where the thing has to lie.
+ */
 export function LastPicture({ factoryId, camera }: { factoryId: string; camera: Camera }) {
   const { t, locale } = useT();
   const picture = camera.last_picture;
+  const measuring = measureOf(camera).on;
+  const measured = measuring && camera.last_measurement?.picture_id === picture?.id ? camera.last_measurement ?? null : null;
+  const outline = outlinePoints(measured);
+  const [w, h] = [measured?.width ?? picture?.width ?? 640, measured?.height ?? picture?.height ?? 480];
+  const mark = Math.max(w, h) / 40;
   if (!picture) {
     return (
       <div className="flex aspect-[4/3] items-center justify-center rounded-xl bg-slate-100 px-4 text-center text-sm text-muted">
@@ -163,7 +174,7 @@ export function LastPicture({ factoryId, camera }: { factoryId: string; camera: 
   }
   return (
     <figure>
-      <div className="overflow-hidden rounded-xl bg-slate-900">
+      <div className="relative overflow-hidden rounded-xl bg-slate-900">
         {/* The JPEG is behind the sign-in on our own API: next/image's optimizer could not fetch it. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
@@ -173,6 +184,21 @@ export function LastPicture({ factoryId, camera }: { factoryId: string; camera: 
           height={picture.height ?? 480}
           className="block h-auto w-full"
         />
+        {measuring && (
+          <svg
+            viewBox={`0 0 ${w} ${h}`}
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-0 h-full w-full"
+            role="img"
+            aria-label={outline ? t('The outline of what was measured') : t('The middle of the picture')}
+          >
+            {outline && <polygon points={outline} fill="none" stroke="#22c55e" strokeWidth={Math.max(w, h) / 250} strokeLinejoin="round" />}
+            <path
+              d={`M ${w / 2 - mark} ${h / 2} H ${w / 2 + mark} M ${w / 2} ${h / 2 - mark} V ${h / 2 + mark}`}
+              stroke="#ffffff" strokeOpacity={0.8} strokeWidth={Math.max(w, h) / 400}
+            />
+          </svg>
+        )}
       </div>
       <figcaption className="mt-1 text-xs text-muted">
         {pictureKindWord(picture, t)} · {formatDateTime(picture.taken_at, locale)}
@@ -181,7 +207,23 @@ export function LastPicture({ factoryId, camera }: { factoryId: string; camera: 
   );
 }
 
-/** What a camera saw, newest first: a truck, a hand (2.9.6: something in front of it, clear again), with its picture. */
+/** What a measuring camera's newest picture showed: its size, large; or the one sentence that says why there is none. */
+export function Measured({ camera }: { camera: Camera }) {
+  const { t } = useT();
+  const words = measurementWords(camera, t);
+  if (!words) return null;
+  return (
+    <div className={cn('mt-3 flex items-start gap-3 rounded-lg px-3 py-2', words.tone === 'good' ? 'bg-emerald-50' : words.tone === 'warn' ? 'bg-amber-50' : 'bg-slate-50')}>
+      <Ruler className={cn('mt-0.5 h-5 w-5 shrink-0', words.tone === 'good' ? 'text-emerald-700' : words.tone === 'warn' ? 'text-amber-700' : 'text-muted')} />
+      <div className="min-w-0">
+        <p className={cn(words.tone === 'good' ? 'text-xl font-semibold text-foreground' : 'text-sm text-foreground')}>{words.title}</p>
+        {words.subtitle && <p className="text-xs text-muted">{words.subtitle}</p>}
+      </div>
+    </div>
+  );
+}
+
+/** What a camera saw, newest first: a truck (2.9.6: something in front of it, clear again; a hand, until 2026-12-24), with its picture. */
 function CameraEvents({ factoryId, camera }: { factoryId: string; camera: Camera }) {
   const { t } = useT();
   const refetchInterval = useRefetchInterval(REFRESH_MS);
@@ -199,7 +241,7 @@ function CameraEvents({ factoryId, camera }: { factoryId: string; camera: Camera
       hint={t('Alert pictures are kept 3 months')}
     >
       {events.length === 0
-        ? <ListEmpty>{data ? t('Nothing yet: it has not seen a truck or a hand.') : t('Loading…')}</ListEmpty>
+        ? <ListEmpty>{data ? t('Nothing yet: it has not seen a truck.') : t('Loading…')}</ListEmpty>
         : events.map((e) => <EventRow key={e.id} factoryId={factoryId} boardId={camera.board_id} event={e} />)}
     </ListGroup>
   );

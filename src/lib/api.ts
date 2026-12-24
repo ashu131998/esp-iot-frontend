@@ -68,7 +68,7 @@ import type {
   AttendanceToday, AttendanceWorkers, CorrectionBody, Leave, Leaves, MonthSheet, PunchReminder, ReminderLanguage, TerminalRequest, ToFix, WorkerDays, WorkerShiftDays,
   WorkerFinger,
 } from '@/lib/attendance';
-import type { CameraEvent, CamerasResponse, CamSettings, CamSettingsBody } from '@/lib/cameras';
+import type { CameraEvent, CamerasResponse, CamMeasure, CamMeasurement, CamSettings, CamSettingsBody } from '@/lib/cameras';
 import type { PeriodBody, SubscriptionPeriod, SubscriptionResponse } from '@/lib/subscriptions';
 import type {
   NewTicket, StaffSupportTicket, StaffSupportTicketsResponse, SupportTicket, SupportTicketsResponse, TicketStatus, TicketThread,
@@ -1247,9 +1247,18 @@ export const api = {
     request<CamerasResponse>(`/v1/factories/${encodeURIComponent(factoryId)}/cameras`, options),
   /** A camera's settings, sent to it; the machine it is at and whether something in front of it alerts, kept. */
   saveCameraSettings: (factoryId: string, boardId: string, body: CamSettingsBody) =>
-    request<{ settings: CamSettings; machine_id: string | null; view_alert: boolean; cfg_version: number }>(
+    request<{ settings: CamSettings; machine_id: string | null; view_alert: boolean; measure?: CamMeasure; cfg_version: number }>(
       `/v1/factories/${encodeURIComponent(factoryId)}/cameras/${encodeURIComponent(boardId)}/settings`,
       { method: 'PUT', body: JSON.stringify(body) },
+    ),
+  /**
+   * Set a measuring camera's scale: the thing under it now is `lengthMm` long (its longer side, by tape). The server
+   * works its lens constant out from the newest picture's outline and the distance; every size after is in millimetres.
+   */
+  calibrateCamera: (factoryId: string, boardId: string, lengthMm: number) =>
+    request<{ measure: CamMeasure; last_measurement: CamMeasurement | null }>(
+      `/v1/factories/${encodeURIComponent(factoryId)}/cameras/${encodeURIComponent(boardId)}/calibrate`,
+      { method: 'POST', body: JSON.stringify({ length_mm: lengthMm }) },
     ),
   /** Ask a camera for a picture now (it uploads one within seconds). */
   snapCamera: (factoryId: string, boardId: string) =>

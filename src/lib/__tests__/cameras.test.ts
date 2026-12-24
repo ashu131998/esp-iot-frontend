@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  EVENT_TONE, PICTURE_EVERY, cameraTitle, eventWords, pictureEveryWord, pictureKindWord, pictureUrl, summaryWords, type Camera,
+  EVENT_TONE, MEASURED_THINGS, PICTURE_EVERY, cameraTitle, canCalibrate, cmToMm, eventWords, measureOf, measureProblemWord, measuredThingWord,
+  measurementWords, mmToCm, outlinePoints, pictureEveryWord, pictureKindWord, pictureUrl, sizeWord, summaryWords,
+  type CamMeasure, type CamMeasurement, type Camera,
 } from '@/lib/cameras';
 import { englishTranslator } from '@/lib/i18n/translate';
 
@@ -23,7 +25,7 @@ describe('the Cameras page words', () => {
     expect([EVENT_TONE({ state: 'blocked' }), EVENT_TONE({ state: 'ok' })]).toEqual(['bad', 'good']);
   });
 
-  it('what the AI models saw: a truck (amber), a hand (red); an event picture says which', () => {
+  it('what the AI model saw: a truck (amber); a hand (red), told until 2026-12-24 and still listed; an event picture says which', () => {
     expect([eventWords({ state: 'truck' }, t), eventWords({ state: 'hand' }, t)]).toEqual(['A truck', 'A hand in front of the camera']);
     expect([EVENT_TONE({ state: 'truck' }), EVENT_TONE({ state: 'hand' })]).toEqual(['warn', 'bad']);
     expect(pictureKindWord({ kind: 'alert', state: 'truck' }, t)).toBe('A truck');
@@ -45,5 +47,85 @@ describe('the Cameras page words', () => {
     expect(summaryWords([cam({ view: 'blocked', online: false })], t, tn)).toMatchObject({ tone: 'warn', title: '1 camera is offline' });   // offline: not "now"
     expect(summaryWords([cam(), cam({ board_id: 'cam-b2' })], t, tn)).toMatchObject({ tone: 'good', title: 'All 2 cameras are on' });
     expect(summaryWords([cam()], t, tn).title).toBe('The camera is on');
+  });
+});
+
+describe('measuring: the size of what lies under a camera', () => {
+  const MEASURE: CamMeasure = { on: true, thing: 'any', distance_mm: 150, mount_mm: null, lens: 0.667, calibrated_at: '2026-12-24T07:00:00.000Z' };
+  const PICTURE = { id: 680, kind: 'snap' as const, slot: null, state: null, ev: null, taken_at: '2026-12-24T06:43:21.000Z', width: 640, height: 480, bytes: 51639 };
+  // the owner's box, 2026-12-24
+  const BOX: CamMeasurement = {
+    picture_id: 680, taken_at: '2026-12-24T06:43:21.000Z', width: 640, height: 480, corners: [[28, 54.5], [571.1, 27.2], [571, 412.6], [56.5, 432.7]],
+    length_px: 529.3, width_px: 382.3, fit: 0.828, problem: null, length_mm: 186, width_mm: 134, height_mm: null, distance_mm: 150, distance_from: 'setting',
+  };
+  const measuring = (extra: Partial<Camera> = {}) => cam({ measure: MEASURE, last_picture: PICTURE, last_measurement: BOX, ...extra });
+
+  it('a length as people say it: centimetres, to a millimetre under a metre, whole from a metre up; unknown stays unknown, never 0', () => {
+    expect([sizeWord(186), sizeWord(134), sizeWord(999), sizeWord(1000), sizeWord(3024), sizeWord(50)]).toEqual(['18.6 cm', '13.4 cm', '99.9 cm', '100 cm', '302 cm', '5.0 cm']);
+    expect([sizeWord(null), sizeWord(undefined), sizeWord(0), sizeWord(-4), sizeWord(Number.NaN)]).toEqual([null, null, null, null, null]);
+  });
+
+  it('centimetres typed in a form are whole millimetres; nothing typed, or no number: none', () => {
+    expect([cmToMm('15'), cmToMm('18.6'), cmToMm(' 340 '), cmToMm('18,6'), cmToMm('0.26')]).toEqual([150, 186, 3400, 186, 3]);
+    expect([cmToMm(''), cmToMm('   '), cmToMm('far'), cmToMm('0'), cmToMm('-3')]).toEqual([null, null, null, null, null]);
+    expect([mmToCm(150), mmToCm(186), mmToCm(3412), mmToCm(null), mmToCm(undefined)]).toEqual(['15', '18.6', '341.2', '', '']);
+  });
+
+  it('a camera the server says nothing of measuring for: not measuring', () => {
+    expect(measureOf(cam())).toEqual({ on: false, thing: 'any', distance_mm: null, mount_mm: null, lens: null, calibrated_at: null });
+    expect(measureOf(measuring())).toBe(MEASURE);
+    expect(measurementWords(cam({ last_picture: PICTURE }), t)).toBeNull();
+    expect(measurementWords(measuring({ measure: { ...MEASURE, on: false } }), t)).toBeNull();
+  });
+
+  it('the outline as the points of a shape on the picture; none without four corners', () => {
+    expect(outlinePoints(BOX)).toBe('28,54.5 571.1,27.2 571,412.6 56.5,432.7');
+    expect([outlinePoints({ corners: null }), outlinePoints(null), outlinePoints(undefined)]).toEqual([null, null, null]);
+    expect(outlinePoints({ corners: [[1, 2], [3, 4]] })).toBeNull();
+  });
+
+  it('its size under the picture: length x width, with where the distance came from; the height too when it is known', () => {
+    expect(measurementWords(measuring(), t)).toEqual({ tone: 'good', title: '18.6 cm × 13.4 cm', subtitle: 'Length × width · Distance 15.0 cm, as typed in Settings' });
+    const block = { ...BOX, length_mm: 3024, width_mm: 1708, height_mm: 1500, distance_mm: 3412, distance_from: 'camera' as const };
+    expect(measurementWords(measuring({ last_measurement: block }), t))
+      .toEqual({ tone: 'good', title: '302 cm × 171 cm × 150 cm', subtitle: 'Length × width × height · Distance 341 cm, read by the camera' });
+  });
+
+  it('an outline but no size yet: what is still to set (the distance first, then the scale)', () => {
+    const noSize = { ...BOX, length_mm: null, width_mm: null };
+    expect(measurementWords(measuring({ last_measurement: { ...noSize, distance_mm: null, distance_from: null } }), t))
+      .toEqual({ tone: 'warn', title: 'Outline found. Set the distance to it in Settings to get its size.' });
+    expect(measurementWords(measuring({ last_measurement: noSize }), t))
+      .toEqual({ tone: 'warn', title: 'Outline found. Set the scale once in Settings, from one thing whose length you know, to get its size.' });
+  });
+
+  it('no outline: why, in words that say what to do', () => {
+    const none = (problem: string) => measurementWords(measuring({ last_measurement: { ...BOX, corners: null, length_px: null, width_px: null, length_mm: null, width_mm: null, problem } }), t);
+    expect(none('not_in_view')).toEqual({ tone: 'warn', title: 'Not measured: it is not wholly in the picture. All four sides must be inside it.' });
+    expect(none('no_four_sides')?.title).toBe('Not measured: no four straight sides found. Keep it under the middle of the picture, on its own and wholly in view.');
+    expect(none('too_small')?.title).toBe('Not measured: it is too small in the picture. Bring the camera closer.');
+    expect(none('no_outline')?.title).toBe('Nothing to measure in this picture: nothing stands out under the camera, or it fills the whole picture.');
+    expect(measureProblemWord('something new', t)).toBe(measureProblemWord('no_outline', t));
+  });
+
+  it('no picture yet, or the newest picture not measured (the sizes of an older one are never shown under it)', () => {
+    expect(measurementWords(measuring({ last_picture: null, last_measurement: null }), t)).toEqual({ tone: 'idle', title: 'No picture to measure yet: ask for one with Take a picture.' });
+    expect(measurementWords(measuring({ last_measurement: null }), t)).toEqual({ tone: 'idle', title: 'This picture has not been measured yet.' });
+    expect(measurementWords(measuring({ last_picture: { ...PICTURE, id: 681 } }), t)).toEqual({ tone: 'idle', title: 'This picture has not been measured yet.' });
+    expect(measurementWords(measuring({ last_measurement: undefined }), t)?.tone).toBe('idle');
+  });
+
+  it('the scale can be set from the newest picture when its outline shows and the distance is known', () => {
+    expect(canCalibrate(measuring())).toBe(true);
+    expect(canCalibrate(measuring({ last_measurement: { ...BOX, corners: null } }))).toBe(false);
+    expect(canCalibrate(measuring({ last_measurement: { ...BOX, distance_mm: null } }))).toBe(false);
+    expect(canCalibrate(measuring({ last_picture: { ...PICTURE, id: 681 } }))).toBe(false);   // a newer picture, not measured
+    expect(canCalibrate(measuring({ measure: { ...MEASURE, on: false } }))).toBe(false);
+    expect(canCalibrate(cam())).toBe(false);
+  });
+
+  it('what it measures, in words: anything, or a stone', () => {
+    expect(MEASURED_THINGS).toEqual(['any', 'stone']);
+    expect(MEASURED_THINGS.map((thing) => measuredThingWord(thing, t))).toEqual(['Anything: a box, a thing of several colours', 'Stone: a block or slab of one material']);
   });
 });

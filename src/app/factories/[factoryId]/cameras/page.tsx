@@ -5,8 +5,9 @@ import { factoryPage } from '@/lib/server/factory-page';
 export const dynamic = 'force-dynamic';
 
 /**
- * Cameras: the factory's cameras — each one's last picture and live view, and what it saw (a truck, a hand)
- * with the pictures. Admins ask for a picture and set each camera up here. No dates: it is about now.
+ * Cameras: the factory's cameras — each one's last picture and live view, what it saw (a truck; before 2026-12-24
+ * a hand too) with the pictures, and for a camera that measures, the size of what lies under it. Admins ask for a
+ * picture and set each camera up here. No dates: it is about now.
  */
 async function CamerasPage({ params }: { params: Promise<{ factoryId: string }> }) {
   const { factoryId } = await params;

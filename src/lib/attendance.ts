@@ -1052,14 +1052,12 @@ export function fingerCounts(worker: Pick<TeamWorker, 'fingers'>): { registered:
 }
 
 /**
- * What a worker's row says of their fingers: nothing while all is well (the row's dot is green), only what is
- * still to be done (the owner, 2026-12-24: "only show important data first"). none: no finger registered yet;
- * removing: one is on its way off the terminal.
+ * What a worker's row says of their fingers in words: how many are on their way off the terminal (0: nothing). That
+ * none is registered is the row's struck fingerprint alone (the owner, 2026-12-24: "no more need to show no finger
+ * registered?"), and all being well says nothing (the owner: "only show important data first").
  */
-export function fingerNote(worker: Pick<TeamWorker, 'fingers'>): { kind: 'none' } | { kind: 'removing'; removing: number } | null {
-  const { registered, removing } = fingerCounts(worker);
-  if (removing > 0) return { kind: 'removing', removing };
-  return registered === 0 ? { kind: 'none' } : null;
+export function fingersBeingRemoved(worker: Pick<TeamWorker, 'fingers'>): number {
+  return fingerCounts(worker).removing;
 }
 
 /** A worker gets two fingers: one more can be registered while they work here and have fewer than two on the terminal. */

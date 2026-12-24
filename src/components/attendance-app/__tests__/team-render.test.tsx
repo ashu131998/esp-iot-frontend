@@ -722,11 +722,13 @@ describe('Workers', () => {
     expect(html).not.toContain('Call Ravi');
   });
 
-  it('only what matters on a row (the owner, 2026-12-24): of a worker\'s fingers, what is still to be done; nothing while all is well', () => {
+  it('only what matters on a row (the owner, 2026-12-24): of a worker\'s fingers, in words only one being removed; nothing while all is well', () => {
     const html = screen();
     const rows = rowsOf(html);
     expect(rows.map((r) => r.id)).toEqual(['gita', 'ravi', 'sita']);
-    expect(rows[0].html).toMatch(/data-finger-note="none">No finger registered</);
+    // none registered: the struck fingerprint alone, no words besides (the owner: "no more need to show no finger registered?")
+    expect(rows[0].html).not.toContain('data-finger-note');
+    expect(textOf(rows[0].html)).not.toContain('No finger registered');
     expect(rows[1].html).not.toContain('data-finger-note');      // a finger registered: the green fingerprint says it
     expect(rows[1].html).toContain('E-7');
     expect(rows[2].html).toMatch(/data-finger-note="removing">1 being removed</);
@@ -1129,7 +1131,7 @@ describe('Workers', () => {
 
   it('in Hindi', () => {
     const html = screen(workers(), hi);
-    expect(html).toContain(hi['No finger registered']);
+    expect(html).toContain(`aria-label="${hi['No finger registered']}"`);   // the struck fingerprint's words, for a screen reader
     expect(html).toContain(hi['Add a worker']);
     expect(html).toContain(`>${hi.All}</button>`);
     expect(html).toContain(`>${hi.Active}</button>`);
@@ -2107,7 +2109,7 @@ describe('on a computer (the owner, 2026-12-24: "for laptop/desktop, make better
       const html = table();
       expect(headsOf(html)).toEqual(['Worker', 'Shift', 'Role', 'Department', 'Phone', '[Manage]']);
       expect(linesOf(html, 'data-worker-table-row')).toEqual([
-        ['GitaNo finger registered', '', 'operator', 'Cutting', '+91 98765 43210', 'Manage'],
+        ['Gita', '', 'operator', 'Cutting', '+91 98765 43210', 'Manage'],
         ['RaviE-7', '', 'Machine Operator', '—', '—', 'Manage'],
       ]);
       expect(html.match(/data-worker="/g)).toHaveLength(2);               // no phone rows besides

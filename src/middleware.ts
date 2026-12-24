@@ -16,6 +16,7 @@ import { internalHostAllowed, internalHostBlockResponse } from '@/lib/internal-h
 import { isStaffRole } from '@/lib/internal-auth';
 import { imsPhotoOrigin } from '@/lib/ims/photo';
 import { liveImageOrigin } from '@/lib/live';
+import { WORKER_HEADER, isWorkerRole, workerApp } from '@/lib/worker-access';
 
 /**
  * Edge middleware: route protection + RBAC redirects, per-request CSP nonce, and
@@ -157,6 +158,7 @@ export async function middleware(req: NextRequest) {
   const requestHeaders = new Headers(req.headers);
   requestHeaders.delete(PLAIN_LINKS_HEADER);   // ours to set (the dashboard app), never the browser's
   requestHeaders.delete(STAFF_FACTORY_HEADER);   // the same
+  requestHeaders.delete(WORKER_HEADER);   // the same
   requestHeaders.set('x-nonce', nonce);
   requestHeaders.set('content-security-policy', csp);
 
@@ -328,6 +330,10 @@ export async function middleware(req: NextRequest) {
     }
     const plant = identity.factoryId;
     if (!plant) return securedRewrite('/dashboard-app/login');
+    // A worker's sign-in opens their alerts and the Team app, and nothing else (the owner, 2026-12-24: "workers ->
+    // having access to alert app, teams app"): the dashboard's pages and the stock lead them to their home screen.
+    const worker = isWorkerRole(identity.role);
+    if (worker) requestHeaders.set(WORKER_HEADER, '1');   // the home screen's tiles (dashboard-app/home)
     // the app's home screen at its root (a tile for each of the person's apps), the dashboard's overview at
     // /overview, their alerts (the alerts app's screens) at /inbox and the stock (the IMS app's) at /ims
     if (pathname === '/') return securedRewrite(`/dashboard-app/home/${encodeURIComponent(plant)}`);
@@ -336,6 +342,7 @@ export async function middleware(req: NextRequest) {
     // a client with several plants (the owner, 2026-12-20): each app's tile opens a page of cards, one per plant and
     // one Overall (/plants/<app>), the latter at /overall/<app>; a person with one plant is sent on to the app there
     const cards = pathname.match(/^\/(plants|overall)(?:\/(alerts|dashboard|stock|attendance))?\/?$/);
+    if (cards && worker && !workerApp(cards[2])) return redirectTo('/');
     if (cards) return cards[2] ? securedRewrite(`/dashboard-app/${cards[1]}/${cards[2]}`) : redirectTo(`/${cards[1]}/dashboard`);
     if (inbox) {
       const page = !inbox[1] || inbox[1] === '/' || /^\/alerts\/?$/.test(inbox[1]) ? '' : inbox[1];   // /inbox/alerts is the inbox too
@@ -346,6 +353,7 @@ export async function middleware(req: NextRequest) {
     // /ims-app/… inside; /ims opens on the stock, and the IMS app's own sign-in is not served
     const stock = pathname.match(/^\/ims(\/.*)?$/);
     if (stock) {
+      if (worker) return redirectTo('/');   // the stock is not a worker's
       const page = stock[1] && stock[1] !== '/' ? stock[1] : '';
       if (!page) return redirectTo('/ims/stock');
       if (/^\/login\/?$/.test(page)) return redirectTo('/');
@@ -375,6 +383,7 @@ export async function middleware(req: NextRequest) {
       return NextResponse.redirect(url);
     }
     if (/^\/team(\/|$)/.test(pathname) && identity.role !== 'admin') return redirectTo('/');
+    if (worker) return redirectTo('/');   // every other address here is a page of the dashboard: not a worker's
     requestHeaders.set(PLAIN_LINKS_HEADER, '1');
     const page = /^\/overview\/?$/.test(pathname) ? '' : pathname;
     return securedRewrite(`/factories/${plant}${page}`);

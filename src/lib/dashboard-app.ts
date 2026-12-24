@@ -12,6 +12,7 @@
 import { TEAM_BASE, staffTeamBase } from '@/lib/attendance-app';
 import { isShown, pageOn, type Display } from '@/lib/display';
 import { safeNextPath } from '@/lib/auth-redirect';
+import { isWorkerRole, workerApp } from '@/lib/worker-access';
 
 export const DASHBOARD_APP_NAME = 'FloorBeat';
 /** The Android app's package (android/app: the alerts app's package, which has the phone's push) and where it is downloaded. */
@@ -64,6 +65,14 @@ export function appTiles(display: Display | null | undefined): AppTile[] {
   if (pageOn(display, 'ims')) tiles.push('stock');
   if (pageOn(display, 'attendance')) tiles.push('attendance');
   return tiles;
+}
+
+/**
+ * The tiles of `tiles` that somebody signed in as `role` gets: all of them, or, for a worker, their alerts and the
+ * Team app alone (lib/worker-access.ts; the owner, 2026-12-24: "workers -> having access to alert app, teams app").
+ */
+export function tilesFor(tiles: readonly AppTile[], role: string | null | undefined): AppTile[] {
+  return isWorkerRole(role) ? tiles.filter((tile) => workerApp(tile)) : [...tiles];
 }
 
 /**

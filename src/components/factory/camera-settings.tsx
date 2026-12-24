@@ -4,16 +4,22 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { Field, Select } from '@/components/ui/input';
+import { Field, Input, Select } from '@/components/ui/input';
 import { Sheet } from '@/components/ui/sheet';
 import { api } from '@/lib/api';
-import { PICTURE_EVERY, cameraTitle, camerasQueryKey, pictureEveryWord, type Camera } from '@/lib/cameras';
+import {
+  MEASURED_THINGS, PICTURE_EVERY, cameraTitle, camerasQueryKey, canCalibrate, cmToMm, measureOf, measuredThingWord, mmToCm, pictureEveryWord,
+  sizeWord, type Camera, type MeasuredThing,
+} from '@/lib/cameras';
 import { useFactoryRefs } from '@/lib/factory-refs-context';
+import { formatDateTime } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
 
 /**
- * A camera's settings (the factory's admins): the machine it is at (alerts name it), whether a truck or a hand it sees
- * raises an alert, how it is mounted, how often it sends a picture. Saved to the camera in one go.
+ * A camera's settings (the factory's admins): the machine it is at (alerts name it), whether a truck it sees raises
+ * an alert, how it is mounted, how often it sends a picture; and measuring: whether it measures what lies under it,
+ * what that is, the distance to it, and the scale (set once from a thing of known length). Saved in one go, but for
+ * the scale, which is set on its own.
  */
 export function CameraSettingsSheet({ factoryId, camera, onClose }: { factoryId: string; camera: Camera; onClose: () => void }) {
   const { t } = useT();
@@ -28,16 +34,22 @@ export function CameraSettingsForm({ factoryId, camera, onClose }: { factoryId: 
   const { t, tn } = useT();
   const queryClient = useQueryClient();
   const { machines } = useFactoryRefs();
+  const stored = measureOf(camera);
   const [machineId, setMachineId] = useState(camera.machine_id ?? '');
   const [viewAlert, setViewAlert] = useState(camera.view_alert);
   const [flip, setFlip] = useState(camera.settings.flip);
   const [mirror, setMirror] = useState(camera.settings.mirror);
   const [every, setEvery] = useState(camera.settings.pic_every_s);
+  const [measuring, setMeasuring] = useState(stored.on);
+  const [thing, setThing] = useState<MeasuredThing>(stored.thing);
+  const [distance, setDistance] = useState(mmToCm(stored.distance_mm));
+  const [mount, setMount] = useState(mmToCm(stored.mount_mm));
   const save = useMutation({
     mutationFn: () => api.saveCameraSettings(factoryId, camera.board_id, {
       cam: { flip, mirror, pic_every_s: every, exposure: camera.settings.exposure, gain: camera.settings.gain },
       machine_id: machineId || null,
       view_alert: viewAlert,
+      measure: { on: measuring, thing, distance_mm: cmToMm(distance), mount_mm: cmToMm(mount) },
     }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: camerasQueryKey(factoryId) });
@@ -52,9 +64,9 @@ export function CameraSettingsForm({ factoryId, camera, onClose }: { factoryId: 
       <label className="flex items-start gap-3">
         <input type="checkbox" className="mt-1" checked={viewAlert} onChange={(e) => setViewAlert(e.target.checked)} />
         <span>
-          <span className="font-medium">{t('Alert when it sees a truck or a hand')}</span>
+          <span className="font-medium">{t('Alert when it sees a truck')}</span>
           <span className="block text-xs text-muted">
-            {t('AI models look at its pictures of whatever moves: a truck at the gate, a hand in front of the camera. The factory\'s admins get it in the app and by email, with the picture.')}
+            {t('An AI model looks at its pictures of whatever moves: a truck at the gate. The factory\'s admins get it in the app and by email, with the picture.')}
           </span>
         </span>
       </label>
@@ -82,11 +94,82 @@ export function CameraSettingsForm({ factoryId, camera, onClose }: { factoryId: 
           {t('Mirrored')}
         </label>
       </div>
+      <div className="space-y-3 border-t border-gray-200 pt-4">
+        <label className="flex items-start gap-3">
+          <input type="checkbox" className="mt-1" checked={measuring} onChange={(e) => setMeasuring(e.target.checked)} />
+          <span>
+            <span className="font-medium">{t('Measure what lies under it')}</span>
+            <span className="block text-xs text-muted">
+              {t('For a camera looking straight down. Each picture is looked at for the thing under its middle, and its length and width are worked out from the distance to it.')}
+            </span>
+          </span>
+        </label>
+        {measuring && (
+          <>
+            <Field label={t('What it measures')}>
+              <Select value={thing} onChange={(e) => setThing(e.target.value as MeasuredThing)}>
+                {MEASURED_THINGS.map((v) => <option key={v} value={v}>{measuredThingWord(v, t)}</option>)}
+              </Select>
+            </Field>
+            <Field label={t('Distance from the camera to the top of the thing (cm)')}>
+              <Input type="number" inputMode="decimal" min={5} max={3000} step="0.1" value={distance} onChange={(e) => setDistance(e.target.value)} />
+            </Field>
+            <p className="-mt-2 text-xs text-muted">{t('By tape, from the lens. A camera with a laser reads it itself.')}</p>
+            <Field label={t('Height of the camera above what the thing stands on (cm)')}>
+              <Input type="number" inputMode="decimal" min={5} max={3000} step="0.1" value={mount} onChange={(e) => setMount(e.target.value)} />
+            </Field>
+            <p className="-mt-2 text-xs text-muted">{t('Optional: with it, the height of the thing is given too.')}</p>
+          </>
+        )}
+      </div>
       {save.isError && <p className="text-red-600">{(save.error as Error).message}</p>}
       <div className="flex gap-2">
         <Button disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? t('Sending…') : t('Save')}</Button>
         <Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button>
       </div>
+      {stored.on && <ScaleForm factoryId={factoryId} camera={camera} />}
+    </div>
+  );
+}
+
+/**
+ * The scale of a measuring camera, set once: the thing under it now is so long (by tape), and from its outline on
+ * the newest picture the server works out what a pixel is worth. Its own button: it is kept at once, apart from Save.
+ */
+export function ScaleForm({ factoryId, camera }: { factoryId: string; camera: Camera }) {
+  const { t, locale } = useT();
+  const queryClient = useQueryClient();
+  const measure = measureOf(camera);
+  const [known, setKnown] = useState('');
+  const ready = canCalibrate(camera);
+  const lengthMm = cmToMm(known);
+  const set = useMutation({
+    mutationFn: () => api.calibrateCamera(factoryId, camera.board_id, lengthMm ?? 0),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: camerasQueryKey(factoryId) }),
+  });
+  const now = set.data?.last_measurement ?? null;
+  const [length, width] = [sizeWord(now?.length_mm), sizeWord(now?.width_mm)];
+  return (
+    <div className="space-y-3 border-t border-gray-200 pt-4">
+      <p className="font-medium">{t('The scale')}</p>
+      <p className="text-xs text-muted">
+        {measure.calibrated_at
+          ? t('Set on {time}. Set it again if the camera or its lens is changed.', { time: formatDateTime(measure.calibrated_at, locale) })
+          : t('Not set yet: sizes show in centimetres once it is. It is set once.')}
+      </p>
+      <Field label={t('Longer side of what lies under it now (cm)')}>
+        <Input type="number" inputMode="decimal" min={2} max={2000} step="0.1" value={known} onChange={(e) => setKnown(e.target.value)} disabled={!ready} />
+      </Field>
+      {!ready && (
+        <p className="-mt-2 text-xs text-amber-700">
+          {t('First save the distance, put a thing whose length you know under the middle, and take a picture: its outline must show on the picture.')}
+        </p>
+      )}
+      {set.isError && <p className="text-red-600">{(set.error as Error).message}</p>}
+      {set.isSuccess && length && width && <p className="text-emerald-700">{t('Scale set. It now reads {length} × {width}.', { length, width })}</p>}
+      <Button variant="secondary" disabled={!ready || lengthMm === null || set.isPending} onClick={() => set.mutate()}>
+        {set.isPending ? t('Setting…') : t('Set the scale')}
+      </Button>
     </div>
   );
 }

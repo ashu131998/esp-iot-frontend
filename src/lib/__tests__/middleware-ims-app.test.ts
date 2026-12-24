@@ -41,7 +41,9 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 const IMS = 'https://ims.floorbeat.in';
-const worker = { role: 'employee', factoryId: 'shree-tiles' };
+// somebody of the factory who has the stock: its operator (a worker's sign-in opens their alerts and the Team app alone,
+// which the FloorBeat app's own tests cover: middleware-dashboard-app.test.ts)
+const member = { role: 'operator', factoryId: 'shree-tiles' };
 
 describe('the address', () => {
   it('is ims.<suffix>, or the one named for a local run; never a factory', () => {
@@ -61,12 +63,12 @@ describe('the address leads into the FloorBeat app\'s Stock, whoever it is (the 
   const staff = { role: 'super_admin', factoryId: null };
 
   it('its screens are Stock\'s screens in the app, query kept; the rest opens Stock', async () => {
-    for (const who of [{}, worker, staff, { refresh: true }]) {
+    for (const who of [{}, member, staff, { refresh: true }]) {
       expect(await visit(`${IMS}/`, who), JSON.stringify(who)).toMatchObject({ status: 307, location: `${APP}/ims/stock`, served: null });
       expect((await visit(`${IMS}/stock?spec.colour=grey`, who)).location).toBe(`${APP}/ims/stock?spec.colour=grey`);
       expect((await visit(`${IMS}/add`, who)).location).toBe(`${APP}/ims/add`);
     }
-    expect((await visit(`${IMS}/ims-app/stock`, worker)).location).toBe(`${APP}/ims/stock`);
+    expect((await visit(`${IMS}/ims-app/stock`, member)).location).toBe(`${APP}/ims/stock`);
     for (const path of ['/login', '/signup', '/internal', '/internal/factories', '/f/shree-tiles/login', '/factories/shree-tiles', '/ims-app']) {
       expect((await visit(`${IMS}${path}`)).location, path).toBe(`${APP}/ims/stock`);
     }
@@ -87,11 +89,11 @@ describe('the address leads into the FloorBeat app\'s Stock, whoever it is (the 
     vi.stubEnv('FACTORY_HOST_SUFFIX', '');
     vi.stubEnv('IMS_APP_HOST', 'ims.localhost');
     expect(await visit('http://ims.localhost/stock')).toMatchObject({ served: '/ims-app/login', to: null });
-    expect(await visit('http://ims.localhost/stock?row=R03', worker)).toMatchObject({ served: '/ims-app/stock?row=R03', to: null });
+    expect(await visit('http://ims.localhost/stock?row=R03', member)).toMatchObject({ served: '/ims-app/stock?row=R03', to: null });
   });
 
   it('elsewhere, /ims-app is not an IMS address', async () => {
-    const r = await visit('https://shree-tiles.floorbeat.in/ims-app', worker);
+    const r = await visit('https://shree-tiles.floorbeat.in/ims-app', member);
     expect(r.served).not.toBe('/ims-app');
   });
 });
@@ -101,20 +103,20 @@ describe('stock photos (straight from and to R2)', () => {
   const STOCK = 'https://dashboard.floorbeat.in/ims/stock';
 
   it('the stock\'s screens may show and upload them', async () => {
-    const { csp } = await visit(STOCK, worker);
+    const { csp } = await visit(STOCK, member);
     expect(part(csp, 'img-src')).toContain('https://*.r2.cloudflarestorage.com');
     expect(part(csp, 'connect-src')).toContain('https://*.r2.cloudflarestorage.com');
   });
 
   it('a bucket behind its own address, when set', async () => {
     vi.stubEnv('IMS_PHOTO_ORIGIN', 'https://photos.example.com');
-    const { csp } = await visit(STOCK, worker);
+    const { csp } = await visit(STOCK, member);
     expect(part(csp, 'img-src')).toContain('https://photos.example.com');
     expect(part(csp, 'img-src')).not.toContain('r2.cloudflarestorage.com');
   });
 
   it('every page of ours may (the dashboard reaches its Stock tab without loading a new page)', async () => {
-    const { csp } = await visit('https://dashboard.floorbeat.in/overview', worker);
+    const { csp } = await visit('https://dashboard.floorbeat.in/overview', member);
     expect(part(csp, 'connect-src')).toContain('https://*.r2.cloudflarestorage.com');
     expect(part(csp, 'img-src')).toContain('https://*.r2.cloudflarestorage.com');
     // nothing looser: default-src stays our own
@@ -126,14 +128,14 @@ describe('the camera', () => {
   it('is allowed for the page itself on every page (QR codes, stock photos), and nothing else is', async () => {
     const pages = ['/ims/stock', '/ims/add', '/', '/overview', '/inbox'].map((p) => `https://dashboard.floorbeat.in${p}`);
     for (const url of [...pages, 'https://alerts.floorbeat.in/']) {
-      expect((await visit(url, worker)).policy, url).toBe('camera=(self), microphone=(), geolocation=(), browsing-topics=()');
+      expect((await visit(url, member)).policy, url).toBe('camera=(self), microphone=(), geolocation=(), browsing-topics=()');
     }
     // what a factory's own address still serves (its sign-up, signed out)
     expect((await visit('https://shree-tiles.floorbeat.in/signup')).policy).toBe('camera=(self), microphone=(), geolocation=(), browsing-topics=()');
   });
 
   it('the add screen is served from the IMS app inside', async () => {
-    expect(await visit('https://dashboard.floorbeat.in/ims/add', worker)).toMatchObject({ served: '/ims-app/add', to: null });
+    expect(await visit('https://dashboard.floorbeat.in/ims/add', member)).toMatchObject({ served: '/ims-app/add', to: null });
   });
 });
 
@@ -143,13 +145,13 @@ describe('the FloorBeat app\'s Stock (IMS as an app of its own inside it, 2026-1
   const part = (csp: string, name: string) => csp.split(';').map((p) => p.trim()).find((p) => p.startsWith(`${name} `)) ?? '';
 
   it('/ims… in the app is the IMS app\'s screens for the person\'s own factory, one sign-in for both', async () => {
-    expect(await visit(`${APP}/ims`, worker)).toMatchObject({ to: '/ims/stock', served: null });
-    expect(await visit(`${APP}/ims/stock?row=3`, worker)).toMatchObject({ served: '/ims-app/stock?row=3', to: null });
-    expect(await visit(`${APP}/ims/add`, worker)).toMatchObject({ served: '/ims-app/add', to: null });
+    expect(await visit(`${APP}/ims`, member)).toMatchObject({ to: '/ims/stock', served: null });
+    expect(await visit(`${APP}/ims/stock?row=3`, member)).toMatchObject({ served: '/ims-app/stock?row=3', to: null });
+    expect(await visit(`${APP}/ims/add`, member)).toMatchObject({ served: '/ims-app/add', to: null });
   });
 
   it('the home screen, opened first, already allows what Stock needs (the app moves there without a new page)', async () => {
-    const overview = await visit(`${APP}/`, worker);
+    const overview = await visit(`${APP}/`, member);
     expect(overview.policy).toContain('camera=(self)');
     expect(overview.policy).toContain('microphone=()');
     expect(part(overview.csp, 'connect-src')).toContain('https://*.r2.cloudflarestorage.com');

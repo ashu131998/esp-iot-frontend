@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PLAIN_LINKS_HEADER } from '@/lib/factory-links';
 import { APP_HOME, TILE_HREF, afterDashboardSignIn, staffAlertsHref, staffAppsHref, staffTileHref } from '@/lib/dashboard-app';
 import { STAFF_FACTORY_HEADER } from '@/lib/staff-factory';
+import { WORKER_HEADER } from '@/lib/worker-access';
 import { middleware } from '@/middleware';
 
 /**
@@ -42,6 +43,7 @@ async function visit(url: string, { role, factoryId = null, companyId = null, re
     // what the page is told: the header the middleware passes on, and whether the browser's own copy got through
     plain: res.headers.get(`x-middleware-request-${PLAIN_LINKS_HEADER}`),
     staffFactory: res.headers.get(`x-middleware-request-${STAFF_FACTORY_HEADER}`),
+    worker: res.headers.get(`x-middleware-request-${WORKER_HEADER}`),
     passed: (res.headers.get('x-middleware-override-headers') ?? '').split(','),
   };
 }
@@ -56,6 +58,9 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 const APP = 'https://dashboard.floorbeat.in';
+// somebody of the factory who has every app of it: its operator (its admin has the same, and the Team page besides)
+const member = { role: 'operator', factoryId: 'shree-mills' };
+// a worker: their alerts and the Team app, nothing else (the owner, 2026-12-24)
 const worker = { role: 'employee', factoryId: 'shree-mills' };
 const owner = { role: 'admin', factoryId: 'shree-mills' };
 const staff = { role: 'super_admin', factoryId: null };
@@ -83,68 +88,68 @@ describe('signed out', () => {
 
 describe('someone of a factory, signed in', () => {
   it('the app opens on its home screen of apps; the dashboard is their own factory at plain addresses, its links marked plain', async () => {
-    expect(await visit(`${APP}/`, worker)).toMatchObject({ status: 200, to: null, served: '/dashboard-app/home/shree-mills' });
-    expect((await visit(`${APP}/home`, worker)).to).toBe('/');   // an old link to the home screen
-    expect(await visit(`${APP}/overview`, worker)).toMatchObject({ status: 200, to: null, served: '/factories/shree-mills', plain: '1' });
-    expect((await visit(`${APP}/overview?from=2026-11-01`, worker)).served).toBe('/factories/shree-mills?from=2026-11-01');
-    expect((await visit(`${APP}/alerts`, worker)).served).toBe('/factories/shree-mills/alerts');
-    expect((await visit(`${APP}/machines/loom-3?from=2026-11-01`, worker)).served).toBe('/factories/shree-mills/machines/loom-3?from=2026-11-01');
-    expect((await visit(`${APP}/support`, worker)).served).toBe('/factories/shree-mills/support');
+    expect(await visit(`${APP}/`, member)).toMatchObject({ status: 200, to: null, served: '/dashboard-app/home/shree-mills' });
+    expect((await visit(`${APP}/home`, member)).to).toBe('/');   // an old link to the home screen
+    expect(await visit(`${APP}/overview`, member)).toMatchObject({ status: 200, to: null, served: '/factories/shree-mills', plain: '1' });
+    expect((await visit(`${APP}/overview?from=2026-11-01`, member)).served).toBe('/factories/shree-mills?from=2026-11-01');
+    expect((await visit(`${APP}/alerts`, member)).served).toBe('/factories/shree-mills/alerts');
+    expect((await visit(`${APP}/machines/loom-3?from=2026-11-01`, member)).served).toBe('/factories/shree-mills/machines/loom-3?from=2026-11-01');
+    expect((await visit(`${APP}/support`, member)).served).toBe('/factories/shree-mills/support');
   });
 
   it('a long address of their factory becomes the plain one; another factory\'s, a sign-in page or the console: home', async () => {
-    expect((await visit(`${APP}/factories/shree-mills/energy?x=1`, worker)).to).toBe('/energy?x=1');
-    expect((await visit(`${APP}/factories/Shree-Mills`, worker)).to).toBe('/overview');   // the overview's long address
-    expect((await visit(`${APP}/factories/other-mill/energy?x=1`, worker)).to).toBe('/');
-    expect((await visit(`${APP}/f/shree-mills/login`, worker)).to).toBe('/');
+    expect((await visit(`${APP}/factories/shree-mills/energy?x=1`, member)).to).toBe('/energy?x=1');
+    expect((await visit(`${APP}/factories/Shree-Mills`, member)).to).toBe('/overview');   // the overview's long address
+    expect((await visit(`${APP}/factories/other-mill/energy?x=1`, member)).to).toBe('/');
+    expect((await visit(`${APP}/f/shree-mills/login`, member)).to).toBe('/');
     for (const path of ['/login', '/signup', '/internal', '/internal/boards', '/dashboard-app/factories']) {
-      expect((await visit(`${APP}${path}`, worker)).to, path).toBe('/');
+      expect((await visit(`${APP}${path}`, member)).to, path).toBe('/');
     }
   });
 
   it('their alerts are the alerts app\'s screens, at /inbox', async () => {
-    expect((await visit(`${APP}/inbox`, worker)).served).toBe('/alerts-app');
-    expect((await visit(`${APP}/inbox/`, worker)).served).toMatch(/^\/alerts-app\/?$/);
-    expect((await visit(`${APP}/inbox/alerts`, worker)).served).toBe('/alerts-app');
-    expect((await visit(`${APP}/inbox/alerts/ntf-1`, worker)).served).toBe('/alerts-app/alerts/ntf-1');
-    expect((await visit(`${APP}/inbox/settings`, worker)).served).toBe('/alerts-app/settings');
-    expect((await visit(`${APP}/inbox/stops`, worker)).served).toBe('/alerts-app/stops');   // the Stop summary tab (2026-12-18)
+    expect((await visit(`${APP}/inbox`, member)).served).toBe('/alerts-app');
+    expect((await visit(`${APP}/inbox/`, member)).served).toMatch(/^\/alerts-app\/?$/);
+    expect((await visit(`${APP}/inbox/alerts`, member)).served).toBe('/alerts-app');
+    expect((await visit(`${APP}/inbox/alerts/ntf-1`, member)).served).toBe('/alerts-app/alerts/ntf-1');
+    expect((await visit(`${APP}/inbox/settings`, member)).served).toBe('/alerts-app/settings');
+    expect((await visit(`${APP}/inbox/stops`, member)).served).toBe('/alerts-app/stops');   // the Stop summary tab (2026-12-18)
     // their inner address is never shown here
-    expect((await visit(`${APP}/alerts-app/settings`, worker)).to).toBe('/inbox/settings');
-    expect((await visit(`${APP}/alerts-app`, worker)).to).toBe('/inbox');
+    expect((await visit(`${APP}/alerts-app/settings`, member)).to).toBe('/inbox/settings');
+    expect((await visit(`${APP}/alerts-app`, member)).to).toBe('/inbox');
     // the dashboard's own Alerts page stays the dashboard's
-    expect((await visit(`${APP}/alerts`, worker)).served).toBe('/factories/shree-mills/alerts');
+    expect((await visit(`${APP}/alerts`, member)).served).toBe('/factories/shree-mills/alerts');
   });
 
   it('their stock is an app of its own, the IMS app\'s screens, at /ims (2026-11-27: not inside the dashboard)', async () => {
-    expect(await visit(`${APP}/ims/stock`, worker)).toMatchObject({ status: 200, to: null, served: '/ims-app/stock', plain: null });
-    expect((await visit(`${APP}/ims/stock?row=R03`, worker)).served).toBe('/ims-app/stock?row=R03');
+    expect(await visit(`${APP}/ims/stock`, member)).toMatchObject({ status: 200, to: null, served: '/ims-app/stock', plain: null });
+    expect((await visit(`${APP}/ims/stock?row=R03`, member)).served).toBe('/ims-app/stock?row=R03');
     expect((await visit(`${APP}/ims/add`, owner)).served).toBe('/ims-app/add');
     // /ims opens on the stock; the IMS app's own home and sign-in are not this app's
-    expect((await visit(`${APP}/ims`, worker)).to).toBe('/ims/stock');
-    expect((await visit(`${APP}/ims/`, worker)).to).toMatch(/^\/ims\/stock\/?$/);   // the request's slash kept, as for /inbox/
-    expect((await visit(`${APP}/ims/login`, worker)).to).toBe('/');
+    expect((await visit(`${APP}/ims`, member)).to).toBe('/ims/stock');
+    expect((await visit(`${APP}/ims/`, member)).to).toMatch(/^\/ims\/stock\/?$/);   // the request's slash kept, as for /inbox/
+    expect((await visit(`${APP}/ims/login`, member)).to).toBe('/');
     // the inner address is never shown; a long one of their factory becomes the plain one
-    expect((await visit(`${APP}/ims-app/add`, worker)).to).toBe('/ims/add');
-    expect((await visit(`${APP}/ims-app`, worker)).to).toBe('/ims');
-    expect((await visit(`${APP}/factories/shree-mills/ims/stock`, worker)).to).toBe('/ims/stock');
+    expect((await visit(`${APP}/ims-app/add`, member)).to).toBe('/ims/add');
+    expect((await visit(`${APP}/ims-app`, member)).to).toBe('/ims');
+    expect((await visit(`${APP}/factories/shree-mills/ims/stock`, member)).to).toBe('/ims/stock');
     // signed out: the app's sign-in in place; our staff: no stock of their own here
     expect((await visit(`${APP}/ims/stock`)).served).toBe('/dashboard-app/login');
     expect((await visit(`${APP}/ims/stock`, staff)).to).toBe('/');
   });
 
   it('the Team app (attendance) is an app of its own too, at /attendance (2026-12-18)', async () => {
-    expect(await visit(`${APP}/attendance`, worker)).toMatchObject({ status: 200, to: null, served: '/attendance-app', plain: null, staffFactory: null });
-    expect((await visit(`${APP}/attendance/`, worker)).served).toMatch(/^\/attendance-app\/?$/);
+    expect(await visit(`${APP}/attendance`, member)).toMatchObject({ status: 200, to: null, served: '/attendance-app', plain: null, staffFactory: null });
+    expect((await visit(`${APP}/attendance/`, member)).served).toMatch(/^\/attendance-app\/?$/);
     expect((await visit(`${APP}/attendance/workers`, owner)).served).toBe('/attendance-app/workers');
     expect((await visit(`${APP}/attendance/workers/wkr-1a2b?month=2026-11`, owner)).served).toBe('/attendance-app/workers/wkr-1a2b?month=2026-11');
-    expect((await visit(`${APP}/attendance/to-fix`, worker)).served).toBe('/attendance-app/to-fix');
-    expect((await visit(`${APP}/attendance/month`, worker)).served).toBe('/attendance-app/month');
+    expect((await visit(`${APP}/attendance/to-fix`, member)).served).toBe('/attendance-app/to-fix');
+    expect((await visit(`${APP}/attendance/month`, member)).served).toBe('/attendance-app/month');
     // the inner address is never shown; a long one of their factory becomes the plain one
-    expect((await visit(`${APP}/attendance-app/workers`, worker)).to).toBe('/attendance/workers');
-    expect((await visit(`${APP}/attendance-app`, worker)).to).toBe('/attendance');
-    expect((await visit(`${APP}/factories/shree-mills/attendance/month`, worker)).to).toBe('/attendance/month');
-    expect((await visit(`${APP}/factories/other-mill/attendance`, worker)).to).toBe('/');
+    expect((await visit(`${APP}/attendance-app/workers`, member)).to).toBe('/attendance/workers');
+    expect((await visit(`${APP}/attendance-app`, member)).to).toBe('/attendance');
+    expect((await visit(`${APP}/factories/shree-mills/attendance/month`, member)).to).toBe('/attendance/month');
+    expect((await visit(`${APP}/factories/other-mill/attendance`, member)).to).toBe('/');
     // signed out: the app's sign-in in place; our staff: no factory of their own here
     expect((await visit(`${APP}/attendance`)).served).toBe('/dashboard-app/login');
     expect((await visit(`${APP}/attendance`, staff)).to).toBe('/');
@@ -159,7 +164,7 @@ describe('someone of a factory, signed in', () => {
   });
 
   it('the Team page is for its admins', async () => {
-    expect((await visit(`${APP}/team`, worker)).to).toBe('/');
+    expect((await visit(`${APP}/team`, member)).to).toBe('/');
     expect((await visit(`${APP}/team`, owner)).served).toBe('/factories/shree-mills/team');
   });
 
@@ -168,14 +173,81 @@ describe('someone of a factory, signed in', () => {
   });
 });
 
+describe('a worker\'s sign-in opens their alerts and the Team app, nothing else (the owner, 2026-12-24)', () => {
+  it('their home screen, their alerts, the Team app and their own devices', async () => {
+    expect(await visit(`${APP}/`, worker)).toMatchObject({ status: 200, to: null, served: '/dashboard-app/home/shree-mills' });
+    // the home screen is told it is a worker's, from the session itself (its tiles: their two apps)
+    const home = await visit(`${APP}/`, worker);
+    expect(home.passed).toContain(WORKER_HEADER);
+    expect(home.worker).toBe('1');
+    expect((await visit(`${APP}/inbox`, worker)).served).toBe('/alerts-app');
+    expect((await visit(`${APP}/inbox/alerts/ntf-1`, worker)).served).toBe('/alerts-app/alerts/ntf-1');
+    expect((await visit(`${APP}/inbox/settings`, worker)).served).toBe('/alerts-app/settings');
+    expect((await visit(`${APP}/attendance`, worker)).served).toBe('/attendance-app');
+    expect((await visit(`${APP}/attendance/workers/wkr-1a2b?month=2026-11`, worker)).served).toBe('/attendance-app/workers/wkr-1a2b?month=2026-11');
+    expect((await visit(`${APP}/devices`, worker)).served).toBe('/dashboard-app/devices');
+  });
+
+  it('every page of the dashboard leads to their home screen', async () => {
+    for (const path of [
+      '/overview', '/overview?from=2026-11-01', '/alerts', '/machines/loom-3', '/energy', '/results', '/support', '/support?ticket=tkt-1', '/team', '/wifi',
+      '/configuration', '/shift-reports', '/maintenance', '/cameras', '/some-page-to-come',
+    ]) {
+      expect(await visit(`${APP}${path}`, worker), path).toMatchObject({ status: 307, to: '/', served: null });
+    }
+  });
+
+  it('so does the stock', async () => {
+    for (const path of ['/ims', '/ims/', '/ims/stock', '/ims/stock?row=R03', '/ims/add', '/ims/login']) {
+      expect(await visit(`${APP}${path}`, worker), path).toMatchObject({ status: 307, served: null });
+      expect((await visit(`${APP}${path}`, worker)).to, path).toMatch(/^\/$/);
+    }
+  });
+
+  it('a long address of their factory becomes the plain one, which then leads home; their two apps stay where they are', async () => {
+    expect((await visit(`${APP}/factories/shree-mills/energy`, worker)).to).toBe('/energy');
+    expect((await visit(`${APP}/energy`, worker)).to).toBe('/');
+    expect((await visit(`${APP}/factories/shree-mills/ims/stock`, worker)).to).toBe('/ims/stock');
+    expect((await visit(`${APP}/ims/stock`, worker)).to).toBe('/');
+    expect((await visit(`${APP}/factories/shree-mills/attendance/month`, worker)).to).toBe('/attendance/month');
+    expect((await visit(`${APP}/attendance/month`, worker)).served).toBe('/attendance-app/month');
+    expect((await visit(`${APP}/factories/other-mill/energy`, worker)).to).toBe('/');
+  });
+
+  it('the plant cards of their two apps, and of no other', async () => {
+    expect((await visit(`${APP}/plants/alerts`, worker)).served).toBe('/dashboard-app/plants/alerts');
+    expect((await visit(`${APP}/plants/attendance`, worker)).served).toBe('/dashboard-app/plants/attendance');
+    expect((await visit(`${APP}/overall/attendance`, worker)).served).toBe('/dashboard-app/overall/attendance');
+    for (const path of ['/plants', '/plants/dashboard', '/plants/stock', '/overall', '/overall/dashboard', '/overall/stock']) {
+      expect((await visit(`${APP}${path}`, worker)).to, path).toBe('/');
+    }
+  });
+
+  it('nobody else is told so, and a browser cannot say it of itself', async () => {
+    for (const who of [member, owner, { role: 'super_admin' }]) expect((await visit(`${APP}/`, who)).worker, who.role).toBeNull();
+    const pretending = await visit(`${APP}/`, { ...owner, headers: { [WORKER_HEADER]: '1' } });
+    expect(pretending.worker).toBeNull();
+    expect(pretending.passed).not.toContain(WORKER_HEADER);   // the browser's own copy is dropped, not passed on
+  });
+
+  it('the factory\'s operator and its admin are not limited: every app, as before', async () => {
+    for (const who of [member, owner]) {
+      expect((await visit(`${APP}/overview`, who)).served, who.role).toBe('/factories/shree-mills');
+      expect((await visit(`${APP}/machines/loom-3`, who)).served).toBe('/factories/shree-mills/machines/loom-3');
+      expect((await visit(`${APP}/ims/stock`, who)).served).toBe('/ims-app/stock');
+      expect((await visit(`${APP}/plants/dashboard`, who)).served).toBe('/dashboard-app/plants/dashboard');
+    }
+  });
+});
+
 describe('the devices page (2026-12-18): every signed-in account at /devices', () => {
   it('a factory\'s people and our staff alike; signed out, the sign-in in place', async () => {
-    for (const who of [worker, owner, { role: 'super_admin' }, { role: 'internal_admin' }]) {
+    for (const who of [member, owner, { role: 'super_admin' }, { role: 'internal_admin' }]) {
       expect((await visit(`${APP}/devices`, who)).served, who.role).toBe('/dashboard-app/devices');
       expect((await visit(`${APP}/devices/`, who)).served).toMatch(/^\/dashboard-app\/devices\/?$/);
     }
     expect((await visit(`${APP}/devices`)).served).toBe('/dashboard-app/login');
-    expect((await visit(`${APP}/dashboard-app/devices`, worker)).to).toBe('/');   // its inner address is never shown
+    expect((await visit(`${APP}/dashboard-app/devices`, member)).to).toBe('/');   // its inner address is never shown
   });
 });
 
@@ -222,7 +294,7 @@ describe('our staff, a factory picked (2026-11-27: its list of apps next, on a c
     // the factory the browser names in a header of its own is never taken
     const forged = await visit(`${APP}/factories/shree-mills/attendance`, { ...staff, headers: { [STAFF_FACTORY_HEADER]: 'other-mill' } });
     expect(forged.staffFactory).toBe('shree-mills');
-    const asWorker = await visit(`${APP}/attendance`, { ...worker, headers: { [STAFF_FACTORY_HEADER]: 'other-mill' } });
+    const asWorker = await visit(`${APP}/attendance`, { ...member, headers: { [STAFF_FACTORY_HEADER]: 'other-mill' } });
     expect(asWorker.staffFactory).toBeNull();
   });
 
@@ -242,34 +314,34 @@ describe('our staff, a factory picked (2026-11-27: its list of apps next, on a c
     expect((await visit(`${APP}/factories/shree-mills/alerts`, staff)).to).toBe('/factories/shree-mills/inbox');
     expect((await visit(`${APP}/factories/shree-mills/alerts/`, staff)).to).toMatch(/^\/factories\/shree-mills\/inbox\/?$/);   // the request's slash kept
     // a factory's people: a long /inbox address of theirs is their own Alerts app
-    expect((await visit(`${APP}/factories/shree-mills/inbox`, worker)).to).toBe('/inbox');
+    expect((await visit(`${APP}/factories/shree-mills/inbox`, member)).to).toBe('/inbox');
   });
 
   it('the factory is named only by the middleware: never the browser\'s header, never for a factory\'s people', async () => {
     const forged = { headers: { [STAFF_FACTORY_HEADER]: 'other-mill' } };
-    const asWorker = await visit(`${APP}/ims/stock`, { ...worker, ...forged });
+    const asWorker = await visit(`${APP}/ims/stock`, { ...member, ...forged });
     expect(asWorker.staffFactory).toBeNull();
     expect(asWorker.passed).not.toContain(STAFF_FACTORY_HEADER);
     const asStaff = await visit(`${APP}/factories/shree-mills/ims/stock`, { ...staff, ...forged });
     expect(asStaff.staffFactory).toBe('shree-mills');
     expect((await visit(`${APP}/factories/shree-mills/energy`, { ...staff, ...forged })).passed).not.toContain(STAFF_FACTORY_HEADER);
     // a factory's people: their own factory's apps are at /, where our staff's address of them leads, at once
-    expect((await visit(`${APP}/factories/shree-mills/apps`, worker)).to).toBe('/');
+    expect((await visit(`${APP}/factories/shree-mills/apps`, member)).to).toBe('/');
     expect((await visit(`${APP}/factories/Shree-Mills/apps/`, owner)).to).toBe('/');
-    expect((await visit(`${APP}/factories/other-mill/apps`, worker)).to).toBe('/');
-    expect((await visit(`${APP}/apps`, worker)).to).toBe('/');
+    expect((await visit(`${APP}/factories/other-mill/apps`, member)).to).toBe('/');
+    expect((await visit(`${APP}/apps`, member)).to).toBe('/');
   });
 });
 
 describe('the app\'s address', () => {
   it('stage and a local run have their own', async () => {
     vi.stubEnv('FACTORY_HOST_SUFFIX', '.stage.floorbeat.in');
-    expect((await visit('https://dashboard.stage.floorbeat.in/alerts', worker)).served).toBe('/factories/shree-mills/alerts');
+    expect((await visit('https://dashboard.stage.floorbeat.in/alerts', member)).served).toBe('/factories/shree-mills/alerts');
     vi.stubEnv('FACTORY_HOST_SUFFIX', '');
     vi.stubEnv('DASHBOARD_APP_HOST', 'dashboard.localhost');
     vi.stubEnv('NODE_ENV', 'development');
-    expect((await visit('http://dashboard.localhost:3105/', worker)).served).toBe('/dashboard-app/home/shree-mills');
-    expect((await visit('http://dashboard.localhost:3105/overview', worker)).served).toBe('/factories/shree-mills');
+    expect((await visit('http://dashboard.localhost:3105/', member)).served).toBe('/dashboard-app/home/shree-mills');
+    expect((await visit('http://dashboard.localhost:3105/overview', member)).served).toBe('/factories/shree-mills');
   });
 
   it('only the middleware says where links are plain: the browser\'s own header is dropped everywhere', async () => {
@@ -281,13 +353,13 @@ describe('the app\'s address', () => {
     const asStaff = await visit(`${APP}/factories/shree-mills/energy`, { ...staff, ...sent });
     expect(asStaff.plain).toBeNull();
     expect(asStaff.passed).not.toContain(PLAIN_LINKS_HEADER);
-    expect((await visit(`${APP}/alerts`, worker)).passed).toContain(PLAIN_LINKS_HEADER);
+    expect((await visit(`${APP}/alerts`, member)).passed).toContain(PLAIN_LINKS_HEADER);
   });
 
   it('a factory\'s own address leads here (below); the alerts app is as it was', async () => {
-    expect((await visit('https://shree-mills.floorbeat.in/alerts', worker)).location).toBe(`${APP}/factories/shree-mills/alerts`);
-    expect((await visit(`${APP}/factories/shree-mills/alerts`, worker)).to).toBe('/alerts');
-    expect((await visit('https://alerts.floorbeat.in/', worker)).served).toBe('/alerts-app');
+    expect((await visit('https://shree-mills.floorbeat.in/alerts', member)).location).toBe(`${APP}/factories/shree-mills/alerts`);
+    expect((await visit(`${APP}/factories/shree-mills/alerts`, member)).to).toBe('/alerts');
+    expect((await visit('https://alerts.floorbeat.in/', member)).served).toBe('/alerts-app');
   });
 });
 
@@ -331,7 +403,7 @@ describe('every address but the staff console\'s leads into the app (2026-12-04)
   it('once signed in, the person\'s apps: a factory\'s people their own, our staff that factory\'s', async () => {
     // the sign-in, done, loads the address it was shown at (components/dashboard-app/login-form.tsx)
     expect(afterDashboardSignIn(null, '/factories/shree-mills/apps')).toBe('/factories/shree-mills/apps');
-    for (const who of [worker, owner]) {
+    for (const who of [member, owner]) {
       const r = await follow(`${MILL}/`, who);
       expect(r.hops.slice(1), who.role).toEqual([`${APP}/factories/shree-mills/apps`, `${APP}/`]);
       expect(r.served, who.role).toBe('/dashboard-app/home/shree-mills');
@@ -345,11 +417,11 @@ describe('every address but the staff console\'s leads into the app (2026-12-04)
   });
 
   it('a page of a factory\'s address is the same page in the app, query and all', async () => {
-    expect((await follow(`${MILL}/energy?from=2026-11-01`, worker)).served).toBe('/factories/shree-mills/energy?from=2026-11-01');
+    expect((await follow(`${MILL}/energy?from=2026-11-01`, member)).served).toBe('/factories/shree-mills/energy?from=2026-11-01');
     expect((await follow(`${MILL}/machines/loom-3`, owner)).served).toBe('/factories/shree-mills/machines/loom-3');
     expect((await follow(`${MILL}/results?month=2026-10`, owner)).served).toBe('/factories/shree-mills/results?month=2026-10');
     expect((await follow(`${MILL}/team`, owner)).served).toBe('/factories/shree-mills/team');
-    expect((await follow(`${MILL}/login?next=%2Fenergy`, worker)).served).toBe('/factories/shree-mills/energy');
+    expect((await follow(`${MILL}/login?next=%2Fenergy`, member)).served).toBe('/factories/shree-mills/energy');
     // our staff: that factory's own page of the dashboard
     const asStaff = await follow(`${MILL}/energy`, staff);
     expect(asStaff).toMatchObject({ status: 200, served: null });
@@ -359,15 +431,15 @@ describe('every address but the staff console\'s leads into the app (2026-12-04)
   });
 
   it('the stock app\'s address: Stock in the app', async () => {
-    expect((await follow('https://ims.floorbeat.in/stock?row=R03', worker)).served).toBe('/ims-app/stock?row=R03');
-    expect((await follow('https://ims.floorbeat.in/', worker)).served).toBe('/ims-app/stock');
-    expect((await follow('https://ims.floorbeat.in/add', worker)).served).toBe('/ims-app/add');
+    expect((await follow('https://ims.floorbeat.in/stock?row=R03', member)).served).toBe('/ims-app/stock?row=R03');
+    expect((await follow('https://ims.floorbeat.in/', member)).served).toBe('/ims-app/stock');
+    expect((await follow('https://ims.floorbeat.in/add', member)).served).toBe('/ims-app/add');
     expect((await follow('https://ims.floorbeat.in/login')).served).toBe('/dashboard-app/login');
   });
 
   it('old app.floorbeat.in links', async () => {
-    expect((await follow('https://app.floorbeat.in/f/shree-mills/login', worker)).served).toBe('/dashboard-app/home/shree-mills');
-    expect((await follow('https://app.floorbeat.in/factories/shree-mills/results?month=2026-10', worker)).served)
+    expect((await follow('https://app.floorbeat.in/f/shree-mills/login', member)).served).toBe('/dashboard-app/home/shree-mills');
+    expect((await follow('https://app.floorbeat.in/factories/shree-mills/results?month=2026-10', member)).served)
       .toBe('/factories/shree-mills/results?month=2026-10');
     expect((await follow('https://app.floorbeat.in/f/shree-mills/login', staff)).served).toBe('/dashboard-app/home/shree-mills');
   });
@@ -378,7 +450,7 @@ describe('every address but the staff console\'s leads into the app (2026-12-04)
     expect((await follow(`${MILL}/forgot-password`)).served).toBe('/f/shree-mills/forgot-password');
     expect(await follow(`${MILL}/reset-password?token=t`)).toMatchObject({ status: 200, served: null, hops: [`${MILL}/reset-password?token=t`] });
     expect((await visit(`${MILL}/internal`, staff)).status).toBe(404);
-    expect((await follow('https://alerts.floorbeat.in/', worker)).served).toBe('/alerts-app');
+    expect((await follow('https://alerts.floorbeat.in/', member)).served).toBe('/alerts-app');
     expect((await follow('https://alerts.floorbeat.in/')).served).toBe('/alerts-app/login');
     expect(await follow('https://ops.floorbeat.in/internal/login')).toMatchObject({ status: 200, hops: ['https://ops.floorbeat.in/internal/login'] });
     expect((await follow('https://ops.floorbeat.in/')).hops.at(-1)).toBe('https://ops.floorbeat.in/internal/login');
@@ -409,10 +481,10 @@ describe('every app opens as an app of its own, from the tiles\' own links', () 
   });
 
   it('a factory\'s people: their home screen; Alerts, Stock and the dashboard each their own', async () => {
-    expect((await visit(`${APP}${APP_HOME}`, worker)).served).toBe('/dashboard-app/home/shree-mills');
-    expect((await visit(`${APP}${TILE_HREF.alerts}`, worker)).served).toBe('/alerts-app');
-    expect((await visit(`${APP}${TILE_HREF.stock}`, worker)).served).toBe('/ims-app/stock');
-    expect((await visit(`${APP}${TILE_HREF.dashboard}`, worker)).served).toBe('/factories/shree-mills');
+    expect((await visit(`${APP}${APP_HOME}`, member)).served).toBe('/dashboard-app/home/shree-mills');
+    expect((await visit(`${APP}${TILE_HREF.alerts}`, member)).served).toBe('/alerts-app');
+    expect((await visit(`${APP}${TILE_HREF.stock}`, member)).served).toBe('/ims-app/stock');
+    expect((await visit(`${APP}${TILE_HREF.dashboard}`, member)).served).toBe('/factories/shree-mills');
   });
 });
 

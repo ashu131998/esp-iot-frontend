@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   afterDashboardSignIn, alertsSettingsUrl, APP_HOME, APP_OVERVIEW, appTiles, DASHBOARD_ANDROID_APP_ID, DASHBOARD_APK_URL, DASHBOARD_APP_NAME, homeTarget,
-  INBOX_BASE, INBOX_SETTINGS, inboxHref, staffAlertsHref, staffAppsHref, staffTileHref, staffTiles, TILE_HREF,
+  INBOX_BASE, INBOX_SETTINGS, inboxHref, staffAlertsHref, staffAppsHref, staffTileHref, staffTiles, TILE_HREF, tilesFor,
 } from '@/lib/dashboard-app';
 import { imsFactoryOf } from '@/lib/staff-factory';
 import { RESERVED_SUBDOMAINS, dashboardAppHost, isAlertsAppHost, isDashboardAppHost, isFactorySubdomain } from '@/lib/hosts';
@@ -113,6 +113,18 @@ describe('the home screen of apps (one app: alerts, dashboard, stock)', () => {
     expect(appTiles(null)).toEqual(['alerts', 'dashboard']);
     expect(appTiles({ alerts_app: false, ims: true })).toEqual(['dashboard', 'stock']);
     expect(appTiles({ alerts_app: false, ims: false })).toEqual(['dashboard']);
+  });
+
+  it('a worker gets their alerts and the Team app, where the factory has them: never the dashboard, never the stock (the owner, 2026-12-24)', () => {
+    const all = appTiles({ ims: true, attendance: true });
+    expect(all).toEqual(['alerts', 'dashboard', 'stock', 'attendance']);
+    expect(tilesFor(all, 'employee')).toEqual(['alerts', 'attendance']);
+    expect(tilesFor(appTiles({}), 'employee')).toEqual(['alerts']);                              // no Team app at this factory: one app, opened straight away
+    expect(tilesFor(appTiles({ alerts_app: false, attendance: true }), 'employee')).toEqual(['attendance']);
+    expect(tilesFor(appTiles({ alerts_app: false, ims: true }), 'employee')).toEqual([]);         // nothing of theirs is on
+    // everybody else gets every tile: the factory's admin, its operator, and whoever the role is not known of
+    for (const role of ['admin', 'operator', 'super_admin', undefined, null]) expect(tilesFor(all, role)).toEqual(all);
+    expect(tilesFor(all, 'admin')).not.toBe(all);                                                // a list of its own
   });
 
   it('a fourth tile, the Team app, only where our staff switched attendance on for the factory (2026-12-18)', () => {

@@ -2,6 +2,7 @@ import type { Messages } from '../../translate';
 
 /** Hindi for the menu: page names (lib/display.ts FACTORY_PAGES), phone bar short names, the shell. */
 export const nav: Messages = {
+  'No app is switched on for you here yet. Ask your factory\'s admin.': 'यहाँ अभी आपके लिए कोई ऐप चालू नहीं है। अपनी फैक्ट्री के एडमिन से पूछें।',
   'Overview': 'सारांश',
   'Results': 'नतीजे',
   'Status Timeline': 'स्थिति समयरेखा',

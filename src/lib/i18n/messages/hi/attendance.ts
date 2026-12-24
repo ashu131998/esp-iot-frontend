@@ -124,6 +124,7 @@ export const attendance: Messages = {
   'Nobody is on leave today': 'आज कोई छुट्टी पर नहीं है',
   'Nobody is on leave today.': 'आज कोई छुट्टी पर नहीं है।',
   'Nobody on leave is sent a reminder, or listed as not come.': 'छुट्टी वाले को न रिमाइंडर जाता है, न वह "नहीं आए" में गिना जाता है।',
+  'None on a shift under 6 hours: punch alerts are at least 3 hours apart.': '6 घंटे से छोटी शिफ्ट में नहीं: पंच के अलर्ट में कम से कम 3 घंटे का अंतर होता है।',
   'Not present': 'हाज़िर नहीं',
   'Not present at {time}': '{time} पर हाज़िर नहीं',
   'Not present {count} time': '{count} बार हाज़िर नहीं',

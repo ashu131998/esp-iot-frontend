@@ -25,7 +25,7 @@ import { TBody, TD, TH, THead, TR } from '@/components/ui/table';
 import { api } from '@/lib/api';
 import {
   NO_FILTER, PASSWORD_MIN, attendanceKeys, canRegisterFinger, departmentsOf, detailsFormOf, detailsValid, filterWorkers, fingerCounts,
-  fingerNote, fingerNumber, hasSimulatedTerminal, isActive, newWorkerBody, operatorLoginValid, phoneNote, phoneNotes, retryAttendance,
+  fingerNumber, fingersBeingRemoved, hasSimulatedTerminal, isActive, newWorkerBody, operatorLoginValid, phoneNote, phoneNotes, retryAttendance,
   rolesOf, shiftMark, shiftsInUse, validFilter, type AppRole, type AttendanceWorkers, type DetailsForm, type ShiftDayRange, type TeamShift,
   type TeamWorker, type Terminal, type WorkerFilter, type WorkerFinger,
 } from '@/lib/attendance';
@@ -63,8 +63,8 @@ type Open =
  * at the top.
  *
  * What matters first, the rest one tap away (the owner, 2026-12-24: "dont show all data at once", "only show
- * important data first"): a row says of a worker's fingers only what is still to be done (none registered, one
- * being removed; the rest is in their sheet), the list comes twenty at a time, filters keep one shift or one
+ * important data first"): a row's fingerprint says whether a finger is registered, and its words only that one is
+ * being removed (the rest is in their sheet), the list comes twenty at a time, filters keep one shift or one
  * department ("add filters to filter workers based on department/shift"), and those who left the factory are
  * folded away under one line. Last, for the admins, the reminder to punch (components/attendance-app/reminder.tsx):
  * while it is on, a worker who would get it but for their mobile number says so on their row.
@@ -249,9 +249,10 @@ function FingerMark({ registered }: { registered: boolean }) {
 }
 
 /**
- * A worker's row: their name and code; their shift (its sun or moon), profile and department; of their fingers only
- * what is still to be done (lib/attendance.ts fingerNote: the dot is green once one is registered, the count is in
- * their sheet). Tapping it opens their month. Beside it a button that calls them, and "Manage" for admins.
+ * A worker's row: their fingerprint (green: a finger registered; struck through: none), name and code; their shift
+ * (its sun or moon), profile and department; of their fingers in words only what the fingerprint cannot say, that
+ * one is being removed (the owner, 2026-12-24: "no more need to show no finger registered?"; the count is in their
+ * sheet). Tapping it opens their month. Beside it a button that calls them, and "Manage" for admins.
  */
 function WorkerRow({ worker, shifts, href, noPhone = NOBODY, onManage }: {
   worker: TeamWorker;
@@ -263,7 +264,7 @@ function WorkerRow({ worker, shifts, href, noPhone = NOBODY, onManage }: {
   const { t, tn } = useT();
   const gone = !isActive(worker);
   const { registered } = fingerCounts(worker);
-  const note = gone ? null : fingerNote(worker);
+  const removing = gone ? 0 : fingersBeingRemoved(worker);
   const phone = gone ? null : phoneNote(worker, noPhone);
   return (
     <div className={cn('flex items-center gap-2', (onManage || telHref(worker.phone)) && 'pr-3', gone && 'opacity-60')} data-worker={worker.worker_id}>
@@ -277,11 +278,7 @@ function WorkerRow({ worker, shifts, href, noPhone = NOBODY, onManage }: {
             {worker.employee_code && <span className="ml-2 text-sm font-normal text-muted">{worker.employee_code}</span>}
           </p>
           <DetailsLine worker={worker} shifts={shifts} className="text-sm" />
-          {note && (
-            <p className="text-sm text-amber-700" data-finger-note={note.kind}>
-              {note.kind === 'none' ? t('No finger registered') : tn(note.removing, '{count} being removed', '{count} being removed')}
-            </p>
-          )}
+          {removing > 0 && <p className="text-sm text-amber-700" data-finger-note="removing">{tn(removing, '{count} being removed', '{count} being removed')}</p>}
           {phone && <p className="text-sm text-amber-700" data-phone-note={phone}>{phone === 'none' ? t('No mobile number') : t('Check the mobile number')}</p>}
         </div>
         <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" aria-hidden="true" />
@@ -296,8 +293,7 @@ function WorkerRow({ worker, shifts, href, noPhone = NOBODY, onManage }: {
 
 /**
  * The workers on a computer, as the dashboard's lists are there: a table, one worker a line (the owner, 2026-12-24:
- * "make better ui similar to dashboard"). Their fingerprint and name (with what is still to be done of their fingers
- * under it), their shift's sun or moon, profile, department, mobile number, and "Manage" for those who manage them.
+ * "make better ui similar to dashboard"). Their fingerprint and name (with, under it, a finger being removed), their shift's sun or moon, profile, department, mobile number, and "Manage" for those who manage them.
  * A name opens their month. Those who left the factory are greyed, their grey dot in place of the fingerprint.
  */
 function WorkerTable({ workers, shifts, base, noPhone, listKey, onManage }: {
@@ -327,7 +323,7 @@ function WorkerTable({ workers, shifts, base, noPhone, listKey, onManage }: {
         {workers.map((worker) => {
           const gone = !isActive(worker);
           const { registered } = fingerCounts(worker);
-          const note = gone ? null : fingerNote(worker);
+          const removing = gone ? 0 : fingersBeingRemoved(worker);
           const phone = gone ? null : phoneNote(worker, noPhone);
           const mark = shiftMark(shifts, worker.shift_id);
           const tel = telHref(worker.phone);
@@ -344,11 +340,7 @@ function WorkerTable({ workers, shifts, base, noPhone, listKey, onManage }: {
                     </AppLink>
                     {worker.employee_code && <span className="ml-2 whitespace-nowrap text-xs text-muted">{worker.employee_code}</span>}
                     {gone && <p className="text-xs text-muted">{t('Left the factory')}</p>}
-                    {note && (
-                      <p className="text-xs text-amber-700" data-finger-note={note.kind}>
-                        {note.kind === 'none' ? t('No finger registered') : tn(note.removing, '{count} being removed', '{count} being removed')}
-                      </p>
-                    )}
+                    {removing > 0 && <p className="text-xs text-amber-700" data-finger-note="removing">{tn(removing, '{count} being removed', '{count} being removed')}</p>}
                   </div>
                 </div>
               </TD>

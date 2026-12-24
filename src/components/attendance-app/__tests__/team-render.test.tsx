@@ -722,11 +722,13 @@ describe('Workers', () => {
     expect(html).not.toContain('Call Ravi');
   });
 
-  it('only what matters on a row (the owner, 2026-12-24): of a worker\'s fingers, what is still to be done; nothing while all is well', () => {
+  it('only what matters on a row (the owner, 2026-12-24): of a worker\'s fingers, in words only one being removed; nothing while all is well', () => {
     const html = screen();
     const rows = rowsOf(html);
     expect(rows.map((r) => r.id)).toEqual(['gita', 'ravi', 'sita']);
-    expect(rows[0].html).toMatch(/data-finger-note="none">No finger registered</);
+    // none registered: the struck fingerprint alone, no words besides (the owner: "no more need to show no finger registered?")
+    expect(rows[0].html).not.toContain('data-finger-note');
+    expect(textOf(rows[0].html)).not.toContain('No finger registered');
     expect(rows[1].html).not.toContain('data-finger-note');      // a finger registered: the green fingerprint says it
     expect(rows[1].html).toContain('E-7');
     expect(rows[2].html).toMatch(/data-finger-note="removing">1 being removed</);
@@ -1129,7 +1131,7 @@ describe('Workers', () => {
 
   it('in Hindi', () => {
     const html = screen(workers(), hi);
-    expect(html).toContain(hi['No finger registered']);
+    expect(html).toContain(`aria-label="${hi['No finger registered']}"`);   // the struck fingerprint's words, for a screen reader
     expect(html).toContain(hi['Add a worker']);
     expect(html).toContain(`>${hi.All}</button>`);
     expect(html).toContain(`>${hi.Active}</button>`);
@@ -1497,7 +1499,7 @@ describe('presence punches (the owner, 2026-12-24: "multiple punces within shift
     missed: [...html.matchAll(/<span class="[^"]*" data-presence-missed="[^"]*" aria-label="([^"]*)">/g)].map((m) => m[1]),
     open: /data-presence-open="[^"]*"[^>]*>([^<]*)</.exec(html)?.[1] ?? null,
   });
-  const TWELVE = { hours: [1, 2, 3, 4, 5, 6], half_minutes: 360 };
+  const TWELVE = { hours: [3, 4, 5, 6], half_minutes: 360, asked: true };
 
   describe('on a row', () => {
     it('a tick with how many were made, a cross with the time of each one missed, "Punch due" while one is open', () => {
@@ -1607,10 +1609,10 @@ describe('presence punches (the owner, 2026-12-24: "multiple punces within shift
     const LABEL = 'Punch alert';
     const field = (w: TeamWorker, messages: Record<string, string> | null = null, locale: 'en' | 'hi' | 'gu' = messages ? 'hi' : 'en') => render(<PunchAlertField worker={w} />, () => {}, messages, locale);
 
-    it('every 1 hour up to every half shift, and everybody starts on half their shift', () => {
+    it('every 3 hours up to every half shift (the owner: "punch will be minimum 3 hour"), and everybody starts on half their shift', () => {
       const html = field(worker({ shift_id: 'A', check_every_h: null, check_choices: TWELVE }));
       expect(optionsOf(html, LABEL)).toEqual([
-        ['1', 'Every 1 hour', false], ['2', 'Every 2 hours', false], ['3', 'Every 3 hours', false], ['4', 'Every 4 hours', false], ['5', 'Every 5 hours', false],
+        ['3', 'Every 3 hours', false], ['4', 'Every 4 hours', false], ['5', 'Every 5 hours', false],
         ['', 'Every 6 hours (half the shift)', true],
       ]);
       expect(textOf(html)).toContain('Punch alert');
@@ -1618,35 +1620,43 @@ describe('presence punches (the owner, 2026-12-24: "multiple punces within shift
     });
 
     it('a worker\'s own hours are the ones chosen', () => {
-      expect(chosenOf(field(worker({ check_every_h: 2, check_choices: TWELVE })), LABEL)).toBe('Every 2 hours');
+      expect(chosenOf(field(worker({ check_every_h: 4, check_choices: TWELVE })), LABEL)).toBe('Every 4 hours');
       expect(chosenOf(field(worker({ check_every_h: 6, check_choices: TWELVE })), LABEL)).toBe('Every 6 hours (half the shift)');
     });
 
+    it('a shift under six hours has none: said in words, nothing to pick', () => {
+      const html = field(worker({ check_every_h: null, check_choices: { hours: [], half_minutes: 150, asked: false } }));
+      expect(html).toContain('data-punch-alert="none"');
+      expect(html).not.toContain('<select');
+      expect(textOf(html)).toContain('None on a shift under 6 hours: punch alerts are at least 3 hours apart.');
+      expect(textOf(field(worker({ check_choices: { hours: [], half_minutes: 150, asked: false } }), hi))).toContain(hi['None on a shift under 6 hours: punch alerts are at least 3 hours apart.']);
+    });
+
     it('a shift whose half is not a whole hour; a worker on no shift', () => {
-      const nine = field(worker({ check_every_h: null, check_choices: { hours: [1, 2, 3, 4], half_minutes: 270 } }));
-      expect(optionsOf(nine, LABEL).map((o) => o[1])).toEqual(['Every 1 hour', 'Every 2 hours', 'Every 3 hours', 'Every 4 hours', 'Every 4 h 30 m (half the shift)']);
-      const none = field(worker({ check_every_h: 8, check_choices: { hours: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], half_minutes: null } }));
-      expect(optionsOf(none, LABEL)).toHaveLength(13);
-      expect(optionsOf(none, LABEL)[12]).toEqual(['', 'Every half shift', false]);
+      const nine = field(worker({ check_every_h: null, check_choices: { hours: [3, 4], half_minutes: 270, asked: true } }));
+      expect(optionsOf(nine, LABEL).map((o) => o[1])).toEqual(['Every 3 hours', 'Every 4 hours', 'Every 4 h 30 m (half the shift)']);
+      const none = field(worker({ check_every_h: 8, check_choices: { hours: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12], half_minutes: null, asked: true } }));
+      expect(optionsOf(none, LABEL)).toHaveLength(11);
+      expect(optionsOf(none, LABEL)[10]).toEqual(['', 'Every half shift', false]);
       expect(chosenOf(none, LABEL)).toBe('Every 8 hours');
     });
 
     it('in Hindi and Gujarati', () => {
-      const w = worker({ check_every_h: 2, check_choices: TWELVE });
+      const w = worker({ check_every_h: 4, check_choices: TWELVE });
       const inHindi = field(w, hi);
-      expect(optionsOf(inHindi, 'पंच का अलर्ट').map((o) => o[1])).toEqual(['हर 1 घंटे', 'हर 2 घंटे', 'हर 3 घंटे', 'हर 4 घंटे', 'हर 5 घंटे', 'हर 6 घंटे (आधी शिफ्ट)']);
-      expect(chosenOf(inHindi, 'पंच का अलर्ट')).toBe('हर 2 घंटे');
+      expect(optionsOf(inHindi, 'पंच का अलर्ट').map((o) => o[1])).toEqual(['हर 3 घंटे', 'हर 4 घंटे', 'हर 5 घंटे', 'हर 6 घंटे (आधी शिफ्ट)']);
+      expect(chosenOf(inHindi, 'पंच का अलर्ट')).toBe('हर 4 घंटे');
       const inGujarati = field(w, gu, 'gu');
-      expect(optionsOf(inGujarati, 'પંચનો એલર્ટ').map((o) => o[1])).toEqual(['દર 1 કલાકે', 'દર 2 કલાકે', 'દર 3 કલાકે', 'દર 4 કલાકે', 'દર 5 કલાકે', 'દર 6 કલાકે (અડધી શિફ્ટ)']);
+      expect(optionsOf(inGujarati, 'પંચનો એલર્ટ').map((o) => o[1])).toEqual(['દર 3 કલાકે', 'દર 4 કલાકે', 'દર 5 કલાકે', 'દર 6 કલાકે (અડધી શિફ્ટ)']);
     });
 
     it('is in a worker\'s sheet where the factory has presence punches: for its admin and for its operator', () => {
-      const w = worker({ shift_id: 'A', check_every_h: 1, check_choices: TWELVE });
+      const w = worker({ shift_id: 'A', check_every_h: 3, check_choices: TWELVE });
       const sheetOf = (presence: boolean, who: TeamWorker = w) => render(
         <ManageWorkerSheet worker={who} shifts={SHIFTS} presence={presence} simulated={false} onEdit={noop} onRegister={noop} onClose={noop} />,
       );
-      expect(chosenOf(sheetOf(true), LABEL)).toBe('Every 1 hour');
-      expect(chosenOf(asOperator(() => sheetOf(true)), LABEL)).toBe('Every 1 hour');
+      expect(chosenOf(sheetOf(true), LABEL)).toBe('Every 3 hours');
+      expect(chosenOf(asOperator(() => sheetOf(true)), LABEL)).toBe('Every 3 hours');
       // a factory with none: nothing to set, so nothing is asked
       expect(sheetOf(false)).not.toContain('data-punch-alert');
       expect(render(<ManageWorkerSheet worker={w} shifts={SHIFTS} simulated={false} onEdit={noop} onRegister={noop} onClose={noop} />)).not.toContain('data-punch-alert');
@@ -1870,10 +1880,10 @@ describe('a worker\'s month', () => {
 });
 
 describe('a worker\'s own page: the Manage tab (the owner, 2026-12-24: "i want manage tab in worker profile itself, as easy as possible")', () => {
-  const TWELVE = { hours: [1, 2, 3, 4, 5, 6], half_minutes: 360 };
+  const TWELVE = { hours: [3, 4, 5, 6], half_minutes: 360, asked: true };
   const list = (over: Partial<AttendanceWorkers> = {}) => workers({
     shifts: SHIFTS, shift_days: { from: '2026-12-17', to: '2027-02-16' }, checks: { minutes: 15, live: true },
-    workers: [worker({ shift_id: 'A', check_every_h: 2, check_choices: TWELVE }), worker({ worker_id: 'sita', name: 'Sita', place: 1 })],
+    workers: [worker({ shift_id: 'A', check_every_h: 4, check_choices: TWELVE }), worker({ worker_id: 'sita', name: 'Sita', place: 1 })],
     ...over,
   });
   const page = (search = '', seedList: AttendanceWorkers | null = list(), messages: Record<string, string> | null = null) => {
@@ -1904,7 +1914,7 @@ describe('a worker\'s own page: the Manage tab (the owner, 2026-12-24: "i want m
     expect(html).not.toMatch(/<div data-sheet="Ravi"/);                      // drawn in place, not in a sheet
     expect(html).toContain('data-details-block');
     expect(html).toContain('data-punch-alert');
-    expect(chosenOf(html, 'Punch alert')).toBe('Every 2 hours');
+    expect(chosenOf(html, 'Punch alert')).toBe('Every 4 hours');
     expect(textOf(html)).toContain('Register a finger');
     expect(textOf(html)).toContain('Mark as left');
     // the order on the page: details, then the punch alert, then the fingers
@@ -2107,7 +2117,7 @@ describe('on a computer (the owner, 2026-12-24: "for laptop/desktop, make better
       const html = table();
       expect(headsOf(html)).toEqual(['Worker', 'Shift', 'Role', 'Department', 'Phone', '[Manage]']);
       expect(linesOf(html, 'data-worker-table-row')).toEqual([
-        ['GitaNo finger registered', '', 'operator', 'Cutting', '+91 98765 43210', 'Manage'],
+        ['Gita', '', 'operator', 'Cutting', '+91 98765 43210', 'Manage'],
         ['RaviE-7', '', 'Machine Operator', '—', '—', 'Manage'],
       ]);
       expect(html.match(/data-worker="/g)).toHaveLength(2);               // no phone rows besides

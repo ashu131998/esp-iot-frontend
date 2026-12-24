@@ -272,14 +272,30 @@ export interface PresencePunch {
 export interface PresenceSetting { minutes: number; live: boolean }
 
 /** How often a worker can be asked: every whole number of these hours, or half their shift (`half_minutes`; null: on no shift). */
-export interface CheckChoices { hours: number[]; half_minutes: number | null }
+export interface CheckChoices {
+  hours: number[];
+  half_minutes: number | null;
+  /** false: the shift is too short for any (half of it is under three hours; the owner, 2026-12-24: "punch will be minimum 3 hour"). */
+  asked?: boolean;
+}
 
 /** The factory's presence punches as our staff console reads and sets them. */
 export interface PresenceChecks {
   factory_id: string;
   /** The minutes a worker gets for one; 0: the factory has none. */
   minutes: number;
-  /** Whether a WhatsApp message asks for each. */
+  /**
+   * The WhatsApp reminder's minutes ahead of each (0: none; the owner, 2026-12-24: "mention before 15/20/30 min in the
+   * whatsapp message"): the presence punch opens when it goes. Left out by a server from before (then `alert`).
+   */
+  remind_min?: number;
+  /** 0 and the reminder's choices. */
+  remind_choices?: number[];
+  /** Every terminal opens a presence punch as early as its reminder (firmware 2.11.1): a reminder chosen goes. */
+  remind_ready?: boolean;
+  /** How long before it is due a presence punch opens at the terminals, in seconds. */
+  early_s?: number;
+  /** Whether a WhatsApp message asks for each (what a server said before the reminder had minutes). */
   alert: boolean;
   minutes_choices: number[];
   /** The minutes a factory has where our super admin set none. */
@@ -288,11 +304,33 @@ export interface PresenceChecks {
   available: boolean;
   /** Switched on, and every terminal of the factory has taken them as they stand. */
   live: boolean;
-  terminals: { board_id: string; fw: string | null; knows: boolean; in_step: boolean }[];
+  /** `opens_early`: its firmware opens a presence punch when the reminder goes (2.11.1). */
+  terminals: { board_id: string; fw: string | null; knows: boolean; opens_early?: boolean; in_step: boolean }[];
   whatsapp: { available: boolean; template: string };
   /** Why they cannot be switched on now; null: they can. */
   refusal: string | null;
   last: { due_at: string; sent: number; failed: number; error: string | null } | null;
+}
+
+/** The reminder's minutes as a server says them: a server from before the reminder had minutes said only on (15) or off. */
+export function remindMinutes(checks: Pick<PresenceChecks, 'remind_min' | 'alert'>): number {
+  return checks.remind_min ?? (checks.alert ? 15 : 0);
+}
+
+/** A minute of the day as people say it: 830 → "1:50 pm". */
+function clockOf(minuteOfDay: number): string {
+  const m = ((minuteOfDay % 1440) + 1440) % 1440;
+  const hour = Math.floor(m / 60);
+  return `${hour % 12 === 0 ? 12 : hour % 12}:${String(m % 60).padStart(2, '0')} ${hour < 12 ? 'am' : 'pm'}`;
+}
+
+/**
+ * The console's example of one presence punch with these settings, due at 2:00 pm: when its reminder goes (and it
+ * opens), and until when a touch counts (`minutes` after it is due). With no reminder it opens two minutes early.
+ */
+export function presenceWindow(remindMin: number, minutes: number): { due: string; opens: string; closes: string } {
+  const due = 14 * 60;
+  return { due: clockOf(due), opens: clockOf(due - (remindMin > 0 ? remindMin : 2)), closes: clockOf(due + minutes) };
 }
 
 /** What the "punch alert" select holds for "half the shift": no hours of the worker's own. Everybody starts on it. */
@@ -1052,14 +1090,12 @@ export function fingerCounts(worker: Pick<TeamWorker, 'fingers'>): { registered:
 }
 
 /**
- * What a worker's row says of their fingers: nothing while all is well (the row's dot is green), only what is
- * still to be done (the owner, 2026-12-24: "only show important data first"). none: no finger registered yet;
- * removing: one is on its way off the terminal.
+ * What a worker's row says of their fingers in words: how many are on their way off the terminal (0: nothing). That
+ * none is registered is the row's struck fingerprint alone (the owner, 2026-12-24: "no more need to show no finger
+ * registered?"), and all being well says nothing (the owner: "only show important data first").
  */
-export function fingerNote(worker: Pick<TeamWorker, 'fingers'>): { kind: 'none' } | { kind: 'removing'; removing: number } | null {
-  const { registered, removing } = fingerCounts(worker);
-  if (removing > 0) return { kind: 'removing', removing };
-  return registered === 0 ? { kind: 'none' } : null;
+export function fingersBeingRemoved(worker: Pick<TeamWorker, 'fingers'>): number {
+  return fingerCounts(worker).removing;
 }
 
 /** A worker gets two fingers: one more can be registered while they work here and have fewer than two on the terminal. */

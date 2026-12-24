@@ -37,8 +37,10 @@ const textOf = (html: string) => html.replace(/<[^>]+>/g, '');
 /** The minutes buttons: [minutes, words, chosen, off]. */
 const minutesOf = (html: string) => [...html.matchAll(/<button type="button" aria-pressed="(true|false)" data-presence-minutes="(\d+)"( disabled="")?[^>]*>([^<]*)<\/button>/g)]
   .map((m) => [Number(m[2]), m[4], m[1] === 'true', Boolean(m[3])]);
-/** The message's tick box as drawn (its tag), whatever order its attributes come in. */
-const alertBox = (html: string) => /<input[^>]*data-presence-alert[^>]*>/.exec(html)?.[0] ?? '';
+/** The reminder's buttons: [minutes, words, chosen, off]. */
+const remindOf = (html: string) => [...html.matchAll(/<button type="button" aria-pressed="(true|false)" data-presence-remind-choice="(\d+)"( disabled="")?[^>]*>([^<]*)<\/button>/g)]
+  .map((m) => [Number(m[2]), m[4], m[1] === 'true', Boolean(m[3])]);
+const windowOf = (html: string) => textOf(/<p class="[^"]*" data-presence-window="true">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? '');
 const asOtherStaff = (draw: () => string) => {
   auth.isSuperAdmin = false;
   try {
@@ -57,7 +59,10 @@ describe('the presence punches card', () => {
     ]);
     expect(html).toContain('data-presence-state="waiting"');                 // on, not taken by the terminal yet
     expect(textOf(html)).toContain('On, not at the terminal yet');
-    expect(alertBox(html)).not.toContain('checked');                         // the message is off until switched on
+    // no reminder until one is chosen: Off, 15, 20 or 30 minutes before; with none, a punch opens two minutes early
+    expect(remindOf(html)).toEqual([[0, 'Off', true, false], [15, '15 min before', false, false], [20, '20 min before', false, false], [30, '30 min before', false, false]]);
+    expect(windowOf(html)).toBe('No message. For one due at 2:00 pm, a touch from 1:58 pm to 2:15 pm counts.');
+    expect(textOf(html)).not.toContain('floorbeat_punch_alert');
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save<\/button>/);     // nothing changed yet
     expect(textOf(html)).toContain('On for every factory unless switched off here');
     expect(textOf(html)).toContain('hours never change');
@@ -75,15 +80,18 @@ describe('the presence punches card', () => {
     expect(textOf(html)).toContain('2.10.3-base: needs 2.11.0 or later');
   });
 
-  it('with the message, at work: the message ticked, each terminal\'s part in it, the last message and why one was not sent', () => {
+  it('a reminder 20 minutes ahead, at work: the punch opens with it (the owner: "window starts at the time of 15/20/30"), the last message and why one was not sent', () => {
     const html = card(checks({
-      alert: true, live: true, terminals: [{ board_id: 'revb-371f98', fw: '2.11.0-base', knows: true, in_step: true }],
+      remind_min: 20, remind_choices: [0, 15, 20, 30], remind_ready: true, early_s: 1200, alert: true, live: true,
+      terminals: [{ board_id: 'revb-371f98', fw: '2.11.1-base', knows: true, opens_early: true, in_step: true }],
       last: { due_at: '2026-12-18T08:30:00.000Z', sent: 12, failed: 1, error: 'not a WhatsApp number' },
     }));
-    expect(alertBox(html)).toContain('checked=""');
+    expect(remindOf(html).find((r) => r[2])).toEqual([20, '20 min before', true, false]);
+    expect(windowOf(html)).toBe('The punch opens when the reminder goes. For one due at 2:00 pm: the message at 1:40 pm, and a touch from 1:40 pm to 2:15 pm counts.');
+    expect(html).not.toContain('data-presence-remind-waiting');
     expect(html).toContain('data-presence-state="live"');
     expect(textOf(html)).toContain('At work');
-    expect(textOf(html)).toContain('revb-371f982.11.0-base · has the setting');
+    expect(textOf(html)).toContain('revb-371f982.11.1-base · has the setting');
     expect(textOf(html)).toContain('floorbeat_punch_alert');
     expect(textOf(html)).toContain('Each message is paid for');
     expect(textOf(html)).toMatch(/Last message, for .*: 12 sent, 1 not sent\./);
@@ -91,25 +99,42 @@ describe('the presence punches card', () => {
     expect(textOf(card(checks({ last: { due_at: '2026-12-18T08:30:00.000Z', sent: 3, failed: 0, error: null } })))).not.toContain('not a WhatsApp number');
   });
 
+  it('a reminder chosen while a terminal runs 2.11.0: kept, and it says the reminder waits for 2.11.1', () => {
+    const html = card(checks({
+      remind_min: 30, remind_ready: false, early_s: 120, alert: true, live: true,
+      terminals: [{ board_id: 'revb-371f98', fw: '2.11.0-base', knows: true, opens_early: false, in_step: true }],
+    }));
+    expect(remindOf(html).find((r) => r[2])).toEqual([30, '30 min before', true, false]);
+    expect(textOf(html)).toContain('Waits for every terminal to run firmware 2.11.1: until then a punch opens two minutes early and no reminder goes.');
+    expect(textOf(html)).toContain('revb-371f982.11.0-base: needs 2.11.1 for the reminder · has the setting');
+    expect(windowOf(html)).toContain('the message at 1:30 pm, and a touch from 1:30 pm to 2:15 pm counts');
+  });
+
+  it('a server from before the reminder had minutes: its message on reads as 15 minutes before', () => {
+    expect(remindOf(card(checks({ alert: true }))).find((r) => r[2])).toEqual([15, '15 min before', true, false]);
+    expect(remindOf(card(checks({ alert: false }))).find((r) => r[2])).toEqual([0, 'Off', true, false]);
+  });
+
   it('switched off: Off chosen, said so, no message to switch on, no word about the terminal\'s firmware', () => {
     const html = card(checks({ minutes: 0, available: false, refusal: 'The terminal revb-371f98 needs firmware 2.11.0 or later first' }));
     expect(minutesOf(html).find((m) => m[2])).toEqual([0, 'Off', true, false]);
     expect(html).toContain('data-presence-state="off"');
     expect(textOf(html)).toContain('Switched off');
-    expect(html).not.toContain('data-presence-alert');
+    expect(html).not.toContain('data-presence-remind');
     expect(html).not.toContain('data-presence-refusal');
   });
 
-  it('a server with no WhatsApp says so beside the message', () => {
-    const html = card(checks({ whatsapp: { available: false, template: 'floorbeat_punch_alert' } }));
+  it('a server with no WhatsApp says so beside the reminder', () => {
+    const html = card(checks({ remind_min: 20, whatsapp: { available: false, template: 'floorbeat_punch_alert' } }));
     expect(textOf(html)).toContain('WhatsApp is not set up on this server, so nothing can be sent from it.');
-    expect(textOf(card(checks()))).not.toContain('WhatsApp is not set up');
+    expect(textOf(card(checks({ remind_min: 20 })))).not.toContain('WhatsApp is not set up');
+    expect(textOf(card(checks({ whatsapp: { available: false, template: 'floorbeat_punch_alert' } })))).not.toContain('WhatsApp is not set up');   // no reminder chosen
   });
 
   it('our other staff read it and change nothing', () => {
-    const html = asOtherStaff(() => card(checks({ alert: true })));
+    const html = asOtherStaff(() => card(checks({ remind_min: 20 })));
     expect(minutesOf(html).every((m) => m[3])).toBe(true);
-    expect(alertBox(html)).toContain('disabled=""');
+    expect(remindOf(html).every((r) => r[3])).toBe(true);
     expect(textOf(html)).toContain('Only the super admin changes this.');
     expect(html).not.toMatch(/>Save<\/button>/);
   });

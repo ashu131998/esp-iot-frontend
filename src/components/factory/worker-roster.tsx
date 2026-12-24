@@ -221,6 +221,15 @@ export function WorkerRoster({
                 onChange={(e) => setForm({ ...form, phone: e.target.value })}
               />
             </Field>
+            <Field label={t('App role')}>
+              <Select
+                value={form.login_role ?? 'employee'}
+                onChange={(e) => setForm({ ...form, login_role: e.target.value === 'operator' ? 'operator' : 'employee' })}
+              >
+                <option value="employee">{t('Worker')}</option>
+                <option value="operator">{t('Factory operator')}</option>
+              </Select>
+            </Field>
             <Field label={t('App Login Email')}>
               <Input
                 type="email"
@@ -239,7 +248,9 @@ export function WorkerRoster({
             </Field>
           </div>
           <p className="mt-2 text-xs text-muted">
-            {t("Email & password create the worker's login for the FloorBeat Alerts app (alerts.floorbeat.in), where they receive their machine and shift alerts.")}
+            {form.login_role === 'operator'
+              ? t("A factory operator runs the day's work in the app (shifts, attendance, alerts) with this email and password. Only an admin adds or removes people.")
+              : t("Email & password create the worker's login for the FloorBeat Alerts app (alerts.floorbeat.in), where they receive their machine and shift alerts.")}
           </p>
           <div className="mt-4 flex gap-2">
             <Button

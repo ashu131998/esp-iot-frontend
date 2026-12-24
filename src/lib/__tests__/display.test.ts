@@ -16,9 +16,10 @@ import {
   type DisplayPage,
 } from '@/lib/display';
 
-// who looks at the menu: a factory's admin, one of its workers, our staff
-const ADMIN = { canWrite: true, staff: false };
-const WORKER = { canWrite: false, staff: false };
+// who looks at the menu: a factory's admin, its operator (what an admin has, but not its people), one of its workers, our staff
+const ADMIN = { canWrite: true, staff: false, people: true };
+const OPERATOR = { canWrite: true, staff: false, people: false };
+const WORKER = { canWrite: false, staff: false, people: false };
 const STAFF = { canWrite: true, staff: true };
 
 const CATALOG: DisplayPage[] = [
@@ -109,9 +110,22 @@ describe('factoryTabs', () => {
     expect(staff).toContain('alerts');
     expect(staff).toContain('ims');
     expect(tabsFor(tabs, STAFF)).toHaveLength(tabs.length);
-    // the rest is everyone's, admins' and workers' alike
-    expect(tabsFor(tabs, WORKER).map((t) => t.slug)).toEqual(tabs.map((t) => t.slug).filter((s) => !['alerts', 'ims'].includes(s)));
-    expect(tabsFor(tabs, ADMIN)).toEqual(tabsFor(tabs, WORKER));
+    // the rest is everyone's, admins' and workers' alike, but for the Team page (below)
+    expect(tabsFor(tabs, ADMIN).map((t) => t.slug)).toEqual(tabs.map((t) => t.slug).filter((s) => !['alerts', 'ims'].includes(s)));
+    expect(tabsFor(tabs, WORKER)).toEqual(tabsFor(tabs, ADMIN).filter((t) => t.slug !== 'team'));
+  });
+
+  it('the Team page (the workers\' roster, the sign-ins) is in the menu of those who manage the factory\'s people only', () => {
+    const tabs = factoryTabs('f1', {});
+    expect(tabsFor(tabs, ADMIN).map((t) => t.slug)).toContain('team');
+    // an operator has everything else an admin has; a worker never could open it (they were sent away from it)
+    expect(tabsFor(tabs, OPERATOR).map((t) => t.slug)).not.toContain('team');
+    expect(tabsFor(tabs, OPERATOR)).toEqual(tabsFor(tabs, ADMIN).filter((t) => t.slug !== 'team'));
+    expect(tabsFor(tabs, WORKER).map((t) => t.slug)).not.toContain('team');
+    // a caller that says nothing of people: as before, whoever can change the factory
+    expect(tabsFor(tabs, { canWrite: true, staff: false }).map((t) => t.slug)).toContain('team');
+    expect(tabsFor(tabs, { canWrite: false, staff: false }).map((t) => t.slug)).not.toContain('team');
+    expect(tabsFor(tabs, STAFF).map((t) => t.slug)).toContain('team');
   });
 
   it('no Alert settings in the dashboard: the factory\'s admins have them in the Alerts\' Settings (2026-11-27)', () => {

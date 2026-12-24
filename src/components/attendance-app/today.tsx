@@ -20,6 +20,7 @@ import {
   type AttendanceToday, type ShiftToday, type ShiftsToday, type TodayRow, type TodayStatus, type WorkerFilter,
 } from '@/lib/attendance';
 import { teamHref, workerHref } from '@/lib/attendance-app';
+import { useAuth } from '@/lib/auth-context';
 import { dayKeyToDate, formatDateTime, formatInt, formatTime, formatWeekdayDayMonth } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
 import { telHref } from '@/lib/plants';
@@ -72,6 +73,7 @@ export function TeamToday() {
         </ListGroup>
       )}
       {data.counts.total > 0 && <TodayWorkers today={data} picked={picked} onPick={setPicked} filter={filter} onFilter={setFilter} base={base} />}
+      <OnLeaveLine count={data.on_leave ?? 0} href={teamHref(base, '/leaves')} />
       <ToSetUp today={data} shifts={shifts} workersHref={teamHref(base, '/workers')} />
     </div>
   );
@@ -219,6 +221,27 @@ export function TodayWorkers({ today, picked, onPick, filter, onFilter, base }: 
         <LoadMore shown={more.shown} total={rows.length} hasMore={more.hasMore} onMore={more.more} />
       </div>
     </section>
+  );
+}
+
+/**
+ * Who is on leave today, in one quiet line: they are not among "not come" (the owner, 2026-12-24: on a day of leave
+ * nobody is to be disturbed), so this is where they are accounted for. It leads to Leaves for those who have that
+ * tab (the factory's admins and operators, our staff); for a worker it is a plain line.
+ */
+function OnLeaveLine({ count, href }: { count: number; href: string }) {
+  const { tn } = useT();
+  const { canWriteFactory, isInternalStaff } = useAuth();
+  if (count <= 0) return null;
+  const words = tn(count, '{count} worker is on leave today', '{count} workers are on leave today');
+  if (!canWriteFactory && !isInternalStaff) {
+    return <p className={cn(QUIET_LINK, 'hover:bg-white')} data-on-leave={count}>{words}</p>;
+  }
+  return (
+    <AppLink href={href} className={QUIET_LINK} data-on-leave={count}>
+      <span>{words}</span>
+      <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" aria-hidden="true" />
+    </AppLink>
   );
 }
 

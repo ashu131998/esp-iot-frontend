@@ -23,7 +23,7 @@ export function UserAdminActions({ target }: { target: AuthUser }) {
   const isStaffAccount = !target.factory_id;
   const isFactoryEmployee = target.factory_id && target.role === 'employee';
   const isFactoryAccount =
-    Boolean(target.factory_id) && (target.role === 'admin' || target.role === 'employee');
+    Boolean(target.factory_id) && (target.role === 'admin' || target.role === 'operator' || target.role === 'employee');
 
   const canResetPassword =
     target.user_id !== actor?.user_id &&

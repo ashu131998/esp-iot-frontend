@@ -15,7 +15,7 @@ import { indianMobile, localMobile, showMobile } from '@/lib/indian-mobile';
 import { generatePassword } from '@/lib/onboarding';
 import { isMultiPlant } from '@/lib/plants';
 
-type Role = 'admin' | 'employee';
+type Role = 'admin' | 'operator' | 'employee';
 const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /** The sign-in details of a new account, to hand over when no welcome email went. */
@@ -82,7 +82,7 @@ export function AddPersonForm({ factoryId, onDone }: { factoryId: string; onDone
   // which plant an employee belongs to (a company's admin with several plants is asked: PlantField); an admin is every plant's
   const [plant, setPlant] = useState(factoryId);
   const create = useMutation({
-    mutationFn: () => api.factoryCreateUser(role === 'employee' ? plant : factoryId, { username: username.trim(), email: email.trim() || null, phone: indianMobile(phone), password, role }),
+    mutationFn: () => api.factoryCreateUser(role === 'admin' ? factoryId : plant, { username: username.trim(), email: email.trim() || null, phone: indianMobile(phone), password, role }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['factory-users-list'] });
       router.refresh();
@@ -141,11 +141,12 @@ export function AddPersonForm({ factoryId, onDone }: { factoryId: string; onDone
       <Field label={t('Role')}>
         <Select value={role} onChange={(e) => setRole(e.target.value as Role)}>
           <option value="employee">{t('employee')}</option>
+          <option value="operator">{t('operator')}</option>
           <option value="admin">{t('admin')}</option>
         </Select>
-        <p className="text-xs text-muted">{t('Admins can change everything on the dashboard; employees can only look.')}</p>
+        <p className="text-xs text-muted">{t('Admins can change everything. Operators run the day\'s work, but cannot add or remove people. Employees can only look.')}</p>
       </Field>
-      {role === 'employee'
+      {role !== 'admin'
         ? <PlantField value={plant} onChange={setPlant} here={factoryId} />
         : isMultiPlant(plants) && <p className="text-xs text-muted">{t('An admin has every plant of the company.')}</p>}
       <Field label={t('Password')}>
@@ -221,9 +222,10 @@ export function ManagePersonForm({ factoryId, user, onDone }: { factoryId: strin
         <div className="flex flex-wrap items-center gap-2">
           <Select value={user.role} disabled={busy} onChange={(e) => update.mutate({ role: e.target.value as Role })}>
             <option value="employee">{t('employee')}</option>
+            <option value="operator">{t('operator')}</option>
             <option value="admin">{t('admin')}</option>
           </Select>
-          <span className="text-xs text-muted">{t('Admins can change everything on the dashboard; employees can only look.')}</span>
+          <span className="text-xs text-muted">{t('Admins can change everything. Operators run the day\'s work, but cannot add or remove people. Employees can only look.')}</span>
         </div>
       </Field>
 

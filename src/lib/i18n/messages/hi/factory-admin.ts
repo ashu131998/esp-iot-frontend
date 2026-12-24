@@ -3,10 +3,14 @@ import type { Messages } from '../../translate';
 /** Hindi for one area of the dashboard (see lib/i18n/README.md). Key = the exact English text. */
 export const factory_admin: Messages = {
   // factory-overview-machines-table.tsx
+  'A factory operator runs the day\'s work in the app (shifts, attendance, alerts) with this email and password. Only an admin adds or removes people.': 'फैक्ट्री ऑपरेटर इस ईमेल और पासवर्ड से ऐप में रोज़ का काम चलाता है (शिफ्ट, हाज़िरी, अलर्ट)। लोगों को सिर्फ़ एडमिन जोड़ या हटा सकता है।',
+  'Admins can change everything. Operators run the day\'s work, but cannot add or remove people. Employees can only look.': 'एडमिन सब कुछ बदल सकते हैं। ऑपरेटर रोज़ का काम चलाते हैं, पर लोगों को जोड़ या हटा नहीं सकते। कर्मचारी सिर्फ़ देख सकते हैं।',
   'All machines registered for this factory': 'इस फ़ैक्टरी की सभी रजिस्टर्ड मशीनें',
+  'App role': 'ऐप में भूमिका',
   'Manage config': 'कॉन्फ़िग प्रबंधित करें',
   // machine-config-card.tsx
   'Saved setting': 'सहेजी हुई सेटिंग',
+  'operator': 'ऑपरेटर',
   '{count} setting': '{count} सेटिंग',
   '{count} settings': '{count} सेटिंग',
   'Use this': 'यह लागू करें',

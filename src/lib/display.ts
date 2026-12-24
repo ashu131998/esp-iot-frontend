@@ -106,12 +106,23 @@ const ADMIN_PAGES: readonly string[] = [];
  */
 const STAFF_PAGES: ReadonlySet<string> = new Set(['alerts', 'ims']);
 
-/** Who is looking at the menu: whether they can change the factory, and whether they are our staff. */
-export type MenuViewer = { canWrite: boolean; staff: boolean };
+/**
+ * Pages only for those who manage the factory's people (its admins, our super admin): the Team page, with the
+ * workers' roster and the sign-ins. An operator and a worker are sent away from it (middleware.ts), so it is not
+ * in their menu either.
+ */
+const PEOPLE_PAGES: ReadonlySet<string> = new Set(['team']);
+
+/**
+ * Who is looking at the menu: whether they can change the factory, whether they are our staff, and whether they
+ * manage its people (left out: as `canWrite`, for a caller from before the operator's role).
+ */
+export type MenuViewer = { canWrite: boolean; staff: boolean; people?: boolean };
 
 /** The menu as this person sees it: admin-only pages left out for everyone else, our staff's own for the factory's people. */
 export function tabsFor<T extends { slug: string }>(tabs: readonly T[], who: MenuViewer): T[] {
-  return tabs.filter((t) => (who.canWrite || !ADMIN_PAGES.includes(t.slug)) && (who.staff || !STAFF_PAGES.has(t.slug)));
+  const people = who.people ?? who.canWrite;
+  return tabs.filter((t) => (who.canWrite || !ADMIN_PAGES.includes(t.slug)) && (who.staff || !STAFF_PAGES.has(t.slug)) && (people || !PEOPLE_PAGES.has(t.slug)));
 }
 
 /** The pages people set the factory up with: the sidebar lists them under Manage, the rest under Monitor. */

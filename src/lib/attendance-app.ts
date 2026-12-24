@@ -3,7 +3,7 @@
  *   /attendance                      the factory's own people, in the FloorBeat app (dashboard.floorbeat.in)
  *   /factories/<id>/attendance       our staff, for the factory they picked
  *   /attendance-app                  the app's inner address (a local run without the app's host)
- * and are: its root (today), /workers, /workers/<id> (a worker's month), /to-fix, /month. The middleware serves
+ * and are: its root (today), /workers, /workers/<id> (a worker's month), /to-fix, /month, /leaves. The middleware serves
  * the first two from the third (middleware.ts). Pure: tested in lib/__tests__/attendance-app.test.ts.
  */
 
@@ -18,7 +18,7 @@ export function staffTeamBase(factoryId: string): string {
 }
 
 /** The bottom bar's tabs. */
-export type TeamTab = 'today' | 'workers' | 'to-fix' | 'month';
+export type TeamTab = 'today' | 'workers' | 'to-fix' | 'month' | 'leaves';
 
 /** One of the app's pages: each is a single component drawn from what the phone already holds. */
 export type TeamPage =
@@ -26,7 +26,8 @@ export type TeamPage =
   | { page: 'workers' }
   | { page: 'worker'; workerId: string }
   | { page: 'to-fix' }
-  | { page: 'month' };
+  | { page: 'month' }
+  | { page: 'leaves' };
 
 const BASE_RE = /^(?:\/factories\/[^/]+)?\/attendance(?:-app)?(?=\/|$)/;
 
@@ -51,6 +52,7 @@ export function teamPageOf(pathname: string | null | undefined): TeamPage | null
   if (p === '/workers') return { page: 'workers' };
   if (p === '/to-fix') return { page: 'to-fix' };
   if (p === '/month') return { page: 'month' };
+  if (p === '/leaves') return { page: 'leaves' };
   const worker = /^\/workers\/([^/]+)$/.exec(p);
   if (!worker) return null;
   try {

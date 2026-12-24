@@ -192,6 +192,16 @@ describe('a camera that measures what lies under it', () => {
     expect(html).not.toContain('18.6 cm');
   });
 
+  it('a small copy sent ahead (a camera with large pictures): shown at once, said to be one, the older outline not drawn on it', () => {
+    const small = { ...picture, id: 690, width: 800, height: 600, preview: true };
+    const html = render(<CamerasOverview factoryId={F} />, seed([{ ...measuring, last_picture: small }]));
+    expect(html).toContain(`/cameras/${CAM}/pictures/690`);
+    expect(html).toContain('Small copy: the full-size picture is on its way');
+    expect(html).toContain('It is measured when the full-size picture arrives, in a few seconds.');
+    expect(html).not.toContain('<polygon');
+    expect(html).not.toContain('18.6 cm');
+  });
+
   it('an outline with no scale yet: drawn, and what is still to set', () => {
     const html = render(<CamerasOverview factoryId={F} />, seed([{ ...measuring, last_measurement: { ...box, length_mm: null, width_mm: null } }]));
     expect(html).toContain('<polygon');

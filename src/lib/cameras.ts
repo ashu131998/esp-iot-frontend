@@ -37,6 +37,11 @@ export interface CamPicture {
   width: number | null;
   height: number | null;
   bytes: number;
+  /**
+   * A small copy sent ahead of a picture asked for (firmware 2.10.5, a camera with large pictures): it is on the
+   * page a second after it was taken, and its full-size picture replaces it about ten seconds later.
+   */
+  preview?: boolean;
 }
 
 /** What a camera measures: anything that stands out from its surroundings, or a stone of one material. */
@@ -148,7 +153,8 @@ export function cameraTitle(c: Pick<Camera, 'board_id' | 'machine_name'>, t: Tra
 }
 
 /** What a picture is: what was seen in it (an event's), a movement, one asked for, the routine one. */
-export function pictureKindWord(p: Pick<CamPicture, 'kind' | 'state'>, t: Translate): string {
+export function pictureKindWord(p: Pick<CamPicture, 'kind' | 'state' | 'preview'>, t: Translate): string {
+  if (p.preview) return t('Small copy: the full-size picture is on its way');
   switch (p.kind) {
     case 'alert': return p.state === 'truck' || p.state === 'hand' ? eventWords(p, t) : t('Something in front of it');
     case 'motion': return t('Movement');
@@ -287,6 +293,7 @@ export function measurementWords(c: Pick<Camera, 'measure' | 'last_measurement' 
   if (!measure.on) return null;
   const m = c.last_measurement ?? null;
   if (!c.last_picture) return { tone: 'idle', title: t('No picture to measure yet: ask for one with Take a picture.') };
+  if (c.last_picture.preview) return { tone: 'idle', title: t('It is measured when the full-size picture arrives, in a few seconds.') };
   if (!m || m.picture_id !== c.last_picture.id) return { tone: 'idle', title: t('This picture has not been measured yet.') };
   if (!m.corners) return { tone: 'warn', title: measureProblemWord(m.problem, t) };
   const [length, width, height] = [sizeWord(m.length_mm), sizeWord(m.width_mm), sizeWord(m.height_mm)];

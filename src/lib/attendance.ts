@@ -60,6 +60,12 @@ export interface ShiftToday {
   expected: number;
   /** Those of them with an entry in it. */
   signed_in: number;
+  /**
+   * Who else came for this shift, though planned on another or on none (the owner, 2026-12-24: workers change
+   * shifts). Apart from `signed_in`, so "7 expected, 5 signed in" still says two are missing. A server from before
+   * this leaves it out.
+   */
+  extra?: number;
 }
 
 /** One of the factory's shifts, to put a worker on. `label`: its hours, "08:00 – 20:00". */
@@ -121,6 +127,28 @@ export interface WorkerFinger {
   registered_from: string;
 }
 
+/**
+ * A day on which a worker has a shift of their own, whatever their usual shift is (the owner, 2026-12-24: "operator
+ * will change the shift of a day anytime they want"; query-api shift-plan.js). `shift_id` null: on no shift that day.
+ */
+export interface ShiftDay {
+  day: string;
+  shift_id: string | null;
+}
+
+/** The first and last day whose shift can be set now ("YYYY-MM-DD"): from yesterday, whose night shift may still be running. */
+export interface ShiftDayRange {
+  from: string;
+  to: string;
+}
+
+/** What comes back when a day's shift is set or taken back: the worker's usual shift and the days that are their own. */
+export interface WorkerShiftDays {
+  worker_id: string;
+  shift_id: string | null;
+  shift_days: ShiftDay[];
+}
+
 export interface TeamWorker extends WorkerDetails {
   worker_id: string;
   name: string;
@@ -131,6 +159,8 @@ export interface TeamWorker extends WorkerDetails {
   consent: { at: string; by: string | null } | null;
   place: number | null;
   fingers: WorkerFinger[];
+  /** The days they have a shift of their own, oldest first: those that can still be changed. A server from before this leaves it out. */
+  shift_days?: ShiftDay[];
 }
 
 export interface AttendanceWorkers {
@@ -141,6 +171,8 @@ export interface AttendanceWorkers {
   shifts?: TeamShift[];
   profiles?: string[];
   departments?: string[];
+  /** The days whose shift can be set now. A server from before this leaves it out: no day's shift can be set there. */
+  shift_days?: ShiftDayRange;
 }
 
 export interface PunchEvent {
@@ -614,6 +646,48 @@ export function newWorkerBody(
 export function detailsValid(form: DetailsForm): boolean {
   const role = form.role.trim();
   return role.length > 0 && role.length <= LABEL_MAX && form.department.trim().length <= LABEL_MAX;
+}
+
+// ── the shift of a day ──
+
+/** Which day the sheet is on: today, tomorrow, or one picked from the calendar. */
+export type DayPick = 'today' | 'tomorrow' | 'other';
+
+/** A day moved by whole days: "2026-12-31" and 1 is "2027-01-01". A day is a date, so nothing of clocks comes into it. */
+export function addDays(day: string, delta: number): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + delta)).toISOString().slice(0, 10);
+}
+
+/** Which of the three choices a day is, seen from `today`. */
+export function dayPickOf(day: string, today: string): DayPick {
+  if (day === today) return 'today';
+  return day === addDays(today, 1) ? 'tomorrow' : 'other';
+}
+
+/** Whether `day` is a date whose shift can be set: written as one, a date that exists, and within `range`. */
+export function shiftDayAllowed(day: string, range: ShiftDayRange | undefined): boolean {
+  if (!range || !/^\d{4}-\d{2}-\d{2}$/.test(day) || addDays(day, 0) !== day) return false;
+  return day >= range.from && day <= range.to;
+}
+
+/** The day's own shift of a worker; undefined when that day has none of its own (they are on their usual shift). */
+export function ownShiftOn(worker: Pick<TeamWorker, 'shift_days'>, day: string): ShiftDay | undefined {
+  return (worker.shift_days ?? []).find((one) => one.day === day);
+}
+
+/** The shift a worker is on that day, as a form holds it: the day's own, else their usual one; '' is no shift. */
+export function shiftOfDay(worker: Pick<TeamWorker, 'shift_id' | 'shift_days'>, day: string): string {
+  const own = ownShiftOn(worker, day);
+  return (own ? own.shift_id : worker.shift_id) ?? '';
+}
+
+/**
+ * Whether saving would change anything: the shift chosen for the day is not the one the worker is on that day
+ * already. Choosing their usual shift for a day that has none of its own changes nothing.
+ */
+export function dayShiftChanges(worker: Pick<TeamWorker, 'shift_id' | 'shift_days'>, day: string, shiftId: string): boolean {
+  return shiftOfDay(worker, day) !== shiftId;
 }
 
 // ── which workers a list shows: by shift, by department ──

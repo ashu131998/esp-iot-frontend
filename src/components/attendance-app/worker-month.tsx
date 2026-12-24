@@ -12,6 +12,7 @@ import { MonthSkeleton } from '@/components/attendance-app/skeletons';
 import { CallButton } from '@/components/attendance-app/call-button';
 import { useTeam } from '@/components/attendance-app/team-context';
 import { DetailsLine } from '@/components/attendance-app/worker-details';
+import { WorkerManagePanel } from '@/components/attendance-app/workers';
 import { AppLink } from '@/components/ui/app-link';
 import { Button } from '@/components/ui/button';
 import { Sheet } from '@/components/ui/sheet';
@@ -40,13 +41,20 @@ type Open =
  * hours), then one row per day with its entry, exit, hours and marks. A day opens to its stays, each entry and exit
  * with where it came from; the factory's admins add an entry or exit, count a punch as the other direction, or
  * cancel one there, always with a reason. Hours that are not known are a dash, and are left out of the total.
+ *
+ * For the factory's admins and its operator a second tab, Manage, has everything about the worker in place: their
+ * details, a day's shift, their punch alert, their fingers (the owner, 2026-12-24: "i want manage tab in worker
+ * profile itself, as easy as possible"). ?tab=manage opens on it.
  */
 export function WorkerMonth({ workerId }: { workerId: string }) {
   const { factoryId, base } = useTeam();
   const { t, locale } = useT();
   const { canWriteFactory } = useAuth();
-  const asked = useSearchParams()?.get('month') ?? null;
+  const params = useSearchParams();
+  const asked = params?.get('month') ?? null;
   const [choice, setChoice] = useState<MonthChoice>(() => choiceForMonth(asked) ?? { kind: 'this' });
+  const [tab, setTab] = useState<'attendance' | 'manage'>(() => (params?.get('tab') === 'manage' ? 'manage' : 'attendance'));
+  const managing = canWriteFactory && tab === 'manage';
   const [open, setOpen] = useState<Open>(null);
   const month = monthOfChoice(choice);
   const query = useQuery({
@@ -93,6 +101,9 @@ export function WorkerMonth({ workerId }: { workerId: string }) {
         {worker.status !== 'active' && <p className="text-sm text-muted">{t('Left the factory')}</p>}
       </div>
 
+      {canWriteFactory && <WorkerTabs tab={tab} onTab={setTab} />}
+      {managing ? <WorkerManagePanel workerId={workerId} /> : (
+      <>
       <MonthFilter choice={choice} month={month} onChoose={setChoice} />
 
       <div className={cn('space-y-5 transition-opacity', stale && 'opacity-60')} aria-busy={stale}>
@@ -116,6 +127,8 @@ export function WorkerMonth({ workerId }: { workerId: string }) {
             : days.map((d) => <DayButton key={d.day} day={d} onOpen={() => setOpen({ kind: 'day', day: d.day })} />)}
         </ListGroup>
       </div>
+      </>
+      )}
 
       {open?.kind === 'day' && shown && (
         <DaySheet
@@ -136,6 +149,25 @@ export function WorkerMonth({ workerId }: { workerId: string }) {
         <TurnSheet event={open.event} name={worker.name} onClose={() => setOpen(null)} />
       )}
       {open?.kind === 'cancel' && <CancelSheet event={open.event} name={worker.name} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+/** Attendance | Manage: two tabs under the worker's name, for those who can change things. */
+function WorkerTabs({ tab, onTab }: { tab: 'attendance' | 'manage'; onTab: (tab: 'attendance' | 'manage') => void }) {
+  const { t } = useT();
+  const chip = (on: boolean) => cn(
+    'flex h-10 min-w-0 flex-1 items-center justify-center rounded-lg px-2 text-sm font-medium transition-colors',
+    on ? 'bg-white text-foreground shadow-sm ring-1 ring-gray-200' : 'text-muted hover:text-foreground',
+  );
+  return (
+    <div role="tablist" aria-label={t('Worker')} className="flex w-full gap-1 rounded-xl bg-slate-100 p-1" data-worker-tabs>
+      <button type="button" role="tab" aria-selected={tab === 'attendance'} data-worker-tab="attendance" className={chip(tab === 'attendance')} onClick={() => onTab('attendance')}>
+        {t('Attendance')}
+      </button>
+      <button type="button" role="tab" aria-selected={tab === 'manage'} data-worker-tab="manage" className={chip(tab === 'manage')} onClick={() => onTab('manage')}>
+        {t('Manage')}
+      </button>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { ChevronDown, ChevronRight, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 
 import { CallButton } from '@/components/attendance-app/call-button';
+import { DayShiftBlock, DayShiftSheet } from '@/components/attendance-app/day-shift';
 import { LoadProblem, failureWords } from '@/components/attendance-app/parts';
 import { RegisterFingerSheet } from '@/components/attendance-app/register-finger';
 import { ReminderLine, ReminderSheet } from '@/components/attendance-app/reminder';
@@ -23,8 +24,8 @@ import { api } from '@/lib/api';
 import {
   NO_FILTER, attendanceKeys, canRegisterFinger, departmentsOf, detailsFormOf, detailsValid, filterWorkers, fingerCounts, fingerNote,
   fingerNumber, hasSimulatedTerminal, isActive, newWorkerBody, phoneNote, phoneNotes, retryAttendance, shiftMark, shiftsInUse,
-  validFilter, type AttendanceWorkers, type DetailsForm, type TeamShift, type TeamWorker, type Terminal, type WorkerFilter,
-  type WorkerFinger,
+  validFilter, type AttendanceWorkers, type DetailsForm, type ShiftDayRange, type TeamShift, type TeamWorker, type Terminal,
+  type WorkerFilter, type WorkerFinger,
 } from '@/lib/attendance';
 import { workerHref } from '@/lib/attendance-app';
 import { useAuth } from '@/lib/auth-context';
@@ -41,6 +42,8 @@ type Open =
   | { kind: 'add' }
   | { kind: 'manage'; workerId: string }
   | { kind: 'edit'; workerId: string }
+  /** Their shift for one day: on `day`, or (null) a day still to choose. */
+  | { kind: 'day-shift'; workerId: string; day: string | null }
   | { kind: 'register'; workerId: string }
   | { kind: 'reminder' }
   | null;
@@ -48,8 +51,9 @@ type Open =
 /**
  * The factory's workers (the Team app's second tab): each with their shift (its sun or moon), profile and
  * department (the owner's client, 2026-12-23). It is the same list of people the dashboard's Team page has. The
- * factory's admins add a worker, change their profile, department and shift, register and remove fingers and mark
- * a worker as left here, each in a sheet; everyone else reads. The terminal's own state is on a card at the top.
+ * factory's admins add a worker, change their profile, department and shift, put them on another shift for one day
+ * (components/attendance-app/day-shift.tsx), register and remove fingers and mark a worker as left here, each in a
+ * sheet; everyone else reads. The terminal's own state is on a card at the top.
  *
  * What matters first, the rest one tap away (the owner, 2026-12-24: "dont show all data at once", "only show
  * important data first"): a row says of a worker's fingers only what is still to be done (none registered, one
@@ -113,8 +117,10 @@ export function TeamWorkers() {
         <ManageWorkerSheet
           worker={chosen}
           shifts={data.shifts}
+          shiftDays={data.shift_days}
           simulated={simulated}
           onEdit={() => setOpen({ kind: 'edit', workerId: chosen.worker_id })}
+          onDayShift={(day) => setOpen({ kind: 'day-shift', workerId: chosen.worker_id, day })}
           onRegister={() => setOpen({ kind: 'register', workerId: chosen.worker_id })}
           onClose={() => setOpen(null)}
         />
@@ -125,6 +131,15 @@ export function TeamWorkers() {
           shifts={data.shifts}
           profiles={data.profiles}
           departments={data.departments}
+          onClose={() => setOpen({ kind: 'manage', workerId: chosen.worker_id })}
+        />
+      )}
+      {open?.kind === 'day-shift' && chosen && data.shift_days && data.shifts && (
+        <DayShiftSheet
+          worker={chosen}
+          shifts={data.shifts}
+          range={data.shift_days}
+          day={open.day}
           onClose={() => setOpen({ kind: 'manage', workerId: chosen.worker_id })}
         />
       )}
@@ -356,16 +371,21 @@ export function AddWorkerSheet({ here, onClose }: { here: AttendanceWorkers; onC
 }
 
 /**
- * One worker, for the factory's admins: their profile, department and shift with the way to change them, their
- * consent on record, each finger with its removal, registering another, a touch on the simulated terminal (stage),
- * and marking them as left. Removing and leaving each ask once more before they are sent: a removed finger has to
- * be registered again at the terminal.
+ * One worker, for the factory's admins: their profile, department and shift with the way to change them, the days
+ * they are on another shift than their usual one (and the way to set one), their consent on record, each finger
+ * with its removal, registering another, a touch on the simulated terminal (stage), and marking them as left.
+ * Removing and leaving each ask once more before they are sent: a removed finger has to be registered again at the
+ * terminal.
  */
-export function ManageWorkerSheet({ worker, shifts, simulated, onEdit, onRegister, onClose }: {
+export function ManageWorkerSheet({ worker, shifts, shiftDays, simulated, onEdit, onDayShift, onRegister, onClose }: {
   worker: TeamWorker;
   shifts: readonly TeamShift[] | undefined;
+  /** The days whose shift can be set now; none from a server that does not take a day's shift yet. */
+  shiftDays?: ShiftDayRange;
   simulated: boolean;
   onEdit: () => void;
+  /** Open the day's shift: on a listed day, or (null) to set a new one. */
+  onDayShift?: (day: string | null) => void;
   onRegister: () => void;
   onClose: () => void;
 }) {
@@ -448,6 +468,8 @@ export function ManageWorkerSheet({ worker, shifts, simulated, onEdit, onRegiste
             {detail(t('Shift'), shift ? <ShiftValue mark={shift} /> : null)}
           </dl>
         </div>
+
+        {onDayShift && <DayShiftBlock worker={worker} shifts={shifts} range={shiftDays} onOpen={onDayShift} />}
 
         <div>
           <p className="mb-2 text-sm font-semibold text-foreground">{t('Fingers')}</p>

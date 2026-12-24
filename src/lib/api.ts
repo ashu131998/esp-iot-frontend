@@ -65,7 +65,7 @@ import { livePath, type LiveScope, type LiveStart, type LiveStatus } from '@/lib
 import type { ResultsResponse, ResultsSettings, SetupProgress, StopFollowUp } from '@/lib/results';
 import type { StopSummary } from '@/lib/stop-summary';
 import type {
-  AttendanceToday, AttendanceWorkers, CorrectionBody, MonthSheet, PunchReminder, ReminderLanguage, TerminalRequest, ToFix, WorkerDays,
+  AttendanceToday, AttendanceWorkers, CorrectionBody, MonthSheet, PunchReminder, ReminderLanguage, TerminalRequest, ToFix, WorkerDays, WorkerShiftDays,
   WorkerFinger,
 } from '@/lib/attendance';
 import type { CameraEvent, CamerasResponse, CamSettings, CamSettingsBody } from '@/lib/cameras';
@@ -828,6 +828,18 @@ export const api = {
   /** Start removing a finger: it is "removing" until the terminal confirms. */
   attendanceRemoveFinger: (factoryId: string, workerId: string, finger: number, options?: ApiRequestOptions) =>
     request<{ finger: WorkerFinger; sent: boolean }>(`/v1/factories/${factoryId}/attendance/workers/${encodeURIComponent(workerId)}/fingers/${finger}`, {
+      method: 'DELETE', ...options,
+    }),
+
+  /** Put a worker on a shift (null: on none) for one day alone; their usual shift stays as it is. */
+  attendanceSetDayShift: (factoryId: string, workerId: string, day: string, shiftId: string | null, options?: ApiRequestOptions) =>
+    request<WorkerShiftDays>(`/v1/factories/${factoryId}/attendance/workers/${encodeURIComponent(workerId)}/shift-days/${encodeURIComponent(day)}`, {
+      method: 'PUT', body: JSON.stringify({ shift_id: shiftId }), ...options,
+    }),
+
+  /** Take a day's own shift back: the worker is on their usual shift that day again. */
+  attendanceClearDayShift: (factoryId: string, workerId: string, day: string, options?: ApiRequestOptions) =>
+    request<WorkerShiftDays>(`/v1/factories/${factoryId}/attendance/workers/${encodeURIComponent(workerId)}/shift-days/${encodeURIComponent(day)}`, {
       method: 'DELETE', ...options,
     }),
 

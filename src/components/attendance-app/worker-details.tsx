@@ -136,7 +136,7 @@ function WordField({ label, value, onChange, options, none, placeholder, transla
  * name: the owner, 2026-12-24), and "No shift". The name is said to a screen reader. A server that does not say
  * which shifts are by day gets the names instead.
  */
-function ShiftPicker({ shifts, value, onChange }: { shifts: readonly TeamShift[]; value: string; onChange: (shiftId: string) => void }) {
+export function ShiftPicker({ shifts, value, onChange }: { shifts: readonly TeamShift[]; value: string; onChange: (shiftId: string) => void }) {
   const { t } = useT();
   const choice = (on: boolean) => cn(
     'inline-flex h-11 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors',

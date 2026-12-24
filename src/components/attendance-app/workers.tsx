@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, UserPlus } from 'lucide-react';
+import { ChevronRight, Fingerprint, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 
 import { CallButton } from '@/components/attendance-app/call-button';
@@ -18,14 +18,15 @@ import { PlantField } from '@/components/factory/plant-field';
 import { AppLink } from '@/components/ui/app-link';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/input';
-import { LoadMore, useShowMore } from '@/components/ui/load-more';
+import { LoadMore, ScrollTable, useShowMore } from '@/components/ui/load-more';
 import { Sheet } from '@/components/ui/sheet';
 import { ListEmpty, ListGroup, TONE_DOT } from '@/components/ui/simple';
+import { TBody, TD, TH, THead, TR } from '@/components/ui/table';
 import { api } from '@/lib/api';
 import {
   NO_FILTER, PASSWORD_MIN, attendanceKeys, canRegisterFinger, departmentsOf, detailsFormOf, detailsValid, filterWorkers, fingerCounts,
   fingerNote, fingerNumber, hasSimulatedTerminal, isActive, newWorkerBody, operatorLoginValid, phoneNote, phoneNotes, retryAttendance,
-  shiftMark, shiftsInUse, validFilter, type AppRole, type AttendanceWorkers, type DetailsForm, type ShiftDayRange, type TeamShift,
+  rolesOf, shiftMark, shiftsInUse, validFilter, type AppRole, type AttendanceWorkers, type DetailsForm, type ShiftDayRange, type TeamShift,
   type TeamWorker, type Terminal, type WorkerFilter, type WorkerFinger,
 } from '@/lib/attendance';
 import { workerHref } from '@/lib/attendance-app';
@@ -35,6 +36,7 @@ import { useT } from '@/lib/i18n/context';
 import { generatePassword } from '@/lib/onboarding';
 import { telHref } from '@/lib/plants';
 import { JUST_FETCHED_MS } from '@/lib/query-freshness';
+import { useComputerScreen } from '@/lib/use-wide-screen';
 import { cn } from '@/lib/utils';
 
 /** Nobody's row says anything of their number (the reminder is off, or not known yet). */
@@ -66,6 +68,9 @@ type Open =
  * department ("add filters to filter workers based on department/shift"), and those who left the factory are
  * folded away under one line. Last, for the admins, the reminder to punch (components/attendance-app/reminder.tsx):
  * while it is on, a worker who would get it but for their mobile number says so on their row.
+ *
+ * On a computer (the owner, 2026-12-24: "make better ui similar to dashboard"): the terminal and the reminder side by
+ * side on top, the workers below as a table across the page.
  */
 export function TeamWorkers() {
   const { factoryId, base } = useTeam();
@@ -73,7 +78,6 @@ export function TeamWorkers() {
   const { canWriteFactory, canManagePeople } = useAuth();
   const [open, setOpen] = useState<Open>(null);
   const [filter, setFilter] = useState<WorkerFilter>(NO_FILTER);
-  const [leftOpen, setLeftOpen] = useState(false);
   const query = useQuery({
     queryKey: attendanceKeys.workers(factoryId),
     queryFn: ({ signal }) => api.attendanceWorkers(factoryId, { signal }),
@@ -100,22 +104,27 @@ export function TeamWorkers() {
   const simulated = hasSimulatedTerminal(data.terminals);
   const chosen = open && 'workerId' in open ? data.workers.find((w) => w.worker_id === open.workerId) ?? null : null;
   return (
-    <div className="space-y-5">
-      <TerminalCard terminals={data.terminals} />
+    <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6" data-workers-layout>
+      <div className="order-1 min-w-0 space-y-5"><TerminalCard terminals={data.terminals} /></div>
 
-      <WorkerLists
-        data={data}
-        base={base}
-        filter={filter}
-        onFilter={setFilter}
-        leftOpen={leftOpen}
-        onLeftOpen={setLeftOpen}
-        noPhone={phoneNotes(reminding)}
-        onAdd={canManagePeople ? () => setOpen({ kind: 'add' }) : null}
-        onManage={canWriteFactory ? (workerId) => setOpen({ kind: 'manage', workerId }) : null}
-      />
+      <div className="order-2 min-w-0 lg:order-3 lg:col-span-2">
+        <WorkerLists
+          data={data}
+          base={base}
+          filter={filter}
+          onFilter={setFilter}
+          noPhone={phoneNotes(reminding)}
+          onAdd={canManagePeople ? () => setOpen({ kind: 'add' }) : null}
+          onManage={canWriteFactory ? (workerId) => setOpen({ kind: 'manage', workerId }) : null}
+        />
+      </div>
 
-      {reminding && <ReminderLine reminder={reminding} onOpen={() => setOpen({ kind: 'reminder' })} />}
+      {/* last on a phone; on a computer beside the terminal, level with its card (below the card's title) */}
+      {reminding && (
+        <div className="order-3 min-w-0 lg:order-2 lg:pt-7">
+          <ReminderLine reminder={reminding} onOpen={() => setOpen({ kind: 'reminder' })} />
+        </div>
+      )}
 
       {open?.kind === 'add' && <AddWorkerSheet here={data} onClose={() => setOpen(null)} />}
       {open?.kind === 'manage' && chosen && (
@@ -157,17 +166,15 @@ export function TeamWorkers() {
 }
 
 /**
- * The workers who work here, as the filters keep them, twenty at a time; under them one line for those who left
- * the factory, which opens their list.
+ * The workers, as the filters keep them, twenty at a time: those who work here ("Active", which the list opens on),
+ * or with those who left the factory too ("All": theirs are greyed, after the others; the owner, 2026-12-24: "show
+ * filter, next to "All", "Active", active should be default open"). Rows on a phone, a table on a computer.
  */
-export function WorkerLists({ data, base, filter, onFilter, leftOpen, onLeftOpen, noPhone = NOBODY, onAdd, onManage }: {
+export function WorkerLists({ data, base, filter, onFilter, noPhone = NOBODY, onAdd, onManage }: {
   data: AttendanceWorkers;
   base: string;
   filter: WorkerFilter;
   onFilter: (filter: WorkerFilter) => void;
-  /** Whether those who left the factory are listed (folded away at first). */
-  leftOpen: boolean;
-  onLeftOpen: (open: boolean) => void;
   /** The workers whose rows say something of their mobile number (lib/attendance.ts phoneNotes): the reminder would be theirs but for it. */
   noPhone?: ReadonlySet<string>;
   /** null: the person only reads. */
@@ -176,13 +183,18 @@ export function WorkerLists({ data, base, filter, onFilter, leftOpen, onLeftOpen
 }) {
   const { t, locale } = useT();
   const active = data.workers.filter(isActive);
-  const left = data.workers.filter((w) => !isActive(w));
+  const everyone = Boolean(filter.everyone) && !filter.shift;
+  const pool = everyone ? data.workers : active;   // the server lists those who work here first, then those who left
   const shifts = shiftsInUse(data.shifts, active);
-  const departments = departmentsOf(active);
-  const applied = validFilter(filter, shifts, departments);
-  const kept = filterWorkers(active, applied);
-  const more = useShowMore(kept.length, `${applied.shift}|${applied.department}`);
+  const departments = departmentsOf(pool);
+  const roles = rolesOf(pool);
+  const applied = validFilter(filter, shifts, departments, roles);
+  const kept = filterWorkers(applied.everyone ? data.workers : active, applied);
+  const listKey = `${applied.everyone ? 'all' : 'active'}|${applied.shift}|${applied.department}|${applied.role}`;
+  const more = useShowMore(kept.length, listKey);
+  const computer = useComputerScreen();
   const card = 'divide-y divide-gray-100 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-gray-100';
+  const shown = kept.slice(0, more.shown);
   return (
     <>
       <section className="space-y-3" data-worker-list>
@@ -198,36 +210,41 @@ export function WorkerLists({ data, base, filter, onFilter, leftOpen, onLeftOpen
             </button>
           )}
         </div>
-        <WorkerFilters shifts={shifts} departments={departments} filter={applied} onChange={onFilter} />
+        <WorkerFilters shifts={shifts} departments={departments} roles={roles} withActive filter={applied} onChange={onFilter} />
         <div className={card}>
           {kept.length === 0
-            ? <ListEmpty>{active.length === 0 ? t('No workers yet.') : t('Nobody to show yet.')}</ListEmpty>
-            : kept.slice(0, more.shown).map((w) => (
-              <WorkerRow key={w.worker_id} worker={w} shifts={data.shifts} href={workerHref(base, w.worker_id)} noPhone={noPhone} onManage={onManage ? () => onManage(w.worker_id) : null} />
-            ))}
+            ? <ListEmpty>{data.workers.length === 0 ? t('No workers yet.') : t('Nobody to show yet.')}</ListEmpty>
+            : computer
+              ? <WorkerTable workers={shown} shifts={data.shifts} base={base} noPhone={noPhone} listKey={listKey} onManage={onManage} />
+              : shown.map((w) => (
+                <WorkerRow
+                  key={w.worker_id}
+                  worker={w}
+                  shifts={data.shifts}
+                  href={workerHref(base, w.worker_id)}
+                  noPhone={noPhone}
+                  onManage={onManage && isActive(w) ? () => onManage(w.worker_id) : null}
+                />
+              ))}
           <LoadMore shown={more.shown} total={kept.length} hasMore={more.hasMore} onMore={more.more} />
         </div>
       </section>
-
-      {left.length > 0 && (
-        <section className="space-y-2" data-left-list>
-          <button
-            type="button"
-            aria-expanded={leftOpen}
-            className="flex w-full items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3 text-left text-sm text-muted shadow-sm ring-1 ring-gray-100 hover:bg-gray-50"
-            onClick={() => onLeftOpen(!leftOpen)}
-          >
-            <span>{t('Left the factory')}<span> · {formatInt(left.length, locale)}</span></span>
-            <ChevronDown className={cn('h-4 w-4 shrink-0 text-gray-300 transition-transform', leftOpen && 'rotate-180')} aria-hidden="true" />
-          </button>
-          {leftOpen && (
-            <div className={card}>
-              {left.map((w) => <WorkerRow key={w.worker_id} worker={w} shifts={data.shifts} href={workerHref(base, w.worker_id)} onManage={null} />)}
-            </div>
-          )}
-        </section>
-      )}
     </>
+  );
+}
+
+/**
+ * A worker's fingers at a glance (the owner, 2026-12-24: "use symbol of finger, implying it is registered or not"): a
+ * green fingerprint once one is registered; struck through, in amber, while none is.
+ */
+function FingerMark({ registered }: { registered: boolean }) {
+  const { t } = useT();
+  const words = registered ? t('Finger registered') : t('No finger registered');
+  return (
+    <span className="relative inline-flex h-5 w-5 shrink-0 items-center justify-center" role="img" aria-label={words} title={words} data-finger-mark={registered ? 'registered' : 'none'}>
+      <Fingerprint className={cn('h-5 w-5', registered ? 'text-emerald-600' : 'text-amber-500')} aria-hidden="true" />
+      {!registered && <span className="absolute h-0.5 w-6 rotate-45 rounded-full bg-amber-500 ring-2 ring-white" aria-hidden="true" />}
+    </span>
   );
 }
 
@@ -251,7 +268,9 @@ function WorkerRow({ worker, shifts, href, noPhone = NOBODY, onManage }: {
   return (
     <div className={cn('flex items-center gap-2', (onManage || telHref(worker.phone)) && 'pr-3', gone && 'opacity-60')} data-worker={worker.worker_id}>
       <AppLink href={href} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3.5 transition-colors hover:bg-gray-50 active:bg-gray-100">
-        <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', TONE_DOT[gone ? 'idle' : registered > 0 ? 'good' : 'warn'])} aria-hidden="true" />
+        {gone
+          ? <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', TONE_DOT.idle)} aria-hidden="true" />
+          : <FingerMark registered={registered > 0} />}
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium text-foreground">
             {worker.name}
@@ -272,6 +291,84 @@ function WorkerRow({ worker, shifts, href, noPhone = NOBODY, onManage }: {
         <Button type="button" variant="secondary" size="sm" className="h-9 shrink-0" onClick={onManage}>{t('Manage')}</Button>
       )}
     </div>
+  );
+}
+
+/**
+ * The workers on a computer, as the dashboard's lists are there: a table, one worker a line (the owner, 2026-12-24:
+ * "make better ui similar to dashboard"). Their fingerprint and name (with what is still to be done of their fingers
+ * under it), their shift's sun or moon, profile, department, mobile number, and "Manage" for those who manage them.
+ * A name opens their month. Those who left the factory are greyed, their grey dot in place of the fingerprint.
+ */
+function WorkerTable({ workers, shifts, base, noPhone, listKey, onManage }: {
+  workers: readonly TeamWorker[];
+  shifts: readonly TeamShift[] | undefined;
+  base: string;
+  noPhone: ReadonlySet<string>;
+  /** What the list is of (its filters): the columns are measured again when it changes. */
+  listKey: string;
+  onManage: ((workerId: string) => void) | null;
+}) {
+  const { t, tn } = useT();
+  const none = <span className="text-muted">—</span>;
+  return (
+    <ScrollTable rowCount={workers.length} resetKey={listKey}>
+      <THead>
+        <tr>
+          <TH className="pl-4 sm:pl-5">{t('Worker')}</TH>
+          <TH>{t('Shift')}</TH>
+          <TH>{t('Role')}</TH>
+          <TH>{t('Department')}</TH>
+          <TH>{t('Phone')}</TH>
+          {onManage && <TH className="pr-4 sm:pr-5"><span className="sr-only">{t('Manage')}</span></TH>}
+        </tr>
+      </THead>
+      <TBody>
+        {workers.map((worker) => {
+          const gone = !isActive(worker);
+          const { registered } = fingerCounts(worker);
+          const note = gone ? null : fingerNote(worker);
+          const phone = gone ? null : phoneNote(worker, noPhone);
+          const mark = shiftMark(shifts, worker.shift_id);
+          const tel = telHref(worker.phone);
+          return (
+            <TR key={worker.worker_id} className={cn(gone && 'opacity-60')} data-worker={worker.worker_id} data-worker-table-row>
+              <TD className="pl-4 sm:pl-5">
+                <div className="flex items-center gap-3">
+                  {gone
+                    ? <span className={cn('mx-[5px] h-2.5 w-2.5 shrink-0 rounded-full', TONE_DOT.idle)} aria-hidden="true" data-left-dot />
+                    : <FingerMark registered={registered > 0} />}
+                  <div className="min-w-0">
+                    <AppLink href={workerHref(base, worker.worker_id)} className="font-medium text-foreground hover:text-primary hover:underline">
+                      {worker.name}
+                    </AppLink>
+                    {worker.employee_code && <span className="ml-2 whitespace-nowrap text-xs text-muted">{worker.employee_code}</span>}
+                    {gone && <p className="text-xs text-muted">{t('Left the factory')}</p>}
+                    {note && (
+                      <p className="text-xs text-amber-700" data-finger-note={note.kind}>
+                        {note.kind === 'none' ? t('No finger registered') : tn(note.removing, '{count} being removed', '{count} being removed')}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </TD>
+              <TD>{mark ? <ShiftValue mark={mark} /> : none}</TD>
+              <TD>{worker.role ? t(worker.role) : none}</TD>
+              <TD className="break-words">{worker.department || none}</TD>
+              <TD>
+                {tel ? <a href={tel} className="whitespace-nowrap tabular-nums text-foreground hover:text-primary hover:underline" data-call={tel.slice(4)}>{worker.phone}</a> : none}
+                {phone && <p className="text-xs text-amber-700" data-phone-note={phone}>{phone === 'none' ? t('No mobile number') : t('Check the mobile number')}</p>}
+              </TD>
+              {onManage && (
+                <TD className="pr-4 text-right sm:pr-5">
+                  {!gone && <Button type="button" variant="secondary" size="sm" className="h-8" onClick={() => onManage(worker.worker_id)}>{t('Manage')}</Button>}
+                </TD>
+              )}
+            </TR>
+          );
+        })}
+      </TBody>
+    </ScrollTable>
   );
 }
 
@@ -524,7 +621,9 @@ export function ManageWorkerSheet({ worker, shifts, shiftDays, presence = false,
       <dd className={cn('min-w-0 break-words text-right font-medium', value ? 'text-foreground' : 'text-muted')}>{value ?? t('Not set')}</dd>
     </div>
   );
+  // in place on a computer: two columns, who they are on the left, their fingers on the right
   const body = (
+    <div className={cn('space-y-5', inline && 'lg:grid lg:grid-cols-2 lg:items-start lg:gap-8 lg:space-y-0')} data-manage-columns={inline ? 'two' : 'one'}>
       <div className="space-y-5">
         <div data-details-block>
           <div className="mb-2 flex items-center justify-between gap-3">
@@ -543,9 +642,11 @@ export function ManageWorkerSheet({ worker, shifts, shiftDays, presence = false,
 
         {/* how often they are asked for a presence punch (the owner: a dropdown here, for the admin and the operator) */}
         {presence && isActive(worker) && <PunchAlertField key={worker.worker_id} worker={worker} />}
+      </div>
 
+      <div className="space-y-5">
         <div>
-          <p className="mb-2 text-sm font-semibold text-foreground">{t('Fingers')}</p>
+          <p className={cn('mb-2 text-sm font-semibold text-foreground', inline && 'lg:flex lg:min-h-9 lg:items-center')}>{t('Fingers')}</p>
           {worker.fingers.length === 0 ? (
             <p className="text-sm text-muted">{t('No finger registered')}</p>
           ) : (
@@ -593,6 +694,7 @@ export function ManageWorkerSheet({ worker, shifts, shiftDays, presence = false,
           )}
         </div>
       </div>
+    </div>
   );
   if (inline) {
     return (

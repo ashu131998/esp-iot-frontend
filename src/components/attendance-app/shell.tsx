@@ -80,6 +80,7 @@ export function TeamAppShell({ factoryId, factoryName = null, base, home = APP_H
           home={home}
           headerEnd={factoryName ? <p className="ml-auto min-w-0 truncate text-sm text-muted">{factoryName}</p> : null}
           tabs={tabs}
+          wide
           factoryId={factoryId}
           devicesHref={home === APP_HOME ? '/devices' : undefined}
         >

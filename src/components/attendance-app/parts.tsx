@@ -44,7 +44,7 @@ export function MarkBadges({ marks, className }: { marks: readonly DayMark[]; cl
   return (
     <span className={cn('flex flex-wrap gap-1', className)}>
       {marks.map((mark) => (
-        <span key={mark} data-mark={mark} className={cn('rounded-full px-2 py-0.5 text-[11px] font-medium', MARK_LOOK[mark])}>{word(mark)}</span>
+        <span key={mark} data-mark={mark} className={cn('whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium', MARK_LOOK[mark])}>{word(mark)}</span>
       ))}
     </span>
   );
@@ -73,7 +73,7 @@ export function MonthFilter({ choice, month, onChoose, now = new Date() }: {
   const months = Array.from({ length: MONTHS_BACK }, (_, i) => shiftMonth(current, -i));
   if (!months.includes(month)) months.push(month);
   return (
-    <div role="group" aria-label={t('Month')} className="flex w-full gap-1 rounded-xl bg-slate-100 p-1">
+    <div role="group" aria-label={t('Month')} className="flex w-full gap-1 rounded-xl bg-slate-100 p-1 lg:max-w-xl">
       <button type="button" aria-pressed={choice.kind === 'this'} className={chip(choice.kind === 'this')} onClick={() => onChoose({ kind: 'this' })}>
         {t('This month')}
       </button>

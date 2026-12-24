@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/lib/api';
 import {
   LABEL_MAX, NEW_WORD, NO_ANSWER_MS, NO_FILTER, PROFILE_OPTIONS, REQUEST_POLL_MS, STATUS_ORDER, STATUS_TONE, TODAY_REFRESH_MS,
-  attendanceKeys, canCancel, canRegisterFinger, choiceForMonth, clockHours, countStatuses, dayKeyAt, defaultDayIn, departmentsOf,
+  attendanceKeys, canCancel, canRegisterFinger, choiceForMonth, clockHours, countStatuses, dayKeyAt, defaultDayIn, departmentsOf, rolesOf,
   detailsBody, detailsFormOf, detailsValid, factoryMoment, filterOn, filterWorkers, fingerCounts, fingerNote, fingerNumber, firstStatus,
   hasSimulatedTerminal, hoursText, isActive, isMonthKey, monthCsvName, monthCsvRows, monthKeyAt, monthName, monthOfChoice, newWorkerBody,
   notComeTone, onAnotherDay, phoneNote, phoneNotes, refusalOf, registrationPhase, reminderOn, reminderReach, reminderWaits, retryAttendance,
@@ -206,18 +206,37 @@ describe('filters: the workers of one shift, of one department (the owner, 2026-
   });
 
   it('one shift; one department (whatever the letters\' case); both together', () => {
-    expect(filterOn({ shift: 'A', department: '' })).toBe(true);
-    expect(filterOn({ shift: '', department: 'Cutting' })).toBe(true);
-    expect(names(filterWorkers(people, { shift: 'A', department: '' }))).toEqual(['Ravi', 'Sita']);
-    expect(names(filterWorkers(people, { shift: '', department: 'Cutting' }))).toEqual(['Ravi', 'Amit']);
-    expect(names(filterWorkers(people, { shift: 'B', department: 'Cutting' }))).toEqual(['Amit']);
-    expect(names(filterWorkers(people, { shift: 'B', department: 'Gangsaw' }))).toEqual([]);
+    expect(filterOn({ shift: 'A', department: '', role: '' })).toBe(true);
+    expect(filterOn({ shift: '', department: 'Cutting', role: '' })).toBe(true);
+    expect(names(filterWorkers(people, { shift: 'A', department: '', role: '' }))).toEqual(['Ravi', 'Sita']);
+    expect(names(filterWorkers(people, { shift: '', department: 'Cutting', role: '' }))).toEqual(['Ravi', 'Amit']);
+    expect(names(filterWorkers(people, { shift: 'B', department: 'Cutting', role: '' }))).toEqual(['Amit']);
+    expect(names(filterWorkers(people, { shift: 'B', department: 'Gangsaw', role: '' }))).toEqual([]);
+  });
+
+  it('one role (the owner, 2026-12-24: "along with department, show role filter"); with a shift and a department', () => {
+    expect(filterOn({ shift: '', department: '', role: 'Helper' })).toBe(true);
+    expect(names(filterWorkers(people, { shift: '', department: '', role: 'Helper' }))).toEqual(['Sita', 'Amit']);
+    expect(names(filterWorkers(people, { shift: '', department: '', role: 'helper' }))).toEqual(['Sita', 'Amit']);   // whatever the case
+    expect(names(filterWorkers(people, { shift: 'B', department: 'Cutting', role: 'Helper' }))).toEqual(['Amit']);
+    expect(names(filterWorkers(people, { shift: 'A', department: '', role: 'Manager' }))).toEqual([]);
+  });
+
+  it('"All" and "Active" are the list\'s own: neither leaves anybody out of those it is given', () => {
+    expect(filterOn({ ...NO_FILTER, everyone: true })).toBe(false);
+    expect(names(filterWorkers(people, { ...NO_FILTER, everyone: true }))).toEqual(['Ravi', 'Sita', 'Amit', 'Nina', 'Gita']);
   });
 
   it('the departments to choose from: those of the list, each once, in the order of the alphabet', () => {
     expect(departmentsOf(people)).toEqual(['Cutting', 'Gangsaw']);
     expect(departmentsOf([{ department: 'gangsaw' }, { department: 'Admin' }, { department: 'Cutting' }, { department: '  ' }, {}])).toEqual(['Admin', 'Cutting', 'gangsaw']);
     expect(departmentsOf([])).toEqual([]);
+  });
+
+  it('the roles to choose from: those of the list, each once, in the order of the alphabet', () => {
+    expect(rolesOf(people)).toEqual(['Accountant', 'Helper', 'Machine Operator', 'Manager']);
+    expect(rolesOf([{ role: 'helper' }, { role: 'Helper ' }, { role: '  ' }, { role: null }])).toEqual(['helper']);
+    expect(rolesOf([])).toEqual([]);
   });
 
   it('the shifts to choose from: the factory\'s that somebody of the list is on', () => {
@@ -229,10 +248,19 @@ describe('filters: the workers of one shift, of one department (the owner, 2026-
   it('a filter nobody of the list fits any more is dropped, so a list is never empty with no way back', () => {
     const offered = shiftsInUse(shifts, people);
     const departments = departmentsOf(people);
-    expect(validFilter({ shift: 'A', department: 'Gangsaw' }, offered, departments)).toEqual({ shift: 'A', department: 'Gangsaw' });
-    expect(validFilter({ shift: 'C', department: 'Dispatch' }, offered, departments)).toEqual(NO_FILTER);
-    expect(validFilter({ shift: 'A', department: 'gangsaw' }, offered, departments)).toEqual({ shift: 'A', department: 'Gangsaw' });   // as the list spells it
-    expect(validFilter({ shift: 'B', department: '' }, [], [])).toEqual(NO_FILTER);
+    const roles = rolesOf(people);
+    expect(validFilter({ shift: 'A', department: 'Gangsaw', role: 'Helper' }, offered, departments, roles)).toEqual({ shift: 'A', department: 'Gangsaw', role: 'Helper' });
+    expect(validFilter({ shift: 'C', department: 'Dispatch', role: 'Pilot' }, offered, departments, roles)).toEqual(NO_FILTER);
+    expect(validFilter({ shift: 'A', department: 'gangsaw', role: 'helper' }, offered, departments, roles)).toEqual({ shift: 'A', department: 'Gangsaw', role: 'Helper' });   // as the list spells it
+    expect(validFilter({ shift: 'B', department: '', role: '' }, [], [])).toEqual(NO_FILTER);
+    expect(validFilter({ shift: '', department: '', role: 'Helper' }, offered, departments)).toEqual(NO_FILTER);   // no roles handed in: none kept
+  });
+
+  it('"All" is kept with no shift; a shift is somebody\'s who works here, so it goes back to "Active"', () => {
+    const offered = shiftsInUse(shifts, people);
+    expect(validFilter({ ...NO_FILTER, everyone: true }, offered, [], [])).toEqual({ ...NO_FILTER, everyone: true });
+    expect(validFilter({ ...NO_FILTER, shift: 'A', everyone: true }, offered, [], [])).toEqual({ ...NO_FILTER, shift: 'A' });
+    expect(validFilter({ ...NO_FILTER, everyone: false }, offered, [], [])).toEqual(NO_FILTER);
   });
 });
 

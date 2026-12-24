@@ -30,7 +30,8 @@ import { cn } from '@/lib/utils';
  * and Attendance does not list them as "not come". Our staff read the same list; a worker with a sign-in does not
  * see who is on leave (the tab is not in their bar, and the server refuses them).
  *
- * What matters first: who is away today; then who is to be away; those over are folded under one line.
+ * What matters first: who is away today; then who is to be away; those over are folded under one line. On a computer
+ * (the owner, 2026-12-24: "make better ui similar to dashboard") the two lists stand side by side.
  */
 export function TeamLeaves() {
   const { factoryId } = useTeam();
@@ -74,19 +75,21 @@ export function TeamLeaves() {
       />
 
       {canWriteFactory && (
-        <Button type="button" className="h-12 w-full text-base" data-leave-add onClick={() => setOpen({ kind: 'add' })}>
+        <Button type="button" className="h-12 w-full text-base lg:w-auto lg:px-6" data-leave-add onClick={() => setOpen({ kind: 'add' })}>
           <Plus className="mr-1.5 h-5 w-5" aria-hidden="true" />
           {t('Add a leave')}
         </Button>
       )}
 
-      <ListGroup title={t('On leave now')} count={groups.now.length}>
-        {groups.now.length === 0 ? <ListEmpty>{t('Nobody is on leave today.')}</ListEmpty> : groups.now.map(row)}
-      </ListGroup>
+      <div className="space-y-5 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0" data-leave-lists>
+        <ListGroup title={t('On leave now')} count={groups.now.length}>
+          {groups.now.length === 0 ? <ListEmpty>{t('Nobody is on leave today.')}</ListEmpty> : groups.now.map(row)}
+        </ListGroup>
 
-      <ListGroup title={t('Coming')} count={groups.coming.length}>
-        {groups.coming.length === 0 ? <ListEmpty>{t('No leave is coming up.')}</ListEmpty> : groups.coming.map(row)}
-      </ListGroup>
+        <ListGroup title={t('Coming')} count={groups.coming.length}>
+          {groups.coming.length === 0 ? <ListEmpty>{t('No leave is coming up.')}</ListEmpty> : groups.coming.map(row)}
+        </ListGroup>
+      </div>
 
       {groups.over.length > 0 && (
         <section className="space-y-2" data-leaves-over>

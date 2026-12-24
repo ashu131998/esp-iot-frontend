@@ -28,7 +28,7 @@ import { cn } from '@/lib/utils';
  * on; where it has none, nothing here is drawn.
  */
 
-const CHIP = 'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums';
+const CHIP = 'inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums';
 /** More missed ones than this in a row are counted instead of listed: a row stays one line on a phone. */
 const MISSED_LISTED = 2;
 

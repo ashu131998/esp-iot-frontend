@@ -19,6 +19,7 @@ import { useAuth } from '@/lib/auth-context';
 import { dayKeyToDate, formatDateTime, formatFullDate, formatWeekdayDayMonth } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
 import { JUST_FETCHED_MS } from '@/lib/query-freshness';
+import { cn } from '@/lib/utils';
 
 type Open =
   | { kind: 'add'; worker: { worker_id: string; name: string }; day: string; dir: 'in' | 'out' }
@@ -34,6 +35,9 @@ type Open =
  *   fingers the terminal no longer holds            Register again
  * Each is done in a sheet. Nothing here is ever hidden by time: a forgotten exit stays until someone completes it.
  * Everyone else of the factory reads the same lists without the buttons.
+ *
+ * On a computer (the owner, 2026-12-24: "make better ui similar to dashboard") the lists stand side by side, each
+ * line's button at its right.
  */
 export function TeamToFix() {
   const { factoryId } = useTeam();
@@ -70,61 +74,68 @@ export function TeamToFix() {
     // they registered before, so their consent is on record: nothing to ask again
     setOpen({ kind: 'register', worker: known ?? { worker_id: f.worker_id, name: f.name, consent: { at: f.lost_at ?? '', by: null } } });
   };
+  const lists = [data.exits_missing.length + data.entries_missing.length, data.unknown_punches.length, data.fingers_lost.length].filter((n) => n > 0).length;
   return (
     <div className="space-y-5">
       <Headline fix={data} />
 
-      {data.exits_missing.length + data.entries_missing.length > 0 && (
-        <ListGroup title={t('Missing exits and entries')} count={data.exits_missing.length + data.entries_missing.length}>
-          {data.exits_missing.map((x) => (
-            <Missing key={`out-${x.worker_id}-${x.in.at}`} item={x} canWrite={canWriteFactory} onComplete={() => setOpen({ kind: 'add', worker: x, day: x.day, dir: 'out' })} />
-          ))}
-          {data.entries_missing.map((x) => (
-            <Missing key={`in-${x.worker_id}-${x.out.at}`} item={x} canWrite={canWriteFactory} onComplete={() => setOpen({ kind: 'add', worker: x, day: x.day, dir: 'in' })} />
-          ))}
-        </ListGroup>
-      )}
+      <div className={cn('space-y-5', lists > 1 && 'lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0')} data-fix-lists={lists}>
+        {data.exits_missing.length + data.entries_missing.length > 0 && (
+          <ListGroup title={t('Missing exits and entries')} count={data.exits_missing.length + data.entries_missing.length}>
+            {data.exits_missing.map((x) => (
+              <Missing key={`out-${x.worker_id}-${x.in.at}`} item={x} canWrite={canWriteFactory} onComplete={() => setOpen({ kind: 'add', worker: x, day: x.day, dir: 'out' })} />
+            ))}
+            {data.entries_missing.map((x) => (
+              <Missing key={`in-${x.worker_id}-${x.out.at}`} item={x} canWrite={canWriteFactory} onComplete={() => setOpen({ kind: 'add', worker: x, day: x.day, dir: 'in' })} />
+            ))}
+          </ListGroup>
+        )}
 
-      {data.unknown_punches.length > 0 && (
-        <ListGroup title={t('Punches from unknown fingers')} count={data.unknown_punches.length}>
-          {data.unknown_punches.map((p) => (
-            <div key={p.punch_id} className="px-4 py-3.5" data-punch={p.punch_id}>
-              <p className="flex items-baseline justify-between gap-3">
-                <span className="font-medium text-foreground">{formatDateTime(p.at, locale)}</span>
-                <span className="shrink-0 text-sm text-muted">{p.dir === 'in' ? t('Entry') : t('Exit')}</span>
-              </p>
-              <p className="text-sm text-muted">
-                {t('A finger no worker owned then (place {place} on the terminal).', { place: Math.floor(p.finger / 2) + 1 })}
-                {p.uncertain && <span className="ml-1 text-amber-700">{t('Time not certain')}</span>}
-              </p>
-              {canWriteFactory && (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <Button type="button" size="sm" className="h-9" onClick={() => setOpen({ kind: 'assign', punch: p })}>{t('Assign to a worker')}</Button>
-                  <Button type="button" variant="ghost" size="sm" className="h-9 border text-red-600" onClick={() => setOpen({ kind: 'drop', punch: p })}>{t('Do not count')}</Button>
+        {data.unknown_punches.length > 0 && (
+          <ListGroup title={t('Punches from unknown fingers')} count={data.unknown_punches.length}>
+            {data.unknown_punches.map((p) => (
+              <div key={p.punch_id} className={LINE} data-punch={p.punch_id}>
+                <div className="min-w-0 lg:flex-1">
+                  <p className="flex items-baseline justify-between gap-3">
+                    <span className="font-medium text-foreground">{formatDateTime(p.at, locale)}</span>
+                    <span className="shrink-0 text-sm text-muted">{p.dir === 'in' ? t('Entry') : t('Exit')}</span>
+                  </p>
+                  <p className="text-sm text-muted">
+                    {t('A finger no worker owned then (place {place} on the terminal).', { place: Math.floor(p.finger / 2) + 1 })}
+                    {p.uncertain && <span className="ml-1 text-amber-700">{t('Time not certain')}</span>}
+                  </p>
                 </div>
-              )}
-            </div>
-          ))}
-        </ListGroup>
-      )}
+                {canWriteFactory && (
+                  <div className="mt-2 flex flex-wrap gap-2 lg:mt-0 lg:shrink-0">
+                    <Button type="button" size="sm" className="h-9" onClick={() => setOpen({ kind: 'assign', punch: p })}>{t('Assign to a worker')}</Button>
+                    <Button type="button" variant="ghost" size="sm" className="h-9 border text-red-600" onClick={() => setOpen({ kind: 'drop', punch: p })}>{t('Do not count')}</Button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </ListGroup>
+        )}
 
-      {data.fingers_lost.length > 0 && (
-        <ListGroup title={t('Fingers to register again')} count={data.fingers_lost.length}>
-          {data.fingers_lost.map((f) => (
-            <div key={`${f.worker_id}-${f.finger}`} className="px-4 py-3.5" data-lost={f.finger}>
-              <p className="font-medium text-foreground">{f.name}</p>
-              <p className="text-sm text-muted">
-                {f.lost_at
-                  ? t('Finger {n} is no longer on the terminal (since {date}).', { n: fingerNumber(f.finger), date: formatFullDate(f.lost_at, locale) })
-                  : t('Finger {n} is no longer on the terminal.', { n: fingerNumber(f.finger) })}
-              </p>
-              {canWriteFactory && (
-                <Button type="button" size="sm" className="mt-2 h-9" onClick={() => registerAgain(f)}>{t('Register again')}</Button>
-              )}
-            </div>
-          ))}
-        </ListGroup>
-      )}
+        {data.fingers_lost.length > 0 && (
+          <ListGroup title={t('Fingers to register again')} count={data.fingers_lost.length}>
+            {data.fingers_lost.map((f) => (
+              <div key={`${f.worker_id}-${f.finger}`} className={LINE} data-lost={f.finger}>
+                <div className="min-w-0 lg:flex-1">
+                  <p className="font-medium text-foreground">{f.name}</p>
+                  <p className="text-sm text-muted">
+                    {f.lost_at
+                      ? t('Finger {n} is no longer on the terminal (since {date}).', { n: fingerNumber(f.finger), date: formatFullDate(f.lost_at, locale) })
+                      : t('Finger {n} is no longer on the terminal.', { n: fingerNumber(f.finger) })}
+                  </p>
+                </div>
+                {canWriteFactory && (
+                  <Button type="button" size="sm" className="mt-2 h-9 lg:mt-0 lg:shrink-0" onClick={() => registerAgain(f)}>{t('Register again')}</Button>
+                )}
+              </div>
+            ))}
+          </ListGroup>
+        )}
+      </div>
 
       {open?.kind === 'add' && <AddEntrySheet worker={open.worker} day={open.day} dir={open.dir} onClose={() => setOpen(null)} />}
       {open?.kind === 'assign' && (
@@ -151,6 +162,9 @@ export function TeamToFix() {
   );
 }
 
+/** A line of a list: its words, and under them its button; on a computer the button at the right. */
+const LINE = 'px-4 py-3.5 lg:flex lg:items-center lg:gap-4';
+
 /** How much there is to put right, in one sentence. */
 function Headline({ fix }: { fix: ToFix }) {
   const { t, tn } = useT();
@@ -170,18 +184,20 @@ function Missing({ item, canWrite, onComplete }: { item: ExitMissing | EntryMiss
   const exitMissing = 'in' in item;
   const there = exitMissing ? item.in : item.out;
   return (
-    <div className="px-4 py-3.5" data-missing={exitMissing ? 'exit' : 'entry'}>
-      <p className="flex items-baseline justify-between gap-3">
-        <span className="min-w-0 truncate font-medium text-foreground">{item.name}</span>
-        <span className="shrink-0 text-sm text-muted">{formatWeekdayDayMonth(dayKeyToDate(item.day), locale)}</span>
-      </p>
-      <p className="text-sm text-red-600">
-        {exitMissing
-          ? t('In at {time}, no exit', { time: formatDateTime(there.at, locale) })
-          : t('Out at {time}, no entry', { time: formatDateTime(there.at, locale) })}
-      </p>
+    <div className={LINE} data-missing={exitMissing ? 'exit' : 'entry'}>
+      <div className="min-w-0 lg:flex-1">
+        <p className="flex items-baseline justify-between gap-3">
+          <span className="min-w-0 truncate font-medium text-foreground">{item.name}</span>
+          <span className="shrink-0 text-sm text-muted">{formatWeekdayDayMonth(dayKeyToDate(item.day), locale)}</span>
+        </p>
+        <p className="text-sm text-red-600">
+          {exitMissing
+            ? t('In at {time}, no exit', { time: formatDateTime(there.at, locale) })
+            : t('Out at {time}, no entry', { time: formatDateTime(there.at, locale) })}
+        </p>
+      </div>
       {canWrite && (
-        <Button type="button" size="sm" className="mt-2 h-9" onClick={onComplete}>{exitMissing ? t('Add the exit') : t('Add the entry')}</Button>
+        <Button type="button" size="sm" className="mt-2 h-9 lg:mt-0 lg:shrink-0" onClick={onComplete}>{exitMissing ? t('Add the exit') : t('Add the entry')}</Button>
       )}
     </div>
   );

@@ -15,8 +15,10 @@ import { DetailsLine } from '@/components/attendance-app/worker-details';
 import { WorkerManagePanel } from '@/components/attendance-app/workers';
 import { AppLink } from '@/components/ui/app-link';
 import { Button } from '@/components/ui/button';
+import { ScrollTable } from '@/components/ui/load-more';
 import { Sheet } from '@/components/ui/sheet';
 import { ListEmpty, ListGroup, NumberTile, NumberTiles } from '@/components/ui/simple';
+import { TBody, TD, TH, THead, TR } from '@/components/ui/table';
 import { api } from '@/lib/api';
 import {
   attendanceKeys, choiceForMonth, defaultDayIn, hoursText, monthName, monthOfChoice, onAnotherDay, retryAttendance, totalHoursText,
@@ -27,6 +29,7 @@ import { useAuth } from '@/lib/auth-context';
 import { dayKeyToDate, formatDateTime, formatFullDate, formatInt, formatTime, formatWeekdayDayMonth } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
 import { JUST_FETCHED_MS } from '@/lib/query-freshness';
+import { useComputerScreen } from '@/lib/use-wide-screen';
 import { cn } from '@/lib/utils';
 
 type Open =
@@ -45,12 +48,16 @@ type Open =
  * For the factory's admins and its operator a second tab, Manage, has everything about the worker in place: their
  * details, a day's shift, their punch alert, their fingers (the owner, 2026-12-24: "i want manage tab in worker
  * profile itself, as easy as possible"). ?tab=manage opens on it.
+ *
+ * On a computer (the owner, 2026-12-24: "make better ui similar to dashboard") the days are a table, and the Manage
+ * tab is in two columns.
  */
 export function WorkerMonth({ workerId }: { workerId: string }) {
   const { factoryId, base } = useTeam();
   const { t, locale } = useT();
   const { canWriteFactory } = useAuth();
   const params = useSearchParams();
+  const computer = useComputerScreen();
   const asked = params?.get('month') ?? null;
   const [choice, setChoice] = useState<MonthChoice>(() => choiceForMonth(asked) ?? { kind: 'this' });
   const [tab, setTab] = useState<'attendance' | 'manage'>(() => (params?.get('tab') === 'manage' ? 'manage' : 'attendance'));
@@ -116,7 +123,7 @@ export function WorkerMonth({ workerId }: { workerId: string }) {
         </NumberTiles>
 
         {canWriteFactory && (
-          <Button type="button" variant="secondary" className="h-11 w-full" onClick={() => setOpen({ kind: 'add', day: defaultDayIn(data.month), dir: 'in' })}>
+          <Button type="button" variant="secondary" className="h-11 w-full lg:w-auto lg:px-5" onClick={() => setOpen({ kind: 'add', day: defaultDayIn(data.month), dir: 'in' })}>
             {t('Add an entry or exit')}
           </Button>
         )}
@@ -124,7 +131,9 @@ export function WorkerMonth({ workerId }: { workerId: string }) {
         <ListGroup title={monthName(data.month, locale)} count={days.length}>
           {days.length === 0
             ? <ListEmpty>{t('No entry or exit in this month.')}</ListEmpty>
-            : days.map((d) => <DayButton key={d.day} day={d} onOpen={() => setOpen({ kind: 'day', day: d.day })} />)}
+            : computer
+              ? <DayTable days={days} month={data.month} onOpen={(day) => setOpen({ kind: 'day', day })} />
+              : days.map((d) => <DayButton key={d.day} day={d} onOpen={() => setOpen({ kind: 'day', day: d.day })} />)}
         </ListGroup>
       </div>
       </>
@@ -161,7 +170,7 @@ function WorkerTabs({ tab, onTab }: { tab: 'attendance' | 'manage'; onTab: (tab:
     on ? 'bg-white text-foreground shadow-sm ring-1 ring-gray-200' : 'text-muted hover:text-foreground',
   );
   return (
-    <div role="tablist" aria-label={t('Worker')} className="flex w-full gap-1 rounded-xl bg-slate-100 p-1" data-worker-tabs>
+    <div role="tablist" aria-label={t('Worker')} className="flex w-full gap-1 rounded-xl bg-slate-100 p-1 lg:max-w-sm" data-worker-tabs>
       <button type="button" role="tab" aria-selected={tab === 'attendance'} data-worker-tab="attendance" className={chip(tab === 'attendance')} onClick={() => onTab('attendance')}>
         {t('Attendance')}
       </button>
@@ -200,6 +209,63 @@ function DayButton({ day, onOpen }: { day: DayRow; onOpen: () => void }) {
       <span className="shrink-0 text-base font-semibold tabular-nums text-foreground">{hoursText(day.minutes, t)}</span>
       <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" aria-hidden="true" />
     </button>
+  );
+}
+
+/**
+ * The month's days on a computer, as the dashboard's lists are there: a table, newest first, a day a line with its
+ * first entry, last exit, hours and marks. A line opens the day, as a row does on a phone.
+ */
+function DayTable({ days, month, onOpen }: { days: readonly DayRow[]; month: string; onOpen: (day: string) => void }) {
+  const { t } = useT();
+  return (
+    <ScrollTable rowCount={days.length} resetKey={month}>
+      <THead>
+        <tr>
+          <TH className="pl-4 sm:pl-5">{t('Day')}</TH>
+          <TH>{t('Entry')}</TH>
+          <TH>{t('Exit')}</TH>
+          <TH className="text-right">{t('Hours')}</TH>
+          <TH>{t('Notes')}</TH>
+          <TH className="w-10 pr-4 sm:pr-5" />
+        </tr>
+      </THead>
+      <TBody>
+        {days.map((d) => <DayLine key={d.day} day={d} onOpen={() => onOpen(d.day)} />)}
+      </TBody>
+    </ScrollTable>
+  );
+}
+
+/** One day of the table: its date (a button, for keyboards), entry, exit, hours, marks. The whole line opens it. */
+function DayLine({ day, onOpen }: { day: DayRow; onOpen: () => void }) {
+  const { t, locale } = useT();
+  const at = useTimeOn(day.day);
+  const none = <span className="text-muted">—</span>;
+  return (
+    <TR className="cursor-pointer" onClick={onOpen} data-day={day.day}>
+      <TD className="pl-4 sm:pl-5">
+        <button
+          type="button"
+          className="whitespace-nowrap font-medium text-foreground hover:text-primary hover:underline"
+          onClick={(e) => { e.stopPropagation(); onOpen(); }}
+        >
+          {formatWeekdayDayMonth(dayKeyToDate(day.day), locale)}
+        </button>
+      </TD>
+      <TD className="whitespace-nowrap tabular-nums">{day.in_at ? at(day.in_at) : none}</TD>
+      <TD className="whitespace-nowrap tabular-nums">{day.out_at ? at(day.out_at) : none}</TD>
+      <TD className="whitespace-nowrap text-right font-semibold tabular-nums text-foreground">{hoursText(day.minutes, t)}</TD>
+      <TD>
+        {day.marks.length === 0 && !day.checks?.length ? none : (
+          <div className="space-y-1">
+            <MarkBadges marks={day.marks} />
+            <PresenceMarks checks={day.checks} day={day.day} />
+          </div>
+        )}
+      </TD>
+      <TD className="pr-4 sm:pr-5"><ChevronRight className="h-4 w-4 text-gray-300" aria-hidden="true" /></TD>
+    </TR>
   );
 }
 

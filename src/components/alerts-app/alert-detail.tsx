@@ -59,9 +59,9 @@ export function AlertDetail({ id }: { id: string }) {
   });
   const alert = query.data;
 
-  // Opening the alert reads it: once per alert, without waiting. The page is drawn twice when it is opened
-  // by a tap (at once by the shell, then by its own address), so "once" is kept per app, not per drawing;
-  // a send that failed is forgotten, so opening the alert again tries again.
+  // Opening the alert reads it: once per alert, without waiting. "Once" is kept per app, not per drawing
+  // (the page can be drawn again, a refresh or a return to it); a send that failed is forgotten, so
+  // opening the alert again tries again.
   const { mutate: sendRead } = useMutation({
     mutationFn: () => alertsApi.markRead(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ALERTS_QUERY_KEY }),

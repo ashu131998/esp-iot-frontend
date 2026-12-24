@@ -32,7 +32,8 @@ describe('the page\'s image policy lets the live view play', () => {
   const SECRET = 'live-view-test-secret-minimum-32-chars!';
   afterEach(() => vi.unstubAllEnvs());
   const cspOf = async () => {
-    const token = await new SignJWT({ typ: 'access', role: 'employee', factory_id: 'mill', username: 'u' })
+    // the factory's admin: a worker's sign-in has no dashboard pages (the owner, 2026-12-24), so no Cameras page either
+    const token = await new SignJWT({ typ: 'access', role: 'admin', factory_id: 'mill', username: 'u' })
       .setProtectedHeader({ alg: 'HS256' }).setSubject('u1').setExpirationTime('1h').sign(new TextEncoder().encode(SECRET));
     // the cameras page in the FloorBeat app (a factory's own address leads there since 2026-12-04)
     const res = await middleware(new NextRequest(new URL('https://dashboard.floorbeat.in/cameras'), { headers: { cookie: `esp_access=${token}` } }));

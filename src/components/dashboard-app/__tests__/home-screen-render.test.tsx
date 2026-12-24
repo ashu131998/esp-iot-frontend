@@ -32,6 +32,26 @@ function render(node: ReactNode, messages: Record<string, string> | null = null,
 
 const hrefs = (html: string) => [...html.matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) => m[1]);
 
+describe('the home screen of a worker (the owner, 2026-12-24: "workers -> having access to alert app, teams app")', () => {
+  const tilesHere = (tiles: Parameters<typeof AppHomeScreen>[0]['tiles'], messages: Record<string, string> | null = null) => render(
+    <AppHomeScreen factoryId="shree-mills" factoryName="Shree Mills" logoSrc={null} tiles={tiles} />, messages,
+  );
+
+  it('their two apps: their alerts and the Team app, at the app\'s own addresses', () => {
+    const html = tilesHere(['alerts', 'attendance']);
+    expect(hrefs(html)).toEqual(['/devices', '/inbox', '/attendance']);
+    expect(html).not.toContain('data-no-apps');
+  });
+
+  it('a factory that has neither on for them: one line says so, never a blank page', () => {
+    const html = tilesHere([]);
+    expect(hrefs(html)).toEqual(['/devices']);
+    expect(html).toContain('data-no-apps');
+    expect(html).toContain('No app is switched on for you here yet. Ask your factory&#x27;s admin.');
+    expect(tilesHere([], hi)).toContain('यहाँ अभी आपके लिए कोई ऐप चालू नहीं है।');
+  });
+});
+
 describe('the home screen for our staff, on the factory they picked', () => {
   const staff = () => render(
     <AppHomeScreen factoryId="shree-mills" factoryName="Shree Mills" logoSrc={null} tiles={['alerts', 'dashboard', 'stock']} staff />,

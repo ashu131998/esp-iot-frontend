@@ -3,7 +3,8 @@ import { headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 
 import { AppHomeScreen } from '@/components/dashboard-app/home-screen';
-import { appTiles, homeTarget, homeTitle, plantsHref, staffTileHref, staffTiles } from '@/lib/dashboard-app';
+import { appTiles, homeTarget, homeTitle, plantsHref, staffTileHref, staffTiles, tilesFor } from '@/lib/dashboard-app';
+import { WORKER_HEADER } from '@/lib/worker-access';
 import { logoUrl } from '@/lib/branding';
 import { displayOf } from '@/lib/display';
 import { isInternalStaff } from '@/lib/internal-auth';
@@ -26,7 +27,8 @@ export const dynamic = 'force-dynamic';
 export default async function AppHomePage({ params }: { params: Promise<{ factoryId: string }> }) {
   const { factoryId } = await params;
   // our staff: the middleware names the factory they opened (from their session, even when the API is slow to say who)
-  const named = (await headers()).get(STAFF_FACTORY_HEADER);
+  const asked = await headers();
+  const named = asked.get(STAFF_FACTORY_HEADER);
   const [factory, user, alerts, plantsAnswer] = await Promise.all([
     serverApi.factory(factoryId).catch(() => null),
     sessionUser(),
@@ -46,6 +48,9 @@ export default async function AppHomePage({ params }: { params: Promise<{ factor
     const others = await Promise.all(plants.filter((p) => p.factory_id !== factoryId).map((p) => serverApi.factory(p.factory_id).catch(() => null)));
     tiles = unionTiles([tiles, ...others.flatMap((f) => (f ? [appTiles(displayOf(f))] : []))]);
   }
+  // a worker's sign-in opens their alerts and the Team app, nothing else (the owner, 2026-12-24). The middleware says so
+  // from the session itself: a slow answer about who this is never shows a worker the other apps
+  if (!staff) tiles = tilesFor(tiles, asked.get(WORKER_HEADER) === '1' ? 'employee' : user?.role);
   const only = homeTarget(tiles);
   if (only) redirect(staff ? staffTileHref(tiles[0], factoryId) : multi ? plantsHref(tiles[0]) : only);
   const ahead = !staff && tiles.includes('alerts') ? alerts : null;

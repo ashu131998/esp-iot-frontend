@@ -85,7 +85,8 @@ const SHIFT_STATE_LOOK: Record<ShiftToday['state'], string> = {
 
 /**
  * One shift: a sun for a day shift and a moon for a night shift (the owner, 2026-12-24; lib/attendance.ts
- * shiftBySun), its name, whether it runs now, and the two figures. This list is the one place a shift is called by
+ * shiftBySun), its name, whether it runs now, and the two figures; a third, "Extra", only when somebody came for it
+ * who was not planned on it (a worker who changed shifts). This list is the one place a shift is called by
  * its name: everywhere else it is its sun or moon alone. Its hours are not repeated here every day; only what is
  * not plain is said: when a shift about to start begins, and the day and hours of one that began on another day
  * (last night's, still listed in the morning).
@@ -117,6 +118,9 @@ function ShiftRow({ shift, day }: { shift: ShiftToday; day: string }) {
         <p className="mt-1.5 flex flex-wrap gap-1.5 text-sm font-medium text-foreground">
           <span className="rounded-md bg-slate-100 px-2 py-0.5 tabular-nums" data-figure="expected">{t('Expected: {count}', { count: formatInt(shift.expected, locale) })}</span>
           <span className="rounded-md bg-slate-100 px-2 py-0.5 tabular-nums" data-figure="signed-in">{t('Signed in: {count}', { count: formatInt(shift.signed_in, locale) })}</span>
+          {(shift.extra ?? 0) > 0 && (
+            <span className="rounded-md bg-sky-50 px-2 py-0.5 tabular-nums text-sky-700" data-figure="extra">{t('Extra: {count}', { count: formatInt(shift.extra ?? 0, locale) })}</span>
+          )}
         </p>
       </div>
     </div>

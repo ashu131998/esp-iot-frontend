@@ -39,6 +39,7 @@ const { TeamToday, TodayWorkers } = await import('@/components/attendance-app/to
 const { AddWorkerSheet, ManageWorkerSheet, TeamWorkers, TerminalCard, WorkerLists } = await import('@/components/attendance-app/workers');
 const { DetailsFields, DetailsLine, EditDetailsSheet } = await import('@/components/attendance-app/worker-details');
 const { ReminderLine, ReminderSheet } = await import('@/components/attendance-app/reminder');
+const { DayShiftBlock, DayShiftSheet } = await import('@/components/attendance-app/day-shift');
 const { RegisterFingerSheet, RegistrationProgress, RegistrationStart } = await import('@/components/attendance-app/register-finger');
 const { WorkerMonth } = await import('@/components/attendance-app/worker-month');
 const { TeamToFix } = await import('@/components/attendance-app/to-fix');
@@ -472,6 +473,19 @@ describe('Attendance today', () => {
       expect(rows[1].html).toContain('>Night Shift</span>');
       expect(rows[1].html).toMatch(/Expected: 5<\/span>/);
       expect(rows[1].html).toMatch(/Signed in: 5<\/span>/);
+    });
+
+    it('a third figure, "Extra", only when somebody came for the shift who was not planned on it; never for none', () => {
+      const figures = (rowHtml: string) => [...rowHtml.matchAll(/data-figure="([a-z-]+)">([^<]*)<\/span>/g)].map((m) => [m[1], m[2]]);
+      const rows = shiftRows(screen(today({ shifts: [dayShift({ expected: 7, signed_in: 5, extra: 1 }), nightShift({ extra: 0 })] })));
+      expect(figures(rows[0].html)).toEqual([['expected', 'Expected: 7'], ['signed-in', 'Signed in: 5'], ['extra', 'Extra: 1']]);
+      expect(figures(rows[1].html)).toEqual([['expected', 'Expected: 5'], ['signed-in', 'Signed in: 5']]);
+      // a server from before this says nothing of extras: two figures, as before
+      expect(figures(shiftRows(screen(today({ shifts: [dayShift()] })))[0].html).map((f) => f[0])).toEqual(['expected', 'signed-in']);
+      const hindi = shiftRows(render(<TeamToday />, (c) => c.setQueryData(attendanceKeys.today(F), today({ shifts: [dayShift({ extra: 2 })] })), hi));
+      expect(figures(hindi[0].html).map((f) => f[1])).toEqual(['आने थे: 20', 'आए: 17', 'और आए: 2']);
+      const gujarati = shiftRows(render(<TeamToday />, (c) => c.setQueryData(attendanceKeys.today(F), today({ shifts: [dayShift({ extra: 2 })] })), gu, 'gu'));
+      expect(figures(gujarati[0].html).map((f) => f[1])).toEqual(['આવવાના હતા: 20', 'આવ્યા: 17', 'બીજા આવ્યા: 2']);
     });
 
     it('a shift that began yesterday evening is written with its day and hours (the owner: a list of mixed days shows each one\'s)', () => {
@@ -1014,6 +1028,144 @@ describe('Workers', () => {
     expect(html).toContain(hi['No finger registered']);
     expect(html).toContain(hi['Add a worker']);
     expect(html).toContain(hi['Left the factory']);
+  });
+});
+
+describe('a worker\'s shift for one day', () => {
+  // The server takes days from 17 Dec: today is Friday 18 Dec 2026.
+  const RANGE = { from: '2026-12-17', to: '2027-02-16' };
+  const noop = () => {};
+  const ravi = worker({ shift_id: 'A', role: 'Machine Operator', department: 'Cutting' });
+  const moved = worker({
+    shift_id: 'A',
+    shift_days: [
+      { day: '2026-12-10', shift_id: 'B' },   // over: the server would not list it; it is not shown either way
+      { day: '2026-12-18', shift_id: 'B' }, { day: '2026-12-19', shift_id: null }, { day: '2026-12-22', shift_id: 'A' },
+    ],
+  });
+  const block = (w: TeamWorker, messages: Record<string, string> | null = null, locale: 'en' | 'hi' | 'gu' = messages ? 'hi' : 'en') => render(
+    <DayShiftBlock worker={w} shifts={SHIFTS} range={RANGE} onOpen={noop} />, () => {}, messages, locale,
+  );
+  const sheetOf = (w: TeamWorker, day: string | null, messages: Record<string, string> | null = null, locale: 'en' | 'hi' | 'gu' = messages ? 'hi' : 'en') => render(
+    <DayShiftSheet worker={w} shifts={SHIFTS} range={RANGE} day={day} onClose={noop} />, () => {}, messages, locale,
+  );
+  /** Each listed day: [day, its words, sun | moon | null, what is written for its shift]. */
+  const dayRows = (html: string) => [...html.matchAll(/<button type="button" data-shift-day="([^"]*)"[^>]*>([\s\S]*?)<\/button>/g)].map((m) => {
+    const parts = /^<span[^>]*>([\s\S]*?)<\/span>([\s\S]*)$/.exec(m[2]);
+    return [m[1], textOf(parts?.[1] ?? ''), /data-shift-sign="([a-z]+)"/.exec(parts?.[2] ?? '')?.[1] ?? null, textOf(parts?.[2] ?? '')];
+  });
+  /** The three day choices: [which, its words, chosen]. */
+  const picks = (html: string) => [...html.matchAll(/<button type="button" aria-pressed="(true|false)" data-day-pick="([a-z]+)"[^>]*>([^<]*)<\/button>/g)]
+    .map((m) => [m[2], m[3], m[1] === 'true']);
+  /** The shift chosen in the sheet: its id ('' is "No shift"); null when none is. */
+  const shiftChosen = (html: string) => /<button type="button" aria-pressed="true"(?: aria-label="[^"]*")? data-shift-choice="([^"]*)"/.exec(html)?.[1] ?? null;
+  const saveOff = (html: string, words = 'Save') => new RegExp(`<button[^>]*disabled=""[^>]*>${words}</button>`).test(html);
+
+  it('nothing set: one line says so, with the way to set a day', () => {
+    const html = block(ravi);
+    expect(textOf(html)).toBe('Shift for one dayChangeOn their usual shift every day.');
+    expect(html).toMatch(/<button[^>]*data-day-shift-new[^>]*>Change<\/button>/);
+    expect(dayRows(html)).toEqual([]);
+  });
+
+  it('each day with a shift of its own: the day in words, always with its date; a sun, a moon, or "No shift"; a day that is over is not listed', () => {
+    expect(dayRows(block(moved))).toEqual([
+      ['2026-12-18', 'Today · Fri, 18 Dec', 'moon', ''],
+      ['2026-12-19', 'Tomorrow · Sat, 19 Dec', null, 'No shift'],
+      ['2026-12-22', 'Tue, 22 Dec', 'sun', ''],
+    ]);
+    expect(textOf(block(moved))).not.toContain('On their usual shift every day.');
+  });
+
+  it('each listed day is big enough for a thumb, and opens to be changed or taken back', () => {
+    const html = block(moved);
+    expect([...html.matchAll(/data-shift-day="[^"]*" class="([^"]*)"/g)].every((m) => m[1].includes('min-h-11'))).toBe(true);
+  });
+
+  it('nothing at all where the server does not take a day\'s shift yet, or the factory has no shifts', () => {
+    expect(render(<DayShiftBlock worker={moved} shifts={SHIFTS} range={undefined} onOpen={noop} />)).toBe('');
+    expect(render(<DayShiftBlock worker={moved} shifts={[]} range={RANGE} onOpen={noop} />)).toBe('');
+    expect(render(<DayShiftBlock worker={moved} shifts={undefined} range={RANGE} onOpen={noop} />)).toBe('');
+  });
+
+  it('in the admin\'s sheet of a worker it comes after their details and before their fingers', () => {
+    const html = render(<ManageWorkerSheet worker={moved} shifts={SHIFTS} shiftDays={RANGE} simulated={false} onEdit={noop} onDayShift={noop} onRegister={noop} onClose={noop} />);
+    const at = (mark: string) => html.indexOf(mark);
+    expect(at('data-details-block')).toBeGreaterThan(-1);
+    expect(at('data-day-shifts')).toBeGreaterThan(at('data-details-block'));
+    expect(at('>Fingers<')).toBeGreaterThan(at('data-day-shifts'));
+    expect(dayRows(html)).toHaveLength(3);
+    // a sheet opened without the way to set a day (a screen from before this) has no such block
+    expect(render(<ManageWorkerSheet worker={moved} shifts={SHIFTS} shiftDays={RANGE} simulated={false} onEdit={noop} onRegister={noop} onClose={noop} />)).not.toContain('data-day-shifts');
+  });
+
+  it('the sheet opens on today, on the shift they are on already: nothing to save yet, nothing to take back', () => {
+    const html = sheetOf(ravi, null);
+    expect(html).toContain('data-sheet="Shift of Ravi for one day"');
+    expect(picks(html)).toEqual([['today', 'Today', true], ['tomorrow', 'Tomorrow', false], ['other', 'Another day', false]]);
+    expect(html).not.toContain('type="date"');
+    expect(html).toContain('data-day-chosen="2026-12-18"');
+    expect(textOf(html)).toContain('Today · Fri, 18 Dec');
+    expect(shiftChosen(html)).toBe('A');
+    expect(saveOff(html)).toBe(true);
+    expect(html).not.toContain('data-day-shift-back');
+    expect(textOf(html)).toContain('For that day only. Their usual shift does not change.');
+  });
+
+  it('each choice is big enough for a thumb', () => {
+    const html = sheetOf(ravi, null);
+    expect([...html.matchAll(/data-day-pick="[a-z]+" class="([^"]*)"/g)].map((m) => m[1].includes('h-11'))).toEqual([true, true, true]);
+  });
+
+  it('opened on a day of its own: the calendar holds it between the days that can be set, its shift is chosen, and it can be put back', () => {
+    const html = sheetOf(moved, '2026-12-22');
+    expect(picks(html).map((p) => [p[0], p[2]])).toEqual([['today', false], ['tomorrow', false], ['other', true]]);
+    expect(html).toMatch(/<input[^>]*type="date"[^>]*>/);
+    const calendar = /<input[^>]*type="date"[^>]*>/.exec(html)?.[0] ?? '';
+    expect(calendar).toContain('min="2026-12-17"');
+    expect(calendar).toContain('max="2027-02-16"');
+    expect(calendar).toContain('value="2026-12-22"');
+    expect(textOf(html)).toContain('Tue, 22 Dec');
+    expect(shiftChosen(html)).toBe('A');
+    expect(saveOff(html)).toBe(true);   // it says that already
+    expect(html).toMatch(/<button[^>]*data-day-shift-back[^>]*>Back to their usual shift<\/button>/);
+  });
+
+  it('today with a night shift of its own opens on the moon; a day put on no shift opens on "No shift"', () => {
+    const tonight = sheetOf(moved, '2026-12-18');
+    expect(picks(tonight).find((p) => p[2])?.[0]).toBe('today');
+    expect(shiftChosen(tonight)).toBe('B');
+    expect(tonight).toContain('data-day-shift-back');
+    const off = sheetOf(moved, '2026-12-19');
+    expect(picks(off).find((p) => p[2])?.[0]).toBe('tomorrow');
+    expect(shiftChosen(off)).toBe('');
+    expect(off).toContain('data-day-shift-back');
+  });
+
+  it('a day that cannot be set says which days can, and cannot be saved or taken back', () => {
+    const html = sheetOf(moved, '2026-12-10');
+    expect(html).toContain('data-day-chosen=""');
+    expect(textOf(html)).toContain('Choose a day from 17 Dec to 16 Feb.');
+    expect(saveOff(html)).toBe(true);
+    expect(html).not.toContain('data-day-shift-back');
+  });
+
+  it('in Hindi and Gujarati: every word of it in the person\'s language, the date in theirs too', () => {
+    const hindi = sheetOf(moved, '2026-12-19', hi);
+    expect(hindi).toContain('data-sheet="Ravi की एक दिन की शिफ्ट"');
+    expect(picks(hindi).map((p) => p[1])).toEqual(['आज', 'कल', 'कोई और दिन']);
+    expect(textOf(hindi)).toContain('सिर्फ़ उसी दिन के लिए। रोज़ की शिफ्ट नहीं बदलती।');
+    expect(hindi).toMatch(/<button[^>]*data-day-shift-back[^>]*>रोज़ की शिफ्ट पर वापस<\/button>/);
+    expect(textOf(hindi)).toMatch(/कल · शनि, 19 दिस॰/);
+    expect(textOf(block(ravi, hi))).toBe('एक दिन की शिफ्टबदलेंहर दिन अपनी रोज़ की शिफ्ट पर।');
+    expect(textOf(sheetOf(moved, '2026-12-10', hi))).toContain('17 दिस॰ से 16 फ़र॰ के बीच का दिन चुनें।');
+
+    const gujarati = sheetOf(moved, '2026-12-19', gu, 'gu');
+    expect(gujarati).toContain('data-sheet="Ravi ની એક દિવસની શિફ્ટ"');
+    expect(picks(gujarati).map((p) => p[1])).toEqual(['આજે', 'આવતીકાલે', 'બીજો કોઈ દિવસ']);
+    expect(gujarati).toMatch(/<button[^>]*data-day-shift-back[^>]*>રોજની શિફ્ટ પર પાછા<\/button>/);
+    expect(dayRows(block(moved, gu, 'gu')).map((r) => r[3])).toEqual(['', 'કોઈ શિફ્ટ નહીં', '']);
+    expect(textOf(block(ravi, gu, 'gu'))).toBe('એક દિવસની શિફ્ટબદલોદરરોજ પોતાની રોજની શિફ્ટ પર.');
   });
 });
 

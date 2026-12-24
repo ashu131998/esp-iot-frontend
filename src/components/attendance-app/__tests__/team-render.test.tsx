@@ -441,7 +441,7 @@ describe('Attendance today', () => {
     });
 
     it('one shift kept: the counts and the list are that shift\'s', () => {
-      const html = list(data, null, { shift: 'A', department: '' });
+      const html = list(data, null, { shift: 'A', department: '', role: '' });
       expect(chipsOf(html).filter((c) => c.on).map((c) => c.id)).toEqual(['A']);
       expect(counts(html)).toEqual([['not_come', '1'], ['in', '1'], ['left', '0'], ['exit_missing', '0']]);
       expect(namesOf(html)).toEqual(['Sita']);
@@ -449,17 +449,17 @@ describe('Attendance today', () => {
     });
 
     it('one department kept; a shift and a department together', () => {
-      const cutting = list(data, null, { shift: '', department: 'Cutting' });
+      const cutting = list(data, null, { shift: '', department: 'Cutting', role: '' });
       expect(chosenOf(cutting, 'Department')).toBe('Cutting');
       expect(counts(cutting)).toEqual([['not_come', '1'], ['in', '1'], ['left', '0'], ['exit_missing', '0']]);
       expect(namesOf(cutting)).toEqual(['Amit']);
-      const nightCutting = list(data, 'in', { shift: 'B', department: 'Cutting' });
+      const nightCutting = list(data, 'in', { shift: 'B', department: 'Cutting', role: '' });
       expect(counts(nightCutting)).toEqual([['not_come', '1'], ['in', '0'], ['left', '0'], ['exit_missing', '0']]);
       expect(nightCutting).toContain('Nobody is in now.');
     });
 
     it('a filter nobody of the list fits any more is dropped: everybody again, never an empty list with no way back', () => {
-      const html = list(data, null, { shift: 'Z', department: 'Dispatch' });
+      const html = list(data, null, { shift: 'Z', department: 'Dispatch', role: 'Pilot' });
       expect(chipsOf(html).filter((c) => c.on).map((c) => c.id)).toEqual(['']);
       expect(chosenOf(html, 'Department')).toBe('All departments');
       expect(namesOf(html)).toEqual(['Sita', 'Amit']);
@@ -473,6 +473,18 @@ describe('Attendance today', () => {
       const shiftsOnly = list(today({ shifts: [dayShift(), nightShift()], workers: [row({ shift_id: 'B' })] }));
       expect(chipsOf(shiftsOnly).map((c) => c.id)).toEqual(['', 'B']);   // only a shift somebody of the list is on
       expect(shiftsOnly).not.toContain('data-department-filter');
+      // one role for everybody is nothing to choose between; two are
+      expect(list(today())).not.toContain('data-role-filter');
+      const twoRoles = list(today({ workers: [row({ role: 'Helper' }), row({ worker_id: 'sita', name: 'Sita', role: 'Accountant', status: 'not_come', in_at: null })] }));
+      expect(optionsOf(twoRoles, 'Role').map((o) => o[1])).toEqual(['All roles', 'Accountant', 'Helper']);
+    });
+
+    it('a role kept: the counts and the list are its workers\'', () => {
+      const data = today({ workers: [row({ role: 'Helper' }), row({ worker_id: 'sita', name: 'Sita', role: 'Accountant', status: 'not_come', in_at: null })] });
+      const html = list(data, null, { shift: '', department: '', role: 'Accountant' });
+      expect(chosenOf(html, 'Role')).toBe('Accountant');
+      expect(counts(html)).toEqual([['not_come', '1'], ['in', '0'], ['left', '0'], ['exit_missing', '0']]);
+      expect(namesOf(html)).toEqual(['Sita']);
     });
 
     it('two shifts by day: a sun would not say which, so each of those says its name too', () => {
@@ -689,9 +701,10 @@ describe('Workers', () => {
   const screen = (data: AttendanceWorkers | null = workers(), messages: Record<string, string> | null = null) =>
     render(<TeamWorkers />, (c) => { if (data) c.setQueryData(attendanceKeys.workers(F), data); }, messages);
   const noop = () => {};
-  /** The lists on their own: with a filter set, and those who left unfolded. */
-  const lists = (data: AttendanceWorkers, filter: WorkerFilter = NO_FILTER, leftOpen = false, messages: Record<string, string> | null = null) =>
-    render(<WorkerLists data={data} base="/attendance" filter={filter} onFilter={noop} leftOpen={leftOpen} onLeftOpen={noop} onAdd={noop} onManage={noop} />, () => {}, messages);
+  /** The lists on their own, with a filter set ({ everyone: true }: "All", with those who left). */
+  const lists = (data: AttendanceWorkers, filter: WorkerFilter = NO_FILTER, messages: Record<string, string> | null = null) =>
+    render(<WorkerLists data={data} base="/attendance" filter={filter} onFilter={noop} onAdd={noop} onManage={noop} />, () => {}, messages);
+  const ALL: WorkerFilter = { ...NO_FILTER, everyone: true };
   const rowsOf = (html: string) => [...html.matchAll(/<div class="[^"]*" data-worker="([a-z0-9]+)">([\s\S]*?)<\/a>/g)].map((m) => ({ id: m[1], html: m[2] }));
   /** A row's line of details: its sun or moon, and the words written. */
   const detailOf = (rowHtml: string) => {
@@ -711,30 +724,68 @@ describe('Workers', () => {
     const rows = rowsOf(html);
     expect(rows.map((r) => r.id)).toEqual(['gita', 'ravi', 'sita']);
     expect(rows[0].html).toMatch(/data-finger-note="none">No finger registered</);
-    expect(rows[1].html).not.toContain('data-finger-note');      // a finger registered: the green dot says it
-    expect(rows[1].html).not.toContain('finger registered');
+    expect(rows[1].html).not.toContain('data-finger-note');      // a finger registered: the green fingerprint says it
     expect(rows[1].html).toContain('E-7');
     expect(rows[2].html).toMatch(/data-finger-note="removing">1 being removed</);
     expect(html).toMatch(/Workers<span[^>]*> · 3<\/span>/);
-    // the dot: green once a finger is registered, amber while none is
-    const dots = rows.map((r) => /rounded-full (bg-[a-z0-9-]+)" aria-hidden="true"/.exec(r.html)?.[1]);
-    expect(dots).toEqual(['bg-amber-400', 'bg-emerald-500', 'bg-emerald-500']);
+    // the fingerprint (the owner, 2026-12-24: "use symbol of finger, implying it is registered or not"): green once a
+    // finger is registered, struck through in amber while none is; said to a screen reader
+    const marks = rows.map((r) => [/data-finger-mark="([a-z]+)"/.exec(r.html)?.[1] ?? null, /role="img" aria-label="([^"]+)"/.exec(r.html)?.[1] ?? null]);
+    expect(marks).toEqual([['none', 'No finger registered'], ['registered', 'Finger registered'], ['registered', 'Finger registered']]);
+    expect(rows[0].html).toMatch(/text-amber-500/);
+    expect(rows[1].html).toMatch(/text-emerald-600/);
+    expect(rows.some((r) => /bg-amber-400|bg-emerald-500/.test(r.html))).toBe(false);     // no coloured dot on a row any more
   });
 
-  it('those who left the factory are folded away under one line; opened, they are listed, faded', () => {
+  it('"All | Active": the list opens on those who work here; "All" adds those who left, greyed, after the others', () => {
     const html = screen();
-    expect(html).toMatch(/<button type="button" aria-expanded="false"[^>]*><span>Left the factory<span> · 1<\/span><\/span>/);
+    expect(html).toMatch(/<button type="button" aria-pressed="false" data-shift-filter="" data-who="all"[^>]*>All<\/button>/);
+    expect(html).toMatch(/<button type="button" aria-pressed="true" data-who="active"[^>]*>Active<\/button>/);
     expect(html).not.toContain('data-worker="omar"');
-    const open = lists(workers(), NO_FILTER, true);
-    expect(open).toMatch(/aria-expanded="true"/);
-    expect(open).toMatch(/opacity-60[^>]*data-worker="omar"/);
-    expect(rowsOf(open).map((r) => r.id)).toEqual(['gita', 'ravi', 'sita', 'omar']);
-    expect(lists(workers({ workers: [worker({})] }))).not.toContain('data-left-list');   // nobody left: no such line
+    expect(html).not.toContain('data-left-list');              // no folded line any more
+    const all = lists(workers(), ALL);
+    expect(all).toMatch(/aria-pressed="true" data-shift-filter="" data-who="all"/);
+    expect(rowsOf(all).map((r) => r.id)).toEqual(['gita', 'ravi', 'sita', 'omar']);
+    expect(all).toMatch(/opacity-60[^>]*data-worker="omar"/);
+    expect(all).toMatch(/Workers<span[^>]*> · 4<\/span>/);
+    // one who left keeps the grey dot, has no fingerprint, and is not managed from here
+    const omar = rowsOf(all).find((r) => r.id === 'omar');
+    expect(omar?.html).toMatch(/rounded-full bg-gray-300/);
+    expect(omar?.html).not.toContain('data-finger-mark');
+    expect(all.match(/>Manage<\/button>/g)).toHaveLength(3);
+  });
+
+  it('a shift with "All": those who work here on that shift (a shift is nobody\'s who left)', () => {
+    const data = workers({ shifts: SHIFTS, workers: [worker({ shift_id: 'A' }), worker({ worker_id: 'omar', name: 'Omar', status: 'left', shift_id: 'A' })] });
+    const html = lists(data, { ...ALL, shift: 'A' });
+    expect(rowsOf(html).map((r) => r.id)).toEqual(['ravi']);
+    expect(html).toMatch(/aria-pressed="false" data-shift-filter="" data-who="all"/);
+    expect(html).toMatch(/aria-pressed="false" data-who="active"/);
+  });
+
+  it('the role filter beside the department\'s: each role of the list once; one chosen keeps those who have it', () => {
+    const data = workers({
+      workers: [
+        worker({ worker_id: 'gita', name: 'Gita', role: 'Accountant', department: 'Office' }), worker({ role: 'Machine Operator', department: 'Cutting' }),
+        worker({ worker_id: 'sita', name: 'Sita', role: 'machine operator', department: 'Cutting' }),
+      ],
+    });
+    const html = lists(data);
+    expect(optionsOf(html, 'Role').map((o) => o[1])).toEqual(['All roles', 'Accountant', 'Machine Operator']);
+    expect(chosenOf(html, 'Role')).toBe('All roles');
+    const operators = lists(data, { ...NO_FILTER, role: 'Machine Operator' });
+    expect(chosenOf(operators, 'Role')).toBe('Machine Operator');
+    expect(rowsOf(operators).map((r) => r.id)).toEqual(['ravi', 'sita']);   // the same word in other letters' case
+    expect(lists(data, { ...NO_FILTER, role: 'Pilot' })).toMatch(/Workers<span[^>]*> · 3<\/span>/);   // a role nobody has: everybody
+    // in Hindi
+    const hindi = lists(data, NO_FILTER, hi);
+    expect(optionsOf(hindi, 'भूमिका')[0][1]).toBe('सभी भूमिकाएँ');
+    expect(hindi).toContain('>चालू</button>');
   });
 
   it('a tap on a worker opens their month', () => {
     expect(hrefs(screen())).toEqual(['/attendance/workers/gita', '/attendance/workers/ravi', '/attendance/workers/sita']);
-    expect(hrefs(lists(workers(), NO_FILTER, true))).toEqual(['/attendance/workers/gita', '/attendance/workers/ravi', '/attendance/workers/sita', '/attendance/workers/omar']);
+    expect(hrefs(lists(workers(), ALL))).toEqual(['/attendance/workers/gita', '/attendance/workers/ravi', '/attendance/workers/sita', '/attendance/workers/omar']);
   });
 
   it('an admin adds a worker and manages each one who works here; anyone else reads', () => {
@@ -745,7 +796,7 @@ describe('Workers', () => {
     expect(viewer).not.toContain('Add a worker');
     expect(viewer).not.toContain('>Manage<');
     expect(viewer).toContain('Ravi');
-    expect(lists(workers(), NO_FILTER, true).match(/>Manage</g)).toHaveLength(3);   // not the one who left
+    expect(lists(workers(), ALL).match(/>Manage</g)).toHaveLength(3);   // not the one who left
   });
 
   it('the factory\'s operator manages each worker as an admin does, but has no way to add one', () => {
@@ -881,21 +932,27 @@ describe('Workers', () => {
     it('filters: a button a shift somebody is on, and the departments; one kept, the list and its count are its workers', () => {
       const chipsOf = (html: string) => [...html.matchAll(/<button type="button" aria-pressed="(true|false)"(?: aria-label="([^"]*)")? data-shift-filter="([^"]*)"/g)].map((m) => [m[3], m[1] === 'true', m[2] ?? null]);
       const all = lists(team());
-      expect(chipsOf(all)).toEqual([['', true, null], ['A', false, 'Day Shift'], ['B', false, 'Night Shift']]);
+      // "All" (with those who left) is not the one chosen: "Active" is, which the list opens on
+      expect(chipsOf(all)).toEqual([['', false, null], ['A', false, 'Day Shift'], ['B', false, 'Night Shift']]);
+      expect(all).toMatch(/aria-pressed="true" data-who="active"/);
       expect(optionsOf(all, 'Department').map((o) => o[1])).toEqual(['All departments', 'Cutting', 'Gangsaw']);
       expect(rowsOf(all).map((r) => r.id)).toEqual(['ravi', 'sita', 'gita']);
-      const night = lists(team(), { shift: 'B', department: '' });
+      const night = lists(team(), { shift: 'B', department: '', role: '' });
       expect(chipsOf(night).filter((c) => c[1]).map((c) => c[0])).toEqual(['B']);
       expect(rowsOf(night).map((r) => r.id)).toEqual(['sita']);
       expect(night).toMatch(/Workers<span[^>]*> · 1<\/span>/);
-      const gangsaw = lists(team(), { shift: '', department: 'Gangsaw' });
+      const gangsaw = lists(team(), { shift: '', department: 'Gangsaw', role: '' });
       expect(chosenOf(gangsaw, 'Department')).toBe('Gangsaw');
       expect(rowsOf(gangsaw).map((r) => r.id)).toEqual(['gita']);
       // nobody is on the night shift in Gangsaw
-      expect(lists(team(), { shift: 'B', department: 'Gangsaw' })).toContain('Nobody to show yet.');
+      expect(lists(team(), { shift: 'B', department: 'Gangsaw', role: '' })).toContain('Nobody to show yet.');
       // a filter nobody fits any more is dropped; nothing to choose between, nothing drawn
-      expect(rowsOf(lists(team(), { shift: 'Z', department: 'Dispatch' })).map((r) => r.id)).toEqual(['ravi', 'sita', 'gita']);
-      expect(lists(workers())).not.toContain('data-worker-filters');
+      expect(rowsOf(lists(team(), { shift: 'Z', department: 'Dispatch', role: 'Pilot' })).map((r) => r.id)).toEqual(['ravi', 'sita', 'gita']);
+      // nobody on a shift, no department: only "All | Active", no shift button, no list of departments
+      const bare = lists(workers());
+      expect(bare).toContain('data-who="active"');
+      expect(bare).not.toMatch(/data-shift-filter="[A-Z]/);
+      expect(bare).not.toContain('data-department-filter');
     });
 
     it('in Hindi and Gujarati: the labels and the usual profiles in the person\'s language; the factory\'s own words as typed; a shift by its sun or moon', () => {
@@ -974,7 +1031,7 @@ describe('Workers', () => {
       expect(withReminder(null, data)).not.toContain('data-phone-note');
       expect(asViewer(() => withReminder(on, data))).not.toContain('data-phone-note');   // it is the admins' to put right
       // one who left the factory gets no reminder, and no note
-      const open = render(<WorkerLists data={data} base="/attendance" filter={NO_FILTER} onFilter={noop} leftOpen onLeftOpen={noop} noPhone={new Set(['gita', 'omar'])} onAdd={noop} onManage={noop} />);
+      const open = render(<WorkerLists data={data} base="/attendance" filter={{ ...NO_FILTER, everyone: true }} onFilter={noop} noPhone={new Set(['gita', 'omar'])} onAdd={noop} onManage={noop} />);
       expect(rowsOf(open).filter((r) => r.html.includes('data-phone-note')).map((r) => r.id)).toEqual(['gita']);
     });
 
@@ -1071,7 +1128,9 @@ describe('Workers', () => {
     const html = screen(workers(), hi);
     expect(html).toContain(hi['No finger registered']);
     expect(html).toContain(hi['Add a worker']);
-    expect(html).toContain(hi['Left the factory']);
+    expect(html).toContain(`>${hi.All}</button>`);
+    expect(html).toContain(`>${hi.Active}</button>`);
+    expect(html).toContain(`aria-label="${hi['Finger registered']}"`);
   });
 });
 

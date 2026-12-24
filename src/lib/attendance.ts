@@ -924,12 +924,17 @@ export function holidayToday(leaves: readonly Leave[]): boolean {
 // ── which workers a list shows: by shift, by department ──
 
 /** Which workers a list shows (the owner, 2026-12-24: "add filters to filter workers based on department/shift"): '' is everybody. */
-export interface WorkerFilter { shift: string; department: string }
-export const NO_FILTER: WorkerFilter = { shift: '', department: '' };
+/**
+ * Which workers a list shows: a shift, a department, a role (their profile: the owner, 2026-12-24, "along with
+ * department, show role filter"). `everyone`: the Workers list's "All" (with those who left the factory) instead of
+ * its "Active", which it opens on ("show filter, next to "All", "Active", active should be default open").
+ */
+export interface WorkerFilter { shift: string; department: string; role: string; everyone?: boolean }
+export const NO_FILTER: WorkerFilter = { shift: '', department: '', role: '' };
 
-/** Whether a filter leaves anybody out. */
+/** Whether a filter leaves anybody out (of those it chooses between: "All" and "Active" are the list's own). */
 export function filterOn(filter: WorkerFilter): boolean {
-  return Boolean(filter.shift || filter.department);
+  return Boolean(filter.shift || filter.department || filter.role);
 }
 
 /** The departments of a list of workers, each once, in the order of the alphabet: what the department filter offers. */
@@ -938,6 +943,16 @@ export function departmentsOf(workers: ReadonlyArray<Pick<WorkerDetails, 'depart
   for (const w of workers) {
     const department = w.department?.trim();
     if (department && !out.some((have) => sameWord(have, department))) out.push(department);
+  }
+  return out.sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
+}
+
+/** The roles (profiles) of a list of workers, each once, in the order of the alphabet: what the role filter offers. */
+export function rolesOf(workers: ReadonlyArray<Pick<WorkerDetails, 'role'>>): string[] {
+  const out: string[] = [];
+  for (const w of workers) {
+    const role = w.role?.trim();
+    if (role && !out.some((have) => sameWord(have, role))) out.push(role);
   }
   return out.sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
 }
@@ -951,17 +966,24 @@ export function shiftsInUse<S extends Pick<TeamShift, 'shift_id'>>(shifts: reado
  * A filter as it applies to a list now: a shift nobody of the list is on any more, or a department nobody has any
  * more (the list was read again, a worker was moved), is dropped, so a list never stays empty with no way back.
  */
-export function validFilter(filter: WorkerFilter, shifts: ReadonlyArray<Pick<TeamShift, 'shift_id'>>, departments: readonly string[]): WorkerFilter {
-  return {
+export function validFilter(
+  filter: WorkerFilter, shifts: ReadonlyArray<Pick<TeamShift, 'shift_id'>>, departments: readonly string[], roles: readonly string[] = [],
+): WorkerFilter {
+  const out: WorkerFilter = {
     shift: shifts.some((s) => s.shift_id === filter.shift) ? filter.shift : '',
     department: departments.find((d) => sameWord(d, filter.department)) ?? '',
+    role: roles.find((r) => sameWord(r, filter.role ?? '')) ?? '',
   };
+  if (filter.everyone && !out.shift) out.everyone = true;   // a shift is somebody's who works here: "Active" with it
+  return out;
 }
 
-/** The workers a filter keeps. */
-export function filterWorkers<W extends Pick<WorkerDetails, 'department' | 'shift_id'>>(workers: readonly W[], filter: WorkerFilter): W[] {
+/** The workers a filter keeps (its shift, department and role; who works here is the list's to choose: `everyone`). */
+export function filterWorkers<W extends Pick<WorkerDetails, 'department' | 'shift_id' | 'role'>>(workers: readonly W[], filter: WorkerFilter): W[] {
   if (!filterOn(filter)) return [...workers];
-  return workers.filter((w) => (!filter.shift || w.shift_id === filter.shift) && (!filter.department || sameWord(w.department ?? '', filter.department)));
+  return workers.filter((w) => (!filter.shift || w.shift_id === filter.shift)
+    && (!filter.department || sameWord(w.department ?? '', filter.department))
+    && (!filter.role || sameWord(w.role ?? '', filter.role)));
 }
 
 // ── the reminder to punch ──

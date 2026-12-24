@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, UserPlus } from 'lucide-react';
+import { ChevronRight, Fingerprint, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 
 import { CallButton } from '@/components/attendance-app/call-button';
@@ -25,7 +25,7 @@ import { api } from '@/lib/api';
 import {
   NO_FILTER, PASSWORD_MIN, attendanceKeys, canRegisterFinger, departmentsOf, detailsFormOf, detailsValid, filterWorkers, fingerCounts,
   fingerNote, fingerNumber, hasSimulatedTerminal, isActive, newWorkerBody, operatorLoginValid, phoneNote, phoneNotes, retryAttendance,
-  shiftMark, shiftsInUse, validFilter, type AppRole, type AttendanceWorkers, type DetailsForm, type ShiftDayRange, type TeamShift,
+  rolesOf, shiftMark, shiftsInUse, validFilter, type AppRole, type AttendanceWorkers, type DetailsForm, type ShiftDayRange, type TeamShift,
   type TeamWorker, type Terminal, type WorkerFilter, type WorkerFinger,
 } from '@/lib/attendance';
 import { workerHref } from '@/lib/attendance-app';
@@ -73,7 +73,6 @@ export function TeamWorkers() {
   const { canWriteFactory, canManagePeople } = useAuth();
   const [open, setOpen] = useState<Open>(null);
   const [filter, setFilter] = useState<WorkerFilter>(NO_FILTER);
-  const [leftOpen, setLeftOpen] = useState(false);
   const query = useQuery({
     queryKey: attendanceKeys.workers(factoryId),
     queryFn: ({ signal }) => api.attendanceWorkers(factoryId, { signal }),
@@ -108,8 +107,6 @@ export function TeamWorkers() {
         base={base}
         filter={filter}
         onFilter={setFilter}
-        leftOpen={leftOpen}
-        onLeftOpen={setLeftOpen}
         noPhone={phoneNotes(reminding)}
         onAdd={canManagePeople ? () => setOpen({ kind: 'add' }) : null}
         onManage={canWriteFactory ? (workerId) => setOpen({ kind: 'manage', workerId }) : null}
@@ -157,17 +154,15 @@ export function TeamWorkers() {
 }
 
 /**
- * The workers who work here, as the filters keep them, twenty at a time; under them one line for those who left
- * the factory, which opens their list.
+ * The workers, as the filters keep them, twenty at a time: those who work here ("Active", which the list opens on),
+ * or with those who left the factory too ("All": theirs are greyed, after the others; the owner, 2026-12-24: "show
+ * filter, next to "All", "Active", active should be default open").
  */
-export function WorkerLists({ data, base, filter, onFilter, leftOpen, onLeftOpen, noPhone = NOBODY, onAdd, onManage }: {
+export function WorkerLists({ data, base, filter, onFilter, noPhone = NOBODY, onAdd, onManage }: {
   data: AttendanceWorkers;
   base: string;
   filter: WorkerFilter;
   onFilter: (filter: WorkerFilter) => void;
-  /** Whether those who left the factory are listed (folded away at first). */
-  leftOpen: boolean;
-  onLeftOpen: (open: boolean) => void;
   /** The workers whose rows say something of their mobile number (lib/attendance.ts phoneNotes): the reminder would be theirs but for it. */
   noPhone?: ReadonlySet<string>;
   /** null: the person only reads. */
@@ -176,12 +171,14 @@ export function WorkerLists({ data, base, filter, onFilter, leftOpen, onLeftOpen
 }) {
   const { t, locale } = useT();
   const active = data.workers.filter(isActive);
-  const left = data.workers.filter((w) => !isActive(w));
+  const everyone = Boolean(filter.everyone) && !filter.shift;
+  const pool = everyone ? data.workers : active;   // the server lists those who work here first, then those who left
   const shifts = shiftsInUse(data.shifts, active);
-  const departments = departmentsOf(active);
-  const applied = validFilter(filter, shifts, departments);
-  const kept = filterWorkers(active, applied);
-  const more = useShowMore(kept.length, `${applied.shift}|${applied.department}`);
+  const departments = departmentsOf(pool);
+  const roles = rolesOf(pool);
+  const applied = validFilter(filter, shifts, departments, roles);
+  const kept = filterWorkers(applied.everyone ? data.workers : active, applied);
+  const more = useShowMore(kept.length, `${applied.everyone ? 'all' : 'active'}|${applied.shift}|${applied.department}|${applied.role}`);
   const card = 'divide-y divide-gray-100 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-gray-100';
   return (
     <>
@@ -198,36 +195,39 @@ export function WorkerLists({ data, base, filter, onFilter, leftOpen, onLeftOpen
             </button>
           )}
         </div>
-        <WorkerFilters shifts={shifts} departments={departments} filter={applied} onChange={onFilter} />
+        <WorkerFilters shifts={shifts} departments={departments} roles={roles} withActive filter={applied} onChange={onFilter} />
         <div className={card}>
           {kept.length === 0
-            ? <ListEmpty>{active.length === 0 ? t('No workers yet.') : t('Nobody to show yet.')}</ListEmpty>
+            ? <ListEmpty>{data.workers.length === 0 ? t('No workers yet.') : t('Nobody to show yet.')}</ListEmpty>
             : kept.slice(0, more.shown).map((w) => (
-              <WorkerRow key={w.worker_id} worker={w} shifts={data.shifts} href={workerHref(base, w.worker_id)} noPhone={noPhone} onManage={onManage ? () => onManage(w.worker_id) : null} />
+              <WorkerRow
+                key={w.worker_id}
+                worker={w}
+                shifts={data.shifts}
+                href={workerHref(base, w.worker_id)}
+                noPhone={noPhone}
+                onManage={onManage && isActive(w) ? () => onManage(w.worker_id) : null}
+              />
             ))}
           <LoadMore shown={more.shown} total={kept.length} hasMore={more.hasMore} onMore={more.more} />
         </div>
       </section>
-
-      {left.length > 0 && (
-        <section className="space-y-2" data-left-list>
-          <button
-            type="button"
-            aria-expanded={leftOpen}
-            className="flex w-full items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3 text-left text-sm text-muted shadow-sm ring-1 ring-gray-100 hover:bg-gray-50"
-            onClick={() => onLeftOpen(!leftOpen)}
-          >
-            <span>{t('Left the factory')}<span> · {formatInt(left.length, locale)}</span></span>
-            <ChevronDown className={cn('h-4 w-4 shrink-0 text-gray-300 transition-transform', leftOpen && 'rotate-180')} aria-hidden="true" />
-          </button>
-          {leftOpen && (
-            <div className={card}>
-              {left.map((w) => <WorkerRow key={w.worker_id} worker={w} shifts={data.shifts} href={workerHref(base, w.worker_id)} onManage={null} />)}
-            </div>
-          )}
-        </section>
-      )}
     </>
+  );
+}
+
+/**
+ * A worker's fingers at a glance (the owner, 2026-12-24: "use symbol of finger, implying it is registered or not"): a
+ * green fingerprint once one is registered; struck through, in amber, while none is.
+ */
+function FingerMark({ registered }: { registered: boolean }) {
+  const { t } = useT();
+  const words = registered ? t('Finger registered') : t('No finger registered');
+  return (
+    <span className="relative inline-flex h-5 w-5 shrink-0 items-center justify-center" role="img" aria-label={words} title={words} data-finger-mark={registered ? 'registered' : 'none'}>
+      <Fingerprint className={cn('h-5 w-5', registered ? 'text-emerald-600' : 'text-amber-500')} aria-hidden="true" />
+      {!registered && <span className="absolute h-0.5 w-6 rotate-45 rounded-full bg-amber-500 ring-2 ring-white" aria-hidden="true" />}
+    </span>
   );
 }
 
@@ -251,7 +251,9 @@ function WorkerRow({ worker, shifts, href, noPhone = NOBODY, onManage }: {
   return (
     <div className={cn('flex items-center gap-2', (onManage || telHref(worker.phone)) && 'pr-3', gone && 'opacity-60')} data-worker={worker.worker_id}>
       <AppLink href={href} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3.5 transition-colors hover:bg-gray-50 active:bg-gray-100">
-        <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', TONE_DOT[gone ? 'idle' : registered > 0 ? 'good' : 'warn'])} aria-hidden="true" />
+        {gone
+          ? <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', TONE_DOT.idle)} aria-hidden="true" />
+          : <FingerMark registered={registered > 0} />}
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium text-foreground">
             {worker.name}

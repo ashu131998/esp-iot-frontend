@@ -17,7 +17,7 @@ import { ListEmpty, ListGroup, SummaryCard, TONE_DOT } from '@/components/ui/sim
 import { api } from '@/lib/api';
 import {
   NO_FILTER, STATUS_ORDER, STATUS_TONE, TODAY_REFRESH_MS, attendanceKeys, countStatuses, departmentsOf, filterWorkers, firstStatus,
-  hoursText, onAnotherDay, retryAttendance, shiftBySun, shiftsInUse, shiftsToday, statusCountTone, todayHeadline, validFilter,
+  hoursText, onAnotherDay, retryAttendance, rolesOf, shiftBySun, shiftsInUse, shiftsToday, statusCountTone, todayHeadline, validFilter,
   type AttendanceToday, type ShiftToday, type ShiftsToday, type TodayRow, type TodayStatus, type WorkerFilter,
 } from '@/lib/attendance';
 import { teamHref, workerHref } from '@/lib/attendance-app';
@@ -172,12 +172,13 @@ export function TodayWorkers({ today, picked, onPick, filter, onFilter, base }: 
   const { t, locale } = useT();
   const shifts = shiftsInUse(today.shifts, today.workers);
   const departments = departmentsOf(today.workers);
-  const applied = validFilter(filter, shifts, departments);
+  const roles = rolesOf(today.workers);
+  const applied = validFilter(filter, shifts, departments, roles);
   const kept = filterWorkers(today.workers, applied);
   const counts = countStatuses(kept);
   const status = picked ?? firstStatus(counts);
   const rows = kept.filter((row) => row.status === status);
-  const more = useShowMore(rows.length, `${status}|${applied.shift}|${applied.department}`);
+  const more = useShowMore(rows.length, `${status}|${applied.shift}|${applied.department}|${applied.role}`);
   const label: Record<TodayStatus, string> = { not_come: t('Not come'), in: t('In now'), left: t('Left'), exit_missing: t('Exit missing') };
   const nobody: Record<TodayStatus, string> = {
     not_come: t('Everybody has come.'), in: t('Nobody is in now.'), left: t('Nobody has left yet.'), exit_missing: t('No exit is missing.'),
@@ -212,7 +213,7 @@ export function TodayWorkers({ today, picked, onPick, filter, onFilter, base }: 
           </button>
         ))}
       </div>
-      <WorkerFilters shifts={shifts} departments={departments} filter={applied} onChange={onFilter} />
+      <WorkerFilters shifts={shifts} departments={departments} roles={roles} filter={applied} onChange={onFilter} />
       <div className="divide-y divide-gray-100 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-gray-100" data-status-list={status}>
         {rows.length === 0
           ? <ListEmpty>{nobody[status]}</ListEmpty>

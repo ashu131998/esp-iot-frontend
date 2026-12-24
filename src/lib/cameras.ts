@@ -1,9 +1,13 @@
 /**
  * A factory's cameras (the Cameras page; query-api src/cam-routes.js; firmware target "cam"): each one's last picture,
  * its live view (lib/live.ts), and what it saw with the pictures. Since firmware 2.9.8 a camera is a gate camera: it
- * sends a picture of whatever moves in front of it, and pretrained AI models on the server tell a truck or a hand in
- * it (query-api src/vision), which alerts the factory's admins unless switched off for that camera. Firmware 2.9.6
- * told "something in front of the camera" itself. The dye bottles the cameras began with were dropped (2026-11).
+ * sends a picture of whatever moves in front of it, and a pretrained AI model on the server tells a truck in it
+ * (query-api src/vision), which alerts the factory's admins unless switched off for that camera. It told a hand too
+ * until 2026-12-24: the hands it saw before then are still listed. Firmware 2.9.6 told "something in front of the
+ * camera" itself. The dye bottles the cameras began with were dropped (2026-11).
+ *
+ * Measuring (2026-12-24): a camera switched to it has each routine or asked-for picture looked at on the server for
+ * the thing lying under it; the page draws its outline on the picture and says its length and width.
  *
  * Pure, so tested: the words of the page.
  */
@@ -35,6 +39,48 @@ export interface CamPicture {
   bytes: number;
 }
 
+/** What a camera measures: anything that stands out from its surroundings, or a stone of one material. */
+export type MeasuredThing = 'any' | 'stone';
+export const MEASURED_THINGS: readonly MeasuredThing[] = ['any', 'stone'];
+
+/** A camera's measuring settings, as the server keeps them (never sent to the camera). */
+export interface CamMeasure {
+  on: boolean;
+  thing: MeasuredThing;
+  /** From the lens to the top of the thing, typed in (a camera with a laser sends its own with each picture). */
+  distance_mm: number | null;
+  /** The camera's height above what the thing stands on: gives the thing's height. */
+  mount_mm: number | null;
+  /** The lens constant (a share of the picture's width), set by calibration; null until then. */
+  lens: number | null;
+  calibrated_at: string | null;
+}
+
+/** Why a picture gave no outline. */
+export type MeasureProblem = 'no_outline' | 'not_in_view' | 'no_four_sides' | 'too_small';
+
+/** What a camera's newest picture showed: the thing's four corners on the picture and its sizes, or why none. */
+export interface CamMeasurement {
+  picture_id: number;
+  taken_at: string;
+  /** The measured picture's size, in pixels: the corners are in these. */
+  width: number;
+  height: number;
+  /** [x, y] of each corner, clockwise from the top left; null when there is no outline. */
+  corners: [number, number][] | null;
+  length_px: number | null;
+  width_px: number | null;
+  fit: number | null;
+  problem: MeasureProblem | string | null;
+  /** Null: not known (no outline, no distance, or the scale not set yet). Never 0. */
+  length_mm: number | null;
+  width_mm: number | null;
+  height_mm: number | null;
+  distance_mm: number | null;
+  /** Where the distance came from: the camera's own laser, or the one typed in. */
+  distance_from: 'camera' | 'setting' | null;
+}
+
 export interface Camera {
   board_id: string;
   line_id: string;
@@ -50,9 +96,13 @@ export interface Camera {
   fw: string | null;
   cfg_version: number;
   settings: CamSettings;
-  /** A truck or a hand it sees (2.9.6: something in front of it) alerts the factory's admins. */
+  /** A truck it sees (2.9.6: something in front of it) alerts the factory's admins. */
   view_alert: boolean;
   last_picture: CamPicture | null;
+  /** Its measuring settings (a server from before 2026-12-24 sends none: not measuring). */
+  measure?: CamMeasure;
+  /** What its newest picture showed (null: that picture was not measured, or it does not measure). */
+  last_measurement?: CamMeasurement | null;
 }
 
 export interface CamerasResponse {
@@ -60,8 +110,9 @@ export interface CamerasResponse {
 }
 
 /**
- * What a camera saw, with its picture when one arrived: a truck or a hand the models found (state "truck" / "hand",
- * id "s<n>"), or, from firmware 2.9.6, something in front of it (blocked) and the view clear again (ok).
+ * What a camera saw, with its picture when one arrived: a truck the model found (state "truck"; until 2026-12-24 a
+ * hand too, state "hand": those stay listed), or, from firmware 2.9.6, something in front of it (blocked) and the
+ * view clear again (ok).
  */
 export interface CameraEvent {
   id: string | number;
@@ -73,11 +124,15 @@ export interface CameraEvent {
   picture_id: number | null;
 }
 
-/** What the settings pop-up sends: the camera's settings, the machine it is at, whether what it sees alerts. */
+/**
+ * What the settings pop-up sends: the camera's settings, the machine it is at, whether what it sees alerts, and its
+ * measuring (the scale is not sent: calibration sets it).
+ */
 export interface CamSettingsBody {
   cam: Pick<CamSettings, 'flip' | 'mirror' | 'pic_every_s' | 'exposure' | 'gain'>;
   machine_id: string | null;
   view_alert: boolean;
+  measure?: Pick<CamMeasure, 'on' | 'thing' | 'distance_mm' | 'mount_mm'>;
 }
 
 export const camerasQueryKey = (factoryId: string) => ['cameras', factoryId] as const;
@@ -165,4 +220,94 @@ export function summaryWords(cameras: Camera[], t: Translate, tn: TranslatePlura
     title: tn(cameras.length, 'The camera is on', 'All {count} cameras are on', { count: cameras.length }),
     subtitle: t('Watch one live, or look back at what it saw.'),
   };
+}
+
+// --- measuring ---------------------------------------------------------------------------------------------------
+
+/** A camera's measuring settings, or "not measuring" when the server sent none. */
+export function measureOf(c: Pick<Camera, 'measure'>): CamMeasure {
+  return c.measure ?? { on: false, thing: 'any', distance_mm: null, mount_mm: null, lens: null, calibrated_at: null };
+}
+
+/**
+ * A length as people say it: centimetres, to a millimetre under a metre ("18.6 cm"), whole from a metre up
+ * ("302 cm"). Null (unknown) stays unknown: never "0 cm".
+ */
+export function sizeWord(mm: number | null | undefined): string | null {
+  if (mm === null || mm === undefined || !Number.isFinite(mm) || mm <= 0) return null;
+  const cm = mm / 10;
+  return cm >= 100 ? `${Math.round(cm)} cm` : `${(Math.round(cm * 10) / 10).toFixed(1)} cm`;
+}
+
+/** Centimetres typed into a form, as whole millimetres; empty or not a positive number: null. */
+export function cmToMm(text: string): number | null {
+  const n = Number(String(text).trim().replace(',', '.'));
+  return String(text).trim() !== '' && Number.isFinite(n) && n > 0 ? Math.round(n * 10) : null;
+}
+
+/** Millimetres as the centimetres a form shows ("15", "18.6"); null: empty. */
+export function mmToCm(mm: number | null | undefined): string {
+  return mm === null || mm === undefined ? '' : String(Math.round(mm) / 10);
+}
+
+/** The outline as an SVG polygon's points, in the measured picture's own pixels ("28,54.5 571.1,27.2 ..."). */
+export function outlinePoints(m: Pick<CamMeasurement, 'corners'> | null | undefined): string | null {
+  if (!m?.corners || m.corners.length !== 4) return null;
+  return m.corners.map(([x, y]) => `${x},${y}`).join(' ');
+}
+
+export function measuredThingWord(thing: MeasuredThing, t: Translate): string {
+  return thing === 'stone' ? t('Stone: a block or slab of one material') : t('Anything: a box, a thing of several colours');
+}
+
+/** Why a picture gave no size, in words that say what to do about it. */
+export function measureProblemWord(problem: string | null, t: Translate): string {
+  switch (problem) {
+    case 'not_in_view': return t('Not measured: it is not wholly in the picture. All four sides must be inside it.');
+    case 'no_four_sides': return t('Not measured: no four straight sides found. Keep it under the middle of the picture, on its own and wholly in view.');
+    case 'too_small': return t('Not measured: it is too small in the picture. Bring the camera closer.');
+    default: return t('Nothing to measure in this picture: nothing stands out under the camera, or it fills the whole picture.');
+  }
+}
+
+export interface MeasureWords {
+  tone: Tone;
+  /** The sizes ("18.6 cm × 13.4 cm"), or the one sentence that says why there are none. */
+  title: string;
+  /** What the sizes are and how they were got; absent when the title says it all. */
+  subtitle?: string;
+}
+
+/**
+ * What a measuring camera's newest picture showed, for the line under the picture; null for a camera that does not
+ * measure. In order: its sizes; an outline with no scale yet (what is still to set); no outline (why); not measured.
+ */
+export function measurementWords(c: Pick<Camera, 'measure' | 'last_measurement' | 'last_picture'>, t: Translate): MeasureWords | null {
+  const measure = measureOf(c);
+  if (!measure.on) return null;
+  const m = c.last_measurement ?? null;
+  if (!c.last_picture) return { tone: 'idle', title: t('No picture to measure yet: ask for one with Take a picture.') };
+  if (!m || m.picture_id !== c.last_picture.id) return { tone: 'idle', title: t('This picture has not been measured yet.') };
+  if (!m.corners) return { tone: 'warn', title: measureProblemWord(m.problem, t) };
+  const [length, width, height] = [sizeWord(m.length_mm), sizeWord(m.width_mm), sizeWord(m.height_mm)];
+  if (!length || !width) {
+    return {
+      tone: 'warn',
+      title: m.distance_mm === null
+        ? t('Outline found. Set the distance to it in Settings to get its size.')
+        : t('Outline found. Set the scale once in Settings, from one thing whose length you know, to get its size.'),
+    };
+  }
+  const from = m.distance_from === 'camera'
+    ? t('Distance {distance}, read by the camera', { distance: sizeWord(m.distance_mm) ?? '' })
+    : t('Distance {distance}, as typed in Settings', { distance: sizeWord(m.distance_mm) ?? '' });
+  return height
+    ? { tone: 'good', title: `${length} × ${width} × ${height}`, subtitle: `${t('Length × width × height')} · ${from}` }
+    : { tone: 'good', title: `${length} × ${width}`, subtitle: `${t('Length × width')} · ${from}` };
+}
+
+/** Can the scale be set from the camera's newest picture? Its outline and a distance are needed. */
+export function canCalibrate(c: Pick<Camera, 'measure' | 'last_measurement' | 'last_picture'>): boolean {
+  const m = c.last_measurement ?? null;
+  return measureOf(c).on && Boolean(m?.corners) && m?.picture_id === c.last_picture?.id && (m?.distance_mm ?? null) !== null;
 }

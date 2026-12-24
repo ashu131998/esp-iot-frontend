@@ -6,6 +6,7 @@ import { useState } from 'react';
 
 import { CallButton } from '@/components/attendance-app/call-button';
 import { LoadProblem, MarkBadges } from '@/components/attendance-app/parts';
+import { PresenceMarks } from '@/components/attendance-app/presence';
 import { TodaySkeleton } from '@/components/attendance-app/skeletons';
 import { useTeam } from '@/components/attendance-app/team-context';
 import { DetailsLine } from '@/components/attendance-app/worker-details';
@@ -309,6 +310,8 @@ function WorkerToday({ row, day, shifts, href }: { row: TodayRow; day: string; s
           {line && <p className={cn('truncate text-sm', row.status === 'exit_missing' ? 'font-medium text-red-600' : 'text-muted')}>{line}</p>}
           <DetailsLine worker={row} shifts={shifts} today />
           <MarkBadges marks={row.status === 'exit_missing' ? row.marks.filter((m) => m !== 'exit_missing') : row.marks} className="mt-1" />
+          {/* their presence punches today: made, not present (red), due now. Shown only: the hours beside are entries and exits */}
+          <PresenceMarks checks={row.checks} day={day} className="mt-1" />
         </div>
         {row.status !== 'not_come' && <span className="shrink-0 text-base font-semibold tabular-nums text-foreground">{hoursText(row.minutes, t)}</span>}
         <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" aria-hidden="true" />

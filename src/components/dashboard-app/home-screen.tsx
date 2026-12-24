@@ -95,6 +95,12 @@ function HomeTiles({ factoryId, factoryName, logoSrc, tiles, staff, plantCards }
           <Tile key={tile} tile={tile} href={staff ? staffTileHref(tile, factoryId) : plantCards ? plantsHref(tile) : TILE_HREF[tile]} staff={staff} />
         ))}
       </nav>
+      {/* a worker whose factory has neither their alerts nor the Team app on: said, not a blank page */}
+      {tiles.length === 0 && (
+        <p className="mt-6 rounded-2xl bg-white px-5 py-8 text-center text-sm text-muted shadow-sm ring-1 ring-gray-100" data-no-apps>
+          {t('No app is switched on for you here yet. Ask your factory\'s admin.')}
+        </p>
+      )}
 
       <div className="mt-auto flex justify-center pt-10">
         <LanguageToggle />

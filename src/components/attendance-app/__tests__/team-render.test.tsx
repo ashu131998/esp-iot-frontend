@@ -13,7 +13,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '@/lib/api';
 import {
-  NO_FILTER, PROFILE_OPTIONS, attendanceKeys, monthKeyAt, type AttendanceToday, type AttendanceWorkers, type Leave, type Leaves, type MonthSheet, type PunchEvent,
+  NO_FILTER, PROFILE_OPTIONS, attendanceKeys, monthKeyAt, type AttendanceToday, type AttendanceWorkers, type Leave, type Leaves, type MonthSheet, type PresencePunch,
+  type PunchEvent,
   type PunchReminder, type ShiftToday, type TeamShift, type TeamWorker, type Terminal, type ToFix, type TodayRow, type TodayStatus,
   type WorkerDays, type WorkerFilter,
 } from '@/lib/attendance';
@@ -41,6 +42,7 @@ const { AddWorkerSheet, AppRoleFields, ManageWorkerSheet, TeamWorkers, TerminalC
 const { DetailsFields, DetailsLine, EditDetailsSheet } = await import('@/components/attendance-app/worker-details');
 const { ReminderLine, ReminderSheet } = await import('@/components/attendance-app/reminder');
 const { DayShiftBlock, DayShiftSheet } = await import('@/components/attendance-app/day-shift');
+const { PresenceList, PresenceMarks, PunchAlertField } = await import('@/components/attendance-app/presence');
 const { AddLeaveSheet, LeaveSheet, TeamLeaves } = await import('@/components/attendance-app/leaves');
 const { RegisterFingerSheet, RegistrationProgress, RegistrationStart } = await import('@/components/attendance-app/register-finger');
 const { WorkerMonth } = await import('@/components/attendance-app/worker-month');
@@ -1418,6 +1420,185 @@ describe('a worker\'s shift for one day', () => {
     expect(gujarati).toMatch(/<button[^>]*data-day-shift-back[^>]*>રોજની શિફ્ટ પર પાછા<\/button>/);
     expect(dayRows(block(moved, gu, 'gu')).map((r) => r[3])).toEqual(['', 'કોઈ શિફ્ટ નહીં', '']);
     expect(textOf(block(ravi, gu, 'gu'))).toBe('એક દિવસની શિફ્ટબદલોદરરોજ પોતાની રોજની શિફ્ટ પર.');
+  });
+});
+
+describe('presence punches (the owner, 2026-12-24: "multiple punces within shifts to determine if employees are present")', () => {
+  const DAY = '2026-12-18';
+  const noop = () => {};
+  const punch = (clock: string, state: PresencePunch['state'], at: string | null = null, over: Partial<PresencePunch> = {}): PresencePunch => ({
+    due_at: ist(DAY, clock), state, at: at && ist(DAY, at), uncertain: false, ...over,
+  });
+  /** What a row's marks say: [made count, each missed mark, open]. */
+  const marksOf = (html: string) => ({
+    made: /data-presence-made="(\d+)"/.exec(html)?.[1] ?? null,
+    missed: [...html.matchAll(/<span class="[^"]*" data-presence-missed="[^"]*" aria-label="([^"]*)">/g)].map((m) => m[1]),
+    open: /data-presence-open="[^"]*"[^>]*>([^<]*)</.exec(html)?.[1] ?? null,
+  });
+  const TWELVE = { hours: [1, 2, 3, 4, 5, 6], half_minutes: 360 };
+
+  describe('on a row', () => {
+    it('a tick with how many were made, a cross with the time of each one missed, "Punch due" while one is open', () => {
+      const html = render(<PresenceMarks checks={[punch('10:00', 'made', '10:04'), punch('12:00', 'missed'), punch('14:00', 'made', '14:02'), punch('16:00', 'open')]} day={DAY} />);
+      expect(marksOf(html)).toEqual({ made: '2', missed: ['Not present at 12:00 pm'], open: 'Punch due' });
+      expect(textOf(html)).toBe('212:00 pmPunch due');
+      expect(html).toContain('aria-label="Present 2 times"');
+      expect(html).toMatch(/data-presence-missed="[^"]*"[^>]*>[\s\S]*?12:00 pm/);
+    });
+
+    it('a missed one is red; one made is green; one that is open is amber', () => {
+      const html = render(<PresenceMarks checks={[punch('10:00', 'made', '10:04'), punch('12:00', 'missed'), punch('14:00', 'open')]} day={DAY} />);
+      expect(html).toMatch(/class="[^"]*text-emerald-700[^"]*" data-presence-made/);
+      expect(html).toMatch(/class="[^"]*text-red-700[^"]*" data-presence-missed/);
+      expect(html).toMatch(/class="[^"]*text-amber-800[^"]*" data-presence-open/);
+    });
+
+    it('many missed are counted, not listed: a row stays one line on a phone', () => {
+      const html = render(<PresenceMarks checks={[punch('09:00', 'missed'), punch('10:00', 'missed'), punch('11:00', 'missed'), punch('12:00', 'made', '12:01')]} day={DAY} />);
+      expect(marksOf(html)).toEqual({ made: '1', missed: ['Not present 3 times'], open: null });
+      expect(textOf(html)).toBe('13');
+      const two = render(<PresenceMarks checks={[punch('09:00', 'missed'), punch('10:00', 'missed')]} day={DAY} />);
+      expect(marksOf(two)).toEqual({ made: null, missed: ['Not present at 09:00 am', 'Not present at 10:00 am'], open: null });
+      expect(render(<PresenceMarks checks={[punch('09:00', 'made', '09:01')]} day={DAY} />)).toContain('aria-label="Present 1 time"');
+    });
+
+    it('one due on another day than the row\'s (a night shift after midnight) carries its date', () => {
+      const html = render(<PresenceMarks checks={[{ due_at: ist('2026-12-19', '02:00'), state: 'missed', at: null, uncertain: false }]} day={DAY} />);
+      expect(marksOf(html).missed).toEqual(['Not present at 19 Dec, 02:00 am']);
+    });
+
+    it('nothing where there is nothing to say: none asked yet, a factory with none, a server from before them', () => {
+      expect(render(<PresenceMarks checks={[]} day={DAY} />)).toBe('');
+      expect(render(<PresenceMarks checks={undefined} day={DAY} />)).toBe('');
+    });
+
+    it('in Hindi and Gujarati', () => {
+      const list = [punch('10:00', 'made', '10:04'), punch('12:00', 'missed'), punch('14:00', 'open')];
+      const inHindi = render(<PresenceMarks checks={list} day={DAY} />, () => {}, hi);
+      expect(inHindi).toContain('aria-label="1 बार हाज़िर"');
+      expect(inHindi).toMatch(/aria-label="[^"]* पर हाज़िर नहीं"/);
+      expect(inHindi).toContain('पंच करना है');
+      const inGujarati = render(<PresenceMarks checks={list} day={DAY} />, () => {}, gu, 'gu');
+      expect(inGujarati).toContain('aria-label="1 વાર હાજર"');
+      expect(inGujarati).toContain('પંચ કરવાનો છે');
+    });
+  });
+
+  describe('on Attendance, a worker\'s days and a day\'s sheet', () => {
+    it('a worker\'s row of today carries theirs; a row without any carries nothing, and the hours beside are as they were', () => {
+      const withChecks = today({
+        checks: { minutes: 15, live: true },
+        workers: [
+          row({ checks: [punch('10:00', 'made', '10:04'), punch('12:00', 'missed'), punch('14:00', 'missed')] }),
+          row({ worker_id: 'sita', name: 'Sita', status: 'left', in_at: ist(DAY, '09:05'), out_at: ist(DAY, '13:00'), minutes: 235, checks: [] }),
+        ],
+        counts: { total: 2, in: 1, left: 1, not_come: 0, exit_missing: 0 },
+      });
+      const draw = (data: AttendanceToday, status: TodayStatus) => render(<TodayWorkers today={data} base="/attendance" picked={status} onPick={noop} filter={NO_FILTER} onFilter={noop} />);
+      const inRow = draw(withChecks, 'in');
+      expect(marksOf(inRow)).toEqual({ made: '1', missed: ['Not present at 12:00 pm', 'Not present at 02:00 pm'], open: null });
+      const leftRow = draw(withChecks, 'left');
+      expect(leftRow).not.toContain('data-presence');
+      expect(textOf(leftRow)).toContain('3 h 55 m');
+      // the factory has none: the same rows, with no mark at all
+      const without = today({ workers: withChecks.workers.map(({ checks: _c, ...w }) => w), counts: withChecks.counts });
+      expect(draw(without, 'in')).not.toContain('data-presence');
+    });
+
+    it('a day of the worker\'s month carries its own', () => {
+      nav.search = '';
+      const data: WorkerDays = { ...month(), checks: { minutes: 15, live: true } };
+      data.days = data.days.map((d, i) => (i === 0 ? { ...d, checks: [{ due_at: ist(d.day, '14:00'), state: 'missed', at: null, uncertain: false }] } : d));
+      const html = render(<WorkerMonth workerId="ravi" />, (c) => c.setQueryData(attendanceKeys.workerDays(F, 'ravi', MONTH), data));
+      expect(marksOf(html)).toEqual({ made: null, missed: ['Not present at 02:00 pm'], open: null });
+      expect(html.match(/data-presence="true"/g)).toHaveLength(1);              // the other days have none
+      expect(render(<WorkerMonth workerId="ravi" />, (c) => c.setQueryData(attendanceKeys.workerDays(F, 'ravi', MONTH), month()))).not.toContain('data-presence');
+    });
+
+    it('a day\'s sheet lists each: when it was due and what became of it; hours are said not to change', () => {
+      const list = [punch('10:00', 'made', '10:04'), punch('12:00', 'missed'), punch('14:00', 'made', '14:02', { uncertain: true }), punch('16:00', 'open')];
+      const html = render(<PresenceList checks={list} day={DAY} minutes={15} />);
+      const rows = [...html.matchAll(/<li class="[^"]*" data-presence-row="([a-z]+)">([\s\S]*?)<\/li>/g)].map((m) => [m[1], textOf(m[2])]);
+      expect(rows).toEqual([
+        ['made', '10:00 amPresent at 10:04 am'],
+        ['missed', '12:00 pmNot present'],
+        ['made', '02:00 pmPresent at 02:02 pmTime not certain'],
+        ['open', '04:00 pmPunch due until 04:15 pm'],
+      ]);
+      expect(textOf(html)).toContain('Presence punches');
+      expect(textOf(html)).toContain('Shown only: a presence punch that was missed does not change the hours.');
+      // the factory has none any more: what was made is still listed, and one open has no "until"
+      expect(textOf(render(<PresenceList checks={[punch('16:00', 'open')]} day={DAY} />))).toContain('04:00 pmPunch due');
+      expect(render(<PresenceList checks={[]} day={DAY} minutes={15} />)).toBe('');
+      expect(render(<PresenceList checks={undefined} day={DAY} />)).toBe('');
+    });
+
+    it('the sheet in Hindi', () => {
+      const html = render(<PresenceList checks={[punch('12:00', 'missed'), punch('14:00', 'made', '14:02')]} day={DAY} minutes={15} />, () => {}, hi);
+      expect(textOf(html)).toContain('हाज़िरी के पंच');
+      expect(textOf(html)).toContain('हाज़िर नहीं');
+      expect(textOf(html)).toMatch(/पर हाज़िर/);
+    });
+  });
+
+  describe('the punch alert: how often a worker is asked', () => {
+    const LABEL = 'Punch alert';
+    const field = (w: TeamWorker, messages: Record<string, string> | null = null, locale: 'en' | 'hi' | 'gu' = messages ? 'hi' : 'en') => render(<PunchAlertField worker={w} />, () => {}, messages, locale);
+
+    it('every 1 hour up to every half shift, and everybody starts on half their shift', () => {
+      const html = field(worker({ shift_id: 'A', check_every_h: null, check_choices: TWELVE }));
+      expect(optionsOf(html, LABEL)).toEqual([
+        ['1', 'Every 1 hour', false], ['2', 'Every 2 hours', false], ['3', 'Every 3 hours', false], ['4', 'Every 4 hours', false], ['5', 'Every 5 hours', false],
+        ['', 'Every 6 hours (half the shift)', true],
+      ]);
+      expect(textOf(html)).toContain('Punch alert');
+      expect(textOf(html)).toContain('their hours do not change');
+    });
+
+    it('a worker\'s own hours are the ones chosen', () => {
+      expect(chosenOf(field(worker({ check_every_h: 2, check_choices: TWELVE })), LABEL)).toBe('Every 2 hours');
+      expect(chosenOf(field(worker({ check_every_h: 6, check_choices: TWELVE })), LABEL)).toBe('Every 6 hours (half the shift)');
+    });
+
+    it('a shift whose half is not a whole hour; a worker on no shift', () => {
+      const nine = field(worker({ check_every_h: null, check_choices: { hours: [1, 2, 3, 4], half_minutes: 270 } }));
+      expect(optionsOf(nine, LABEL).map((o) => o[1])).toEqual(['Every 1 hour', 'Every 2 hours', 'Every 3 hours', 'Every 4 hours', 'Every 4 h 30 m (half the shift)']);
+      const none = field(worker({ check_every_h: 8, check_choices: { hours: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], half_minutes: null } }));
+      expect(optionsOf(none, LABEL)).toHaveLength(13);
+      expect(optionsOf(none, LABEL)[12]).toEqual(['', 'Every half shift', false]);
+      expect(chosenOf(none, LABEL)).toBe('Every 8 hours');
+    });
+
+    it('in Hindi and Gujarati', () => {
+      const w = worker({ check_every_h: 2, check_choices: TWELVE });
+      const inHindi = field(w, hi);
+      expect(optionsOf(inHindi, 'पंच का अलर्ट').map((o) => o[1])).toEqual(['हर 1 घंटे', 'हर 2 घंटे', 'हर 3 घंटे', 'हर 4 घंटे', 'हर 5 घंटे', 'हर 6 घंटे (आधी शिफ्ट)']);
+      expect(chosenOf(inHindi, 'पंच का अलर्ट')).toBe('हर 2 घंटे');
+      const inGujarati = field(w, gu, 'gu');
+      expect(optionsOf(inGujarati, 'પંચનો એલર્ટ').map((o) => o[1])).toEqual(['દર 1 કલાકે', 'દર 2 કલાકે', 'દર 3 કલાકે', 'દર 4 કલાકે', 'દર 5 કલાકે', 'દર 6 કલાકે (અડધી શિફ્ટ)']);
+    });
+
+    it('is in a worker\'s sheet where the factory has presence punches: for its admin and for its operator', () => {
+      const w = worker({ shift_id: 'A', check_every_h: 1, check_choices: TWELVE });
+      const sheetOf = (presence: boolean, who: TeamWorker = w) => render(
+        <ManageWorkerSheet worker={who} shifts={SHIFTS} presence={presence} simulated={false} onEdit={noop} onRegister={noop} onClose={noop} />,
+      );
+      expect(chosenOf(sheetOf(true), LABEL)).toBe('Every 1 hour');
+      expect(chosenOf(asOperator(() => sheetOf(true)), LABEL)).toBe('Every 1 hour');
+      // a factory with none: nothing to set, so nothing is asked
+      expect(sheetOf(false)).not.toContain('data-punch-alert');
+      expect(render(<ManageWorkerSheet worker={w} shifts={SHIFTS} simulated={false} onEdit={noop} onRegister={noop} onClose={noop} />)).not.toContain('data-punch-alert');
+      // somebody who left is asked for none
+      expect(sheetOf(true, worker({ status: 'left', left_at: ist('2026-12-10', '10:00'), check_choices: TWELVE }))).not.toContain('data-punch-alert');
+    });
+
+    it('the Workers page hands the sheet whether the factory has them', () => {
+      // the list itself does not change with them: a worker's row says nothing of their hours
+      const list = (data: AttendanceWorkers) => render(<TeamWorkers />, (c) => c.setQueryData(attendanceKeys.workers(F), data));
+      const on = list(workers({ checks: { minutes: 15, live: true } }));
+      const off = list(workers());
+      expect(textOf(on)).toBe(textOf(off));
+    });
   });
 });
 

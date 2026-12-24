@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { CallButton } from '@/components/attendance-app/call-button';
 import { DayShiftBlock, DayShiftSheet } from '@/components/attendance-app/day-shift';
 import { LoadProblem, failureWords } from '@/components/attendance-app/parts';
+import { PunchAlertField } from '@/components/attendance-app/presence';
 import { RegisterFingerSheet } from '@/components/attendance-app/register-finger';
 import { ReminderLine, ReminderSheet } from '@/components/attendance-app/reminder';
 import { ListSkeleton } from '@/components/attendance-app/skeletons';
@@ -122,6 +123,7 @@ export function TeamWorkers() {
           worker={chosen}
           shifts={data.shifts}
           shiftDays={data.shift_days}
+          presence={Boolean(data.checks)}
           canLeave={canManagePeople}
           simulated={simulated}
           onEdit={() => setOpen({ kind: 'edit', workerId: chosen.worker_id })}
@@ -434,11 +436,13 @@ export function AppRoleFields({ role, onRole, login, onLogin }: {
  * Removing and leaving each ask once more before they are sent: a removed finger has to be registered again at the
  * terminal.
  */
-export function ManageWorkerSheet({ worker, shifts, shiftDays, canLeave = true, simulated, onEdit, onDayShift, onRegister, onClose }: {
+export function ManageWorkerSheet({ worker, shifts, shiftDays, presence = false, canLeave = true, simulated, onEdit, onDayShift, onRegister, onClose }: {
   worker: TeamWorker;
   shifts: readonly TeamShift[] | undefined;
   /** The days whose shift can be set now; none from a server that does not take a day's shift yet. */
   shiftDays?: ShiftDayRange;
+  /** Whether the factory has presence punches: only then is the worker's "punch alert" there to set. */
+  presence?: boolean;
   /** Whether this person may mark the worker as left: the factory's admins, not its operator. */
   canLeave?: boolean;
   simulated: boolean;
@@ -530,6 +534,9 @@ export function ManageWorkerSheet({ worker, shifts, shiftDays, canLeave = true, 
         </div>
 
         {onDayShift && <DayShiftBlock worker={worker} shifts={shifts} range={shiftDays} onOpen={onDayShift} />}
+
+        {/* how often they are asked for a presence punch (the owner: a dropdown here, for the admin and the operator) */}
+        {presence && isActive(worker) && <PunchAlertField key={worker.worker_id} worker={worker} />}
 
         <div>
           <p className="mb-2 text-sm font-semibold text-foreground">{t('Fingers')}</p>

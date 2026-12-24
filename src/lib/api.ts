@@ -65,10 +65,11 @@ import { livePath, type LiveScope, type LiveStart, type LiveStatus } from '@/lib
 import type { ResultsResponse, ResultsSettings, SetupProgress, StopFollowUp } from '@/lib/results';
 import type { StopSummary } from '@/lib/stop-summary';
 import type {
-  AttendanceToday, AttendanceWorkers, CorrectionBody, Leave, Leaves, MonthSheet, PunchReminder, ReminderLanguage, TerminalRequest, ToFix, WorkerDays, WorkerShiftDays,
+  AttendanceToday, AttendanceWorkers, CheckChoices, CorrectionBody, Leave, Leaves, MonthSheet, PresenceChecks, PunchReminder, ReminderLanguage, TerminalRequest, ToFix,
+  WorkerDays, WorkerShiftDays,
   WorkerFinger,
 } from '@/lib/attendance';
-import type { CameraEvent, CamerasResponse, CamSettings, CamSettingsBody } from '@/lib/cameras';
+import type { CameraEvent, CamerasResponse, CamMeasure, CamMeasurement, CamSettings, CamSettingsBody } from '@/lib/cameras';
 import type { PeriodBody, SubscriptionPeriod, SubscriptionResponse } from '@/lib/subscriptions';
 import type {
   NewTicket, StaffSupportTicket, StaffSupportTicketsResponse, SupportTicket, SupportTicketsResponse, TicketStatus, TicketThread,
@@ -909,6 +910,26 @@ export const api = {
       method: 'PUT', body: JSON.stringify(body), ...options,
     }),
 
+  /**
+   * How often a worker is asked for a presence punch: every `hours`, or (null) half their shift. For the factory's
+   * admins and its operator; the terminal is told within a few seconds.
+   */
+  attendanceSetCheckEvery: (factoryId: string, workerId: string, hours: number | null, options?: ApiRequestOptions) =>
+    request<{ worker_id: string; check_every_h: number | null; check_choices: CheckChoices }>(
+      `/v1/factories/${factoryId}/attendance/workers/${encodeURIComponent(workerId)}/check-every`,
+      { method: 'PUT', body: JSON.stringify({ hours }), ...options },
+    ),
+
+  /** The factory's presence punches: the setting, each terminal's part in it, the last message. */
+  attendanceChecks: (factoryId: string, options?: ApiRequestOptions) =>
+    request<PresenceChecks>(`/v1/factories/${factoryId}/attendance/checks`, options),
+
+  /** Set them (our super admin alone): the minutes a worker gets (0: none), whether a WhatsApp message asks. Only what is sent changes. */
+  attendanceSetChecks: (factoryId: string, body: { minutes?: number; alert?: boolean }, options?: ApiRequestOptions) =>
+    request<PresenceChecks>(`/v1/factories/${factoryId}/attendance/checks`, {
+      method: 'PUT', body: JSON.stringify(body), ...options,
+    }),
+
   /** Stage only: a touch on the simulated terminal, as this worker. */
   attendanceSimTouch: (factoryId: string, body: { worker_id: string } | { finger: number }, options?: ApiRequestOptions) =>
     request<{ board_id: string; finger: number }>(`/v1/factories/${factoryId}/attendance/sim/touch`, {
@@ -1247,9 +1268,18 @@ export const api = {
     request<CamerasResponse>(`/v1/factories/${encodeURIComponent(factoryId)}/cameras`, options),
   /** A camera's settings, sent to it; the machine it is at and whether something in front of it alerts, kept. */
   saveCameraSettings: (factoryId: string, boardId: string, body: CamSettingsBody) =>
-    request<{ settings: CamSettings; machine_id: string | null; view_alert: boolean; cfg_version: number }>(
+    request<{ settings: CamSettings; machine_id: string | null; view_alert: boolean; measure?: CamMeasure; cfg_version: number }>(
       `/v1/factories/${encodeURIComponent(factoryId)}/cameras/${encodeURIComponent(boardId)}/settings`,
       { method: 'PUT', body: JSON.stringify(body) },
+    ),
+  /**
+   * Set a measuring camera's scale: the thing under it now is `lengthMm` long (its longer side, by tape). The server
+   * works its lens constant out from the newest picture's outline and the distance; every size after is in millimetres.
+   */
+  calibrateCamera: (factoryId: string, boardId: string, lengthMm: number) =>
+    request<{ measure: CamMeasure; last_measurement: CamMeasurement | null }>(
+      `/v1/factories/${encodeURIComponent(factoryId)}/cameras/${encodeURIComponent(boardId)}/calibrate`,
+      { method: 'POST', body: JSON.stringify({ length_mm: lengthMm }) },
     ),
   /** Ask a camera for a picture now (it uploads one within seconds). */
   snapCamera: (factoryId: string, boardId: string) =>

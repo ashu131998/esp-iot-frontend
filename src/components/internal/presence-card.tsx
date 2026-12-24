@@ -1,0 +1,149 @@
+'use client';
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+
+import { Button } from '@/components/ui/button';
+import { Card, CardHeader } from '@/components/ui/card';
+import { ApiError, api } from '@/lib/api';
+import { attendanceKeys, retryAttendance, type PresenceChecks } from '@/lib/attendance';
+import { useAuth } from '@/lib/auth-context';
+import { formatDateTime } from '@/lib/format';
+import { cn } from '@/lib/utils';
+
+/**
+ * A factory's presence punches (the owner, 2026-12-24: "keep it configurable from superadmin dashboard"): whether a
+ * worker who is in is asked, every few hours of their shift, to touch the attendance terminal; how many minutes they
+ * get for it; and whether a WhatsApp message asks them. Our super admin alone changes it; other staff read it.
+ * How often each worker is asked is the factory's own to set (Team app → Workers → Manage → Punch alert).
+ *
+ * Staff only (English). Nothing is drawn for a factory whose Team app is off.
+ */
+export function PresenceCard({ factoryId }: { factoryId: string }) {
+  const query = useQuery({
+    queryKey: attendanceKeys.checks(factoryId),
+    queryFn: ({ signal }) => api.attendanceChecks(factoryId, { signal }),
+    retry: retryAttendance,
+  });
+  const data = query.data;
+  // the Team app is off for this factory (404): presence punches are not this factory's yet
+  if (query.error instanceof ApiError && query.error.status === 404) return null;
+  if (!data) {
+    return (
+      <Card>
+        <CardHeader title="Presence punches" />
+        <p className="text-sm text-muted" role={query.isError ? 'alert' : undefined}>{query.isError ? 'Could not load them.' : 'Loading…'}</p>
+      </Card>
+    );
+  }
+  // a form of its own, made anew whenever the server holds something else: what is shown as chosen is what is kept
+  return <PresenceForm key={`${data.minutes}-${data.alert}`} factoryId={factoryId} data={data} />;
+}
+
+function PresenceForm({ factoryId, data }: { factoryId: string; data: PresenceChecks }) {
+  const { isSuperAdmin: owner } = useAuth();
+  const queryClient = useQueryClient();
+  const [minutes, setMinutes] = useState(data.minutes);
+  const [alert, setAlert] = useState(data.alert);
+  const save = useMutation({
+    mutationFn: () => api.attendanceSetChecks(factoryId, { minutes, alert: minutes > 0 && alert }),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(attendanceKeys.checks(factoryId), saved);
+      void queryClient.invalidateQueries({ queryKey: attendanceKeys.all(factoryId) });
+    },
+  });
+  const dirty = minutes !== data.minutes || (minutes > 0 && alert !== data.alert);
+  const blocked = data.minutes === 0 && data.refusal !== null;
+  const choice = (chosen: boolean) => cn(
+    'inline-flex h-10 items-center justify-center rounded-lg border px-3 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+    chosen ? 'border-primary text-foreground ring-1 ring-primary' : 'border-gray-200 text-muted hover:text-foreground',
+  );
+  return (
+    <Card>
+      <CardHeader
+        title="Presence punches"
+        description="A worker who is in is asked every few hours of their shift to touch the attendance terminal, to show they are present. One they miss is shown in the Team app; hours never change. How often each worker is asked is set in the Team app, under Workers."
+        action={<PresenceState data={data} />}
+      />
+      <div className="space-y-4" data-presence-card={data.minutes}>
+        <div>
+          <p className="mb-2 text-sm font-medium text-foreground">Minutes a worker gets for each</p>
+          <div role="group" aria-label="Minutes a worker gets for each" className="flex flex-wrap gap-2">
+            {[0, ...data.minutes_choices].map((one) => (
+              <button
+                key={one}
+                type="button"
+                aria-pressed={one === minutes}
+                data-presence-minutes={one}
+                disabled={!owner || (blocked && one > 0)}
+                className={choice(one === minutes)}
+                onClick={() => setMinutes(one)}
+              >
+                {one === 0 ? 'Off' : `${one} min`}
+              </button>
+            ))}
+          </div>
+          {blocked && <p className="mt-2 text-sm text-amber-700" data-presence-refusal>{data.refusal}</p>}
+        </div>
+
+        {minutes > 0 && (
+          <label className="flex items-start gap-3 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4"
+              checked={alert}
+              disabled={!owner}
+              data-presence-alert
+              onChange={(e) => setAlert(e.target.checked)}
+            />
+            <span>
+              <span className="font-medium text-foreground">Send a WhatsApp message when one is due</span>
+              <span className="block text-muted">
+                Needs the template <code>{data.whatsapp.template}</code> approved in the WhatsApp account. Each message is paid for.
+                {!data.whatsapp.available && ' WhatsApp is not set up on this server, so nothing can be sent from it.'}
+              </span>
+            </span>
+          </label>
+        )}
+
+        {data.terminals.length > 0 && (
+          <ul className="divide-y divide-gray-100 overflow-hidden rounded-xl border text-sm">
+            {data.terminals.map((one) => (
+              <li key={one.board_id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2" data-presence-terminal={one.board_id}>
+                <span className="font-medium text-foreground">{one.board_id}</span>
+                <span className={cn(one.knows ? 'text-muted' : 'text-amber-700')}>
+                  {one.fw ?? 'firmware not known'}
+                  {!one.knows && ': needs 2.11.0 or later'}
+                  {one.knows && data.minutes > 0 && (one.in_step ? ' · has the setting' : ' · waiting for the setting')}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {data.last && (
+          <p className="text-sm text-muted" data-presence-last>
+            Last message, for {formatDateTime(data.last.due_at)}: {data.last.sent} sent, {data.last.failed} not sent.
+            {data.last.failed > 0 && data.last.error && <span className="block break-words text-xs text-amber-700">{data.last.error}</span>}
+          </p>
+        )}
+
+        {save.isError && <p className="text-sm text-red-600" role="alert">{(save.error as Error).message}</p>}
+        {owner ? (
+          <Button type="button" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
+            {save.isPending ? 'Saving…' : 'Save'}
+          </Button>
+        ) : (
+          <p className="text-sm text-muted">Only the super admin changes this.</p>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+/** Where the factory's presence punches stand, in two words. */
+function PresenceState({ data }: { data: PresenceChecks }) {
+  const look = data.live ? 'bg-emerald-50 text-emerald-700' : data.minutes > 0 ? 'bg-amber-50 text-amber-800' : 'bg-gray-100 text-muted';
+  const words = data.live ? 'At work' : data.minutes > 0 ? 'On, not at the terminal yet' : 'Off';
+  return <span className={cn('rounded-full px-2.5 py-1 text-xs font-medium', look)} data-presence-state={data.live ? 'live' : data.minutes > 0 ? 'waiting' : 'off'}>{words}</span>;
+}

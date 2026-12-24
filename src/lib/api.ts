@@ -925,7 +925,7 @@ export const api = {
     request<PresenceChecks>(`/v1/factories/${factoryId}/attendance/checks`, options),
 
   /** Set them (our super admin alone): the minutes a worker gets (0: none), whether a WhatsApp message asks. Only what is sent changes. */
-  attendanceSetChecks: (factoryId: string, body: { minutes?: number; alert?: boolean }, options?: ApiRequestOptions) =>
+  attendanceSetChecks: (factoryId: string, body: { minutes?: number; remind_min?: number }, options?: ApiRequestOptions) =>
     request<PresenceChecks>(`/v1/factories/${factoryId}/attendance/checks`, {
       method: 'PUT', body: JSON.stringify(body), ...options,
     }),

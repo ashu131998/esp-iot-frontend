@@ -123,6 +123,15 @@ export function PunchAlertField({ worker }: { worker: TeamWorker }) {
     onError: () => setValue(checkEveryValue(worker)),
   });
   const every = (hours: number) => tn(hours, 'Every {count} hour', 'Every {count} hours');
+  // a shift under six hours: half of it is under three hours, so none is asked there (the owner: "punch will be minimum 3 hour")
+  if (worker.check_choices?.asked === false) {
+    return (
+      <div data-punch-alert="none">
+        <p className="mb-2 text-sm font-semibold text-foreground">{t('Punch alert')}</p>
+        <p className="text-sm text-muted">{t('None on a shift under 6 hours: punch alerts are at least 3 hours apart.')}</p>
+      </div>
+    );
+  }
   const half = worker.check_choices?.half_minutes ?? null;
   const halfWords = half === null
     ? t('Every half shift')

@@ -101,6 +101,8 @@ export interface TodayRow extends WorkerDetails {
   minutes: number | null;
   marks: DayMark[];
   fingers: number;
+  /** Their presence punches today, oldest first; left out where the factory has none (a server from before them too). */
+  checks?: PresencePunch[];
 }
 
 export interface AttendanceToday {
@@ -122,6 +124,8 @@ export interface AttendanceToday {
    * leave nobody is to be disturbed). A server from before leaves leaves it out.
    */
   on_leave?: number;
+  /** The factory's presence punches; null (or left out) where it has none. */
+  checks?: PresenceSetting | null;
 }
 
 export interface WorkerFinger {
@@ -171,6 +175,10 @@ export interface TeamWorker extends WorkerDetails {
    * or 'employee' (a worker); null for no sign-in. A server from before this leaves it out.
    */
   login_role?: string | null;
+  /** How often they are asked for a presence punch: every N hours; null: half their shift. A server from before this leaves it out. */
+  check_every_h?: number | null;
+  /** What can be picked for the shift they are on. */
+  check_choices?: CheckChoices;
 }
 
 export interface AttendanceWorkers {
@@ -183,6 +191,8 @@ export interface AttendanceWorkers {
   departments?: string[];
   /** The days whose shift can be set now. A server from before this leaves it out: no day's shift can be set there. */
   shift_days?: ShiftDayRange;
+  /** The factory's presence punches; null (or left out) where it has none: nobody's "punch alert" is asked about then. */
+  checks?: PresenceSetting | null;
 }
 
 export interface PunchEvent {
@@ -217,6 +227,8 @@ export interface DayRow {
   minutes: number | null;
   marks: DayMark[];
   stays: Stay[];
+  /** The day's presence punches, oldest first; left out where the factory has none. */
+  checks?: PresencePunch[];
 }
 
 export interface Totals { days_present: number; minutes: number; incomplete_days: number }
@@ -232,6 +244,93 @@ export interface WorkerDays {
   totals: Totals;
   /** The factory's shifts: the worker's is shown by its sun or moon. */
   shifts?: TeamShift[];
+  /** The factory's presence punches; null (or left out) where it has none. */
+  checks?: PresenceSetting | null;
+}
+
+// ── presence punches ──
+
+/**
+ * A presence punch (the owner, 2026-12-24: "owner wants multiple punces within shifts to determine if employees are
+ * present"): a worker who is in is asked every few hours of their shift to touch the terminal, and stays in.
+ *   made    they touched while it was open (`at`: when)
+ *   missed  it closed with no touch: they were not present at that time. Shown, never counted: hours do not change.
+ *   open    it is open now
+ */
+export type PresenceState = 'made' | 'missed' | 'open';
+
+export interface PresencePunch {
+  /** The moment it was due. */
+  due_at: string;
+  state: PresenceState;
+  at: string | null;
+  /** Made while the terminal's clock was not confirmed. */
+  uncertain: boolean;
+}
+
+/** A factory's presence punches as the lists carry them: the minutes a worker gets for one, and whether the terminals have taken them. */
+export interface PresenceSetting { minutes: number; live: boolean }
+
+/** How often a worker can be asked: every whole number of these hours, or half their shift (`half_minutes`; null: on no shift). */
+export interface CheckChoices { hours: number[]; half_minutes: number | null }
+
+/** The factory's presence punches as our staff console reads and sets them. */
+export interface PresenceChecks {
+  factory_id: string;
+  /** The minutes a worker gets for one; 0: the factory has none. */
+  minutes: number;
+  /** Whether a WhatsApp message asks for each. */
+  alert: boolean;
+  minutes_choices: number[];
+  /** Switched on, and every terminal of the factory has taken them as they stand. */
+  live: boolean;
+  terminals: { board_id: string; fw: string | null; knows: boolean; in_step: boolean }[];
+  whatsapp: { available: boolean; template: string };
+  /** Why they cannot be switched on now; null: they can. */
+  refusal: string | null;
+  last: { due_at: string; sent: number; failed: number; error: string | null } | null;
+}
+
+/** What the "punch alert" select holds for "half the shift": no hours of the worker's own. Everybody starts on it. */
+export const HALF_SHIFT = '';
+
+/**
+ * The hours the "punch alert" select offers besides half the shift: each whole hour the server allows for the
+ * worker's shift, without the one that is exactly half of it (that is the half-shift choice itself).
+ */
+export function checkEveryHours(choices: CheckChoices | undefined): number[] {
+  if (!choices) return [];
+  return choices.hours.filter((h) => choices.half_minutes === null || h * 60 !== choices.half_minutes);
+}
+
+/** What the select shows for a worker: their own hours, or HALF_SHIFT (none of their own, or hours their shift no longer allows). */
+export function checkEveryValue(worker: Pick<TeamWorker, 'check_every_h' | 'check_choices'>): string {
+  const own = worker.check_every_h ?? null;
+  return own !== null && checkEveryHours(worker.check_choices).includes(own) ? String(own) : HALF_SHIFT;
+}
+
+/** What is sent for a pick of the select: the hours, or null for half the shift. */
+export function checkEveryPicked(value: string): number | null {
+  const hours = Number(value);
+  return value !== HALF_SHIFT && Number.isInteger(hours) && hours > 0 ? hours : null;
+}
+
+/**
+ * A list's presence punches in short, for a row: how many were made, the missed ones (oldest first) and the one
+ * open now. null when there is nothing to say (none asked yet, or the factory has none).
+ */
+export function presenceSummary(checks: readonly PresencePunch[] | undefined): { made: number; missed: PresencePunch[]; open: PresencePunch | null } | null {
+  if (!checks || checks.length === 0) return null;
+  return {
+    made: checks.filter((c) => c.state === 'made').length,
+    missed: checks.filter((c) => c.state === 'missed'),
+    open: checks.find((c) => c.state === 'open') ?? null,
+  };
+}
+
+/** When a presence punch that is open now closes: `minutes` after it was due. */
+export function presenceCloses(check: Pick<PresencePunch, 'due_at'>, minutes: number): string {
+  return new Date(new Date(check.due_at).getTime() + minutes * 60_000).toISOString();
 }
 
 export interface MonthRow extends Totals {
@@ -338,6 +437,7 @@ export const attendanceKeys = {
   request: (factoryId: string, requestId: string) => ['attendance-request', factoryId, requestId] as const,
   reminder: (factoryId: string) => ['attendance', factoryId, 'reminder'] as const,
   leaves: (factoryId: string) => ['attendance', factoryId, 'leaves'] as const,
+  checks: (factoryId: string) => ['attendance', factoryId, 'checks'] as const,
 };
 
 /**

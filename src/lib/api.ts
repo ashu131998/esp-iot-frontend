@@ -65,7 +65,8 @@ import { livePath, type LiveScope, type LiveStart, type LiveStatus } from '@/lib
 import type { ResultsResponse, ResultsSettings, SetupProgress, StopFollowUp } from '@/lib/results';
 import type { StopSummary } from '@/lib/stop-summary';
 import type {
-  AttendanceToday, AttendanceWorkers, CorrectionBody, Leave, Leaves, MonthSheet, PunchReminder, ReminderLanguage, TerminalRequest, ToFix, WorkerDays, WorkerShiftDays,
+  AttendanceToday, AttendanceWorkers, CheckChoices, CorrectionBody, Leave, Leaves, MonthSheet, PresenceChecks, PunchReminder, ReminderLanguage, TerminalRequest, ToFix,
+  WorkerDays, WorkerShiftDays,
   WorkerFinger,
 } from '@/lib/attendance';
 import type { CameraEvent, CamerasResponse, CamMeasure, CamMeasurement, CamSettings, CamSettingsBody } from '@/lib/cameras';
@@ -906,6 +907,26 @@ export const api = {
   /** Set it: how long before each shift (0: off) and in which language. Only what is sent changes. */
   attendanceSetReminder: (factoryId: string, body: { minutes?: number; language?: ReminderLanguage }, options?: ApiRequestOptions) =>
     request<PunchReminder>(`/v1/factories/${factoryId}/attendance/reminder`, {
+      method: 'PUT', body: JSON.stringify(body), ...options,
+    }),
+
+  /**
+   * How often a worker is asked for a presence punch: every `hours`, or (null) half their shift. For the factory's
+   * admins and its operator; the terminal is told within a few seconds.
+   */
+  attendanceSetCheckEvery: (factoryId: string, workerId: string, hours: number | null, options?: ApiRequestOptions) =>
+    request<{ worker_id: string; check_every_h: number | null; check_choices: CheckChoices }>(
+      `/v1/factories/${factoryId}/attendance/workers/${encodeURIComponent(workerId)}/check-every`,
+      { method: 'PUT', body: JSON.stringify({ hours }), ...options },
+    ),
+
+  /** The factory's presence punches: the setting, each terminal's part in it, the last message. */
+  attendanceChecks: (factoryId: string, options?: ApiRequestOptions) =>
+    request<PresenceChecks>(`/v1/factories/${factoryId}/attendance/checks`, options),
+
+  /** Set them (our super admin alone): the minutes a worker gets (0: none), whether a WhatsApp message asks. Only what is sent changes. */
+  attendanceSetChecks: (factoryId: string, body: { minutes?: number; alert?: boolean }, options?: ApiRequestOptions) =>
+    request<PresenceChecks>(`/v1/factories/${factoryId}/attendance/checks`, {
       method: 'PUT', body: JSON.stringify(body), ...options,
     }),
 

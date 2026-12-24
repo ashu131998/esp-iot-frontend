@@ -1,5 +1,6 @@
 import { CompanyCard } from '@/components/internal/company-card';
 import { FactorySetupPanel } from '@/components/internal/factory-setup-panel';
+import { PresenceCard } from '@/components/internal/presence-card';
 import { ReferralCard } from '@/components/internal/referral-card';
 import { SubscriptionCard } from '@/components/internal/subscription-card';
 import { PageHeader } from '@/components/layout/page-header';
@@ -29,6 +30,10 @@ export default async function InternalFactorySetupPage({
       <FactorySetupPanel factoryId={factoryId} />
       <section className="px-4 pb-4 sm:px-6 sm:pb-6 lg:px-8 lg:pb-8">
         <SubscriptionCard factoryId={factoryId} />
+      </section>
+      {/* the Team app's presence punches: ours to switch on per factory (nothing is drawn where the Team app is off) */}
+      <section className="px-4 pb-4 sm:px-6 sm:pb-6 lg:px-8 lg:pb-8">
+        <PresenceCard factoryId={factoryId} />
       </section>
       {listed && (
         <section className="grid gap-4 px-4 pb-4 sm:px-6 sm:pb-6 lg:grid-cols-2 lg:px-8 lg:pb-8">

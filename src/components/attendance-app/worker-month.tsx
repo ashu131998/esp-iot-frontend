@@ -7,6 +7,7 @@ import { useState } from 'react';
 
 import { AddEntrySheet, ReasonSheet } from '@/components/attendance-app/correction-sheets';
 import { LoadProblem, MarkBadges, MonthFilter } from '@/components/attendance-app/parts';
+import { PresenceList, PresenceMarks } from '@/components/attendance-app/presence';
 import { MonthSkeleton } from '@/components/attendance-app/skeletons';
 import { CallButton } from '@/components/attendance-app/call-button';
 import { useTeam } from '@/components/attendance-app/team-context';
@@ -120,6 +121,7 @@ export function WorkerMonth({ workerId }: { workerId: string }) {
         <DaySheet
           day={shown}
           name={worker.name}
+          presenceMinutes={data.checks?.minutes}
           canWrite={canWriteFactory}
           onAdd={(dir) => setOpen({ kind: 'add', day: shown.day, dir })}
           onTurn={(event) => setOpen({ kind: 'turn', event, day: shown.day })}
@@ -161,6 +163,7 @@ function DayButton({ day, onOpen }: { day: DayRow; onOpen: () => void }) {
         <p className="truncate font-medium text-foreground">{formatWeekdayDayMonth(dayKeyToDate(day.day), locale)}</p>
         <p className="truncate text-sm text-muted">{line}</p>
         <MarkBadges marks={day.marks} className="mt-1" />
+        <PresenceMarks checks={day.checks} day={day.day} className="mt-1" />
       </div>
       <span className="shrink-0 text-base font-semibold tabular-nums text-foreground">{hoursText(day.minutes, t)}</span>
       <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" aria-hidden="true" />
@@ -215,9 +218,11 @@ function StayState({ stay }: { stay: Stay }) {
 }
 
 /** A day opened: its stays, each with its entry and exit; what is missing can be added by an admin. */
-function DaySheet({ day, name, canWrite, onAdd, onTurn, onCancel, onClose }: {
+function DaySheet({ day, name, presenceMinutes, canWrite, onAdd, onTurn, onCancel, onClose }: {
   day: DayRow;
   name: string;
+  /** How long a presence punch stays open at this factory; none where it has none. */
+  presenceMinutes?: number;
   canWrite: boolean;
   onAdd: (dir: 'in' | 'out') => void;
   onTurn: (event: PunchEvent) => void;
@@ -254,6 +259,7 @@ function DaySheet({ day, name, canWrite, onAdd, onTurn, onCancel, onClose }: {
           <span className="text-muted">{t('Hours on this day')}</span>
           <span className="text-base font-semibold tabular-nums text-foreground">{hoursText(day.minutes, t)}</span>
         </p>
+        <PresenceList checks={day.checks} day={day.day} minutes={presenceMinutes} />
         <div className="flex gap-2">
           {canWrite && <Button type="button" variant="secondary" className="h-11 flex-1" onClick={() => onAdd('in')}>{t('Add an entry or exit')}</Button>}
           <Button type="button" variant="ghost" className="h-11 border" onClick={onClose}>{t('Close')}</Button>

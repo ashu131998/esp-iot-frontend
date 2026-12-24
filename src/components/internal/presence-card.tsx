@@ -12,10 +12,11 @@ import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 /**
- * A factory's presence punches (the owner, 2026-12-24: "keep it configurable from superadmin dashboard"): whether a
- * worker who is in is asked, every few hours of their shift, to touch the attendance terminal; how many minutes they
- * get for it; and whether a WhatsApp message asks them. Our super admin alone changes it; other staff read it.
- * How often each worker is asked is the factory's own to set (Team app → Workers → Manage → Punch alert).
+ * A factory's presence punches (the owner, 2026-12-24: "keep it configurable from superadmin dashboard"; then "as
+ * easy as possible"): on for every factory by default, a quarter of an hour for each, wherever its terminals know
+ * them. Here our super admin changes the minutes a worker gets, switches the WhatsApp message on, or switches the
+ * factory off; other staff read it. How often each worker is asked is the factory's own to set (Team app → a
+ * worker's page → Manage → Punch alert).
  *
  * Staff only (English). Nothing is drawn for a factory whose Team app is off.
  */
@@ -53,7 +54,6 @@ function PresenceForm({ factoryId, data }: { factoryId: string; data: PresenceCh
     },
   });
   const dirty = minutes !== data.minutes || (minutes > 0 && alert !== data.alert);
-  const blocked = data.minutes === 0 && data.refusal !== null;
   const choice = (chosen: boolean) => cn(
     'inline-flex h-10 items-center justify-center rounded-lg border px-3 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
     chosen ? 'border-primary text-foreground ring-1 ring-primary' : 'border-gray-200 text-muted hover:text-foreground',
@@ -62,7 +62,7 @@ function PresenceForm({ factoryId, data }: { factoryId: string; data: PresenceCh
     <Card>
       <CardHeader
         title="Presence punches"
-        description="A worker who is in is asked every few hours of their shift to touch the attendance terminal, to show they are present. One they miss is shown in the Team app; hours never change. How often each worker is asked is set in the Team app, under Workers."
+        description="On for every factory unless switched off here: a worker who is in is asked every few hours of their shift (half the shift, unless the factory sets their own in the Team app) to touch the attendance terminal, to show they are present. One they miss is shown in the Team app; hours never change."
         action={<PresenceState data={data} />}
       />
       <div className="space-y-4" data-presence-card={data.minutes}>
@@ -75,15 +75,15 @@ function PresenceForm({ factoryId, data }: { factoryId: string; data: PresenceCh
                 type="button"
                 aria-pressed={one === minutes}
                 data-presence-minutes={one}
-                disabled={!owner || (blocked && one > 0)}
+                disabled={!owner}
                 className={choice(one === minutes)}
                 onClick={() => setMinutes(one)}
               >
-                {one === 0 ? 'Off' : `${one} min`}
+                {one === 0 ? 'Off' : one === data.default_minutes ? `${one} min (default)` : `${one} min`}
               </button>
             ))}
           </div>
-          {blocked && <p className="mt-2 text-sm text-amber-700" data-presence-refusal>{data.refusal}</p>}
+          {data.minutes > 0 && data.refusal && <p className="mt-2 text-sm text-amber-700" data-presence-refusal>{data.refusal}</p>}
         </div>
 
         {minutes > 0 && (
@@ -141,9 +141,10 @@ function PresenceForm({ factoryId, data }: { factoryId: string; data: PresenceCh
   );
 }
 
-/** Where the factory's presence punches stand, in two words. */
+/** Where the factory's presence punches stand, in a few words. */
 function PresenceState({ data }: { data: PresenceChecks }) {
-  const look = data.live ? 'bg-emerald-50 text-emerald-700' : data.minutes > 0 ? 'bg-amber-50 text-amber-800' : 'bg-gray-100 text-muted';
-  const words = data.live ? 'At work' : data.minutes > 0 ? 'On, not at the terminal yet' : 'Off';
-  return <span className={cn('rounded-full px-2.5 py-1 text-xs font-medium', look)} data-presence-state={data.live ? 'live' : data.minutes > 0 ? 'waiting' : 'off'}>{words}</span>;
+  const state = data.minutes === 0 ? 'off' : data.live ? 'live' : 'waiting';
+  const look = { live: 'bg-emerald-50 text-emerald-700', waiting: 'bg-amber-50 text-amber-800', off: 'bg-gray-100 text-muted' }[state];
+  const words = { live: 'At work', waiting: 'On, not at the terminal yet', off: 'Switched off' }[state];
+  return <span className={cn('rounded-full px-2.5 py-1 text-xs font-medium', look)} data-presence-state={state}>{words}</span>;
 }

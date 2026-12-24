@@ -8,7 +8,8 @@ import { camerasQueryKey, type Camera } from '@/lib/cameras';
 
 /** How long a camera gets to upload the picture asked for before the page stops looking for it. */
 export const SNAP_WAIT_MS = 45_000;
-const SNAP_POLL_MS = 3_000;
+/** How often the page looks while it waits: every second, so the picture shows about as soon as the server has it. */
+export const SNAP_POLL_MS = 1_000;
 
 /**
  * "Take a picture": asks the camera (a snap counter in its retained settings), then re-reads the page's
@@ -23,12 +24,14 @@ export function useCameraSnap(factoryId: string, camera: Pick<Camera, 'board_id'
     onSuccess: () => setSince({ at: Date.now(), pictureId: currentId }),
   });
 
-  // Asked, and the new picture has not arrived yet (the ask is forgotten when the wait runs out). A measuring
-  // camera's picture is measured a moment after it arrives: the page keeps looking until its sizes are there too.
+  // Asked, and the new picture has not arrived yet (the ask is forgotten when the wait runs out). A camera with
+  // large pictures sends a small copy first: the page shows it at once and keeps looking for the full-size one. A
+  // measuring camera's picture is measured a moment after it arrives: the page looks until its sizes are there too.
   const arrived = since !== null && currentId !== since.pictureId;
+  const whole = !camera.last_picture?.preview;
   const measured = !camera.measure?.on || (camera.last_measurement?.picture_id ?? null) === currentId;
   const waiting = since !== null && !arrived;
-  const looking = since !== null && (!arrived || !measured);
+  const looking = since !== null && (!arrived || !whole || !measured);
 
   useEffect(() => {
     if (!since || !looking) return;

@@ -282,6 +282,10 @@ export interface PresenceChecks {
   /** Whether a WhatsApp message asks for each. */
   alert: boolean;
   minutes_choices: number[];
+  /** The minutes a factory has where our super admin set none. */
+  default_minutes: number;
+  /** On, the factory has a terminal, and every terminal knows them: they can be used. */
+  available: boolean;
   /** Switched on, and every terminal of the factory has taken them as they stand. */
   live: boolean;
   terminals: { board_id: string; fw: string | null; knows: boolean; in_step: boolean }[];

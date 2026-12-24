@@ -436,7 +436,7 @@ export function AppRoleFields({ role, onRole, login, onLogin }: {
  * Removing and leaving each ask once more before they are sent: a removed finger has to be registered again at the
  * terminal.
  */
-export function ManageWorkerSheet({ worker, shifts, shiftDays, presence = false, canLeave = true, simulated, onEdit, onDayShift, onRegister, onClose }: {
+export function ManageWorkerSheet({ worker, shifts, shiftDays, presence = false, canLeave = true, simulated, inline = false, onEdit, onDayShift, onRegister, onClose }: {
   worker: TeamWorker;
   shifts: readonly TeamShift[] | undefined;
   /** The days whose shift can be set now; none from a server that does not take a day's shift yet. */
@@ -446,6 +446,12 @@ export function ManageWorkerSheet({ worker, shifts, shiftDays, presence = false,
   /** Whether this person may mark the worker as left: the factory's admins, not its operator. */
   canLeave?: boolean;
   simulated: boolean;
+  /**
+   * Drawn in place on the worker's own page (its Manage tab: the owner, 2026-12-24, "i want manage tab in worker
+   * profile itself") instead of in a sheet over the list. Removing a finger or marking them as left still asks first,
+   * in a sheet of its own.
+   */
+  inline?: boolean;
   onEdit: () => void;
   /** Open the day's shift: on a listed day, or (null) to set a new one. */
   onDayShift?: (day: string | null) => void;
@@ -468,9 +474,12 @@ export function ManageWorkerSheet({ worker, shifts, shiftDays, presence = false,
     mutationFn: () => api.attendanceWorkerLeft(factoryId, worker.worker_id),
     onSuccess: () => {
       void refresh();
-      onClose();
+      if (inline) setAsking(null);
+      else onClose();
     },
   });
+  // a question asked in a sheet: closing it closes the whole sheet, or (in place) only the question
+  const closeAsking = inline ? () => setAsking(null) : onClose;
   const touch = useMutation({
     mutationFn: () => api.attendanceSimTouch(factoryId, { worker_id: worker.worker_id }),
     // the simulated terminal makes the punch within a second or two
@@ -478,9 +487,8 @@ export function ManageWorkerSheet({ worker, shifts, shiftDays, presence = false,
   });
   const { registered } = fingerCounts(worker);
 
-  if (asking?.kind === 'left') {
-    return (
-      <Sheet title={t('Mark {name} as left?', { name: worker.name })} onClose={onClose}>
+  const leftSheet = asking?.kind === 'left' ? (
+      <Sheet title={t('Mark {name} as left?', { name: worker.name })} onClose={closeAsking}>
         <div className="space-y-4">
           <p className="text-sm text-muted">{t('Their fingers are removed from the terminal and they are no longer counted. Their past attendance stays.')}</p>
           {leave.isError && <p className="text-sm text-red-600" role="alert">{failureWords(leave.error, t('Could not save it. Try again.'))}</p>}
@@ -492,11 +500,9 @@ export function ManageWorkerSheet({ worker, shifts, shiftDays, presence = false,
           </div>
         </div>
       </Sheet>
-    );
-  }
-  if (asking?.kind === 'remove') {
-    return (
-      <Sheet title={t('Remove finger {n} of {name}?', { n: fingerNumber(asking.finger.finger), name: worker.name })} onClose={onClose}>
+  ) : null;
+  const removeSheet = asking?.kind === 'remove' ? (
+      <Sheet title={t('Remove finger {n} of {name}?', { n: fingerNumber(asking.finger.finger), name: worker.name })} onClose={closeAsking}>
         <div className="space-y-4">
           <p className="text-sm text-muted">{t('It is taken off the terminal. To use it again the worker registers it again at the terminal.')}</p>
           {remove.isError && <p className="text-sm text-red-600" role="alert">{failureWords(remove.error, t('Could not save it. Try again.'))}</p>}
@@ -508,8 +514,9 @@ export function ManageWorkerSheet({ worker, shifts, shiftDays, presence = false,
           </div>
         </div>
       </Sheet>
-    );
-  }
+  ) : null;
+  // in a sheet the question takes the sheet's place; in place it opens over the page
+  if (!inline && (leftSheet || removeSheet)) return leftSheet ?? removeSheet;
   const shift = shiftMark(shifts, worker.shift_id);
   const detail = (label: string, value: React.ReactNode | null) => (
     <div className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
@@ -517,8 +524,7 @@ export function ManageWorkerSheet({ worker, shifts, shiftDays, presence = false,
       <dd className={cn('min-w-0 break-words text-right font-medium', value ? 'text-foreground' : 'text-muted')}>{value ?? t('Not set')}</dd>
     </div>
   );
-  return (
-    <Sheet title={worker.name} onClose={onClose}>
+  const body = (
       <div className="space-y-5">
         <div data-details-block>
           <div className="mb-2 flex items-center justify-between gap-3">
@@ -587,6 +593,66 @@ export function ManageWorkerSheet({ worker, shifts, shiftDays, presence = false,
           )}
         </div>
       </div>
-    </Sheet>
+  );
+  if (inline) {
+    return (
+      <>
+        <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-100 sm:p-5" data-manage-panel={worker.worker_id}>{body}</section>
+        {leftSheet}
+        {removeSheet}
+      </>
+    );
+  }
+  return <Sheet title={worker.name} onClose={onClose}>{body}</Sheet>;
+}
+
+/**
+ * The Manage tab of a worker's own page (the owner, 2026-12-24: "i want manage tab in worker profile itself, as easy as
+ * possible"): everything the Manage button of the list opens, in place: their details, a day's shift, their punch
+ * alert, their fingers. For the factory's admins and its operator (marking somebody as left: its admins alone).
+ */
+export function WorkerManagePanel({ workerId }: { workerId: string }) {
+  const { factoryId } = useTeam();
+  const { t } = useT();
+  const { canManagePeople } = useAuth();
+  const [open, setOpen] = useState<{ kind: 'edit' } | { kind: 'day-shift'; day: string | null } | { kind: 'register' } | null>(null);
+  const query = useQuery({
+    queryKey: attendanceKeys.workers(factoryId),
+    queryFn: ({ signal }) => api.attendanceWorkers(factoryId, { signal }),
+    staleTime: JUST_FETCHED_MS,
+    refetchOnWindowFocus: true,
+    retry: retryAttendance,
+  });
+  const data = query.data;
+  if (!data) {
+    return query.isError
+      ? <LoadProblem error={query.error} words={t('Could not load the workers.')} onRetry={() => query.refetch()} />
+      : <ListSkeleton />;
+  }
+  const worker = data.workers.find((w) => w.worker_id === workerId);
+  if (!worker) return <ListEmpty>{t('This worker is not on the list.')}</ListEmpty>;
+  return (
+    <>
+      <ManageWorkerSheet
+        inline
+        worker={worker}
+        shifts={data.shifts}
+        shiftDays={data.shift_days}
+        presence={Boolean(data.checks)}
+        canLeave={canManagePeople}
+        simulated={hasSimulatedTerminal(data.terminals)}
+        onEdit={() => setOpen({ kind: 'edit' })}
+        onDayShift={(day) => setOpen({ kind: 'day-shift', day })}
+        onRegister={() => setOpen({ kind: 'register' })}
+        onClose={() => setOpen(null)}
+      />
+      {open?.kind === 'edit' && (
+        <EditDetailsSheet worker={worker} shifts={data.shifts} profiles={data.profiles} departments={data.departments} onClose={() => setOpen(null)} />
+      )}
+      {open?.kind === 'day-shift' && data.shift_days && data.shifts && (
+        <DayShiftSheet worker={worker} shifts={data.shifts} range={data.shift_days} day={open.day} onClose={() => setOpen(null)} />
+      )}
+      {open?.kind === 'register' && <RegisterFingerSheet worker={worker} onClose={() => setOpen(null)} />}
+    </>
   );
 }

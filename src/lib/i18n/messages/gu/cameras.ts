@@ -106,4 +106,6 @@ export const cameras: Messages = {
   "Scale set. It now reads {length} × {width}.": "માપપટ્ટી સેટ થઈ ગઈ. હવે તે {length} × {width} બતાવે છે.",
   "Setting…": "સેટ થઈ રહ્યું છે…",
   "Set the scale": "માપપટ્ટી સેટ કરો",
+  "Small copy: the full-size picture is on its way": "નાની નકલ: પૂરા કદની તસવીર આવી રહી છે",
+  "It is measured when the full-size picture arrives, in a few seconds.": "પૂરા કદની તસવીર આવે ત્યારે, થોડી સેકન્ડમાં, માપ થશે.",
 };

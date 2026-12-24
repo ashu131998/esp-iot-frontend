@@ -106,4 +106,6 @@ export const cameras: Messages = {
   "Scale set. It now reads {length} × {width}.": "पैमाना सेट हो गया। अब यह {length} × {width} बताता है।",
   "Setting…": "सेट हो रहा है…",
   "Set the scale": "पैमाना सेट करें",
+  "Small copy: the full-size picture is on its way": "छोटी प्रति: पूरे आकार की तस्वीर आ रही है",
+  "It is measured when the full-size picture arrives, in a few seconds.": "पूरे आकार की तस्वीर आने पर, कुछ सेकंड में, नाप होगी।",
 };

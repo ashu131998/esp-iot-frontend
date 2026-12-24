@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { ApiError, api } from '@/lib/api';
-import { attendanceKeys, retryAttendance, type PresenceChecks } from '@/lib/attendance';
+import { attendanceKeys, presenceWindow, remindMinutes, retryAttendance, type PresenceChecks } from '@/lib/attendance';
 import { useAuth } from '@/lib/auth-context';
 import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -14,9 +14,10 @@ import { cn } from '@/lib/utils';
 /**
  * A factory's presence punches (the owner, 2026-12-24: "keep it configurable from superadmin dashboard"; then "as
  * easy as possible"): on for every factory by default, a quarter of an hour for each, wherever its terminals know
- * them. Here our super admin changes the minutes a worker gets, switches the WhatsApp message on, or switches the
- * factory off; other staff read it. How often each worker is asked is the factory's own to set (Team app → a
- * worker's page → Manage → Punch alert).
+ * them. Here our super admin changes the minutes a worker gets, chooses a WhatsApp reminder 15, 20 or 30 minutes
+ * ahead of each (the owner, 2026-12-24: "window starts at the time of 15/20/30, and you have till (punchtime + Minutes
+ * a worker gets for each) to punch"), or switches the factory off; other staff read it. How often each worker is asked
+ * is the factory's own to set (Team app → a worker's page → Manage → Punch alert), every 3 hours at the least.
  *
  * Staff only (English). Nothing is drawn for a factory whose Team app is off.
  */
@@ -38,22 +39,24 @@ export function PresenceCard({ factoryId }: { factoryId: string }) {
     );
   }
   // a form of its own, made anew whenever the server holds something else: what is shown as chosen is what is kept
-  return <PresenceForm key={`${data.minutes}-${data.alert}`} factoryId={factoryId} data={data} />;
+  return <PresenceForm key={`${data.minutes}-${remindMinutes(data)}`} factoryId={factoryId} data={data} />;
 }
 
 function PresenceForm({ factoryId, data }: { factoryId: string; data: PresenceChecks }) {
   const { isSuperAdmin: owner } = useAuth();
   const queryClient = useQueryClient();
   const [minutes, setMinutes] = useState(data.minutes);
-  const [alert, setAlert] = useState(data.alert);
+  const [remind, setRemind] = useState(remindMinutes(data));
   const save = useMutation({
-    mutationFn: () => api.attendanceSetChecks(factoryId, { minutes, alert: minutes > 0 && alert }),
+    mutationFn: () => api.attendanceSetChecks(factoryId, { minutes, remind_min: minutes > 0 ? remind : 0 }),
     onSuccess: (saved) => {
       queryClient.setQueryData(attendanceKeys.checks(factoryId), saved);
       void queryClient.invalidateQueries({ queryKey: attendanceKeys.all(factoryId) });
     },
   });
-  const dirty = minutes !== data.minutes || (minutes > 0 && alert !== data.alert);
+  const dirty = minutes !== data.minutes || (minutes > 0 && remind !== remindMinutes(data));
+  const remindChoices = data.remind_choices ?? [0, 15, 20, 30];
+  const example = presenceWindow(remind, minutes);
   const choice = (chosen: boolean) => cn(
     'inline-flex h-10 items-center justify-center rounded-lg border px-3 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
     chosen ? 'border-primary text-foreground ring-1 ring-primary' : 'border-gray-200 text-muted hover:text-foreground',
@@ -87,23 +90,40 @@ function PresenceForm({ factoryId, data }: { factoryId: string; data: PresenceCh
         </div>
 
         {minutes > 0 && (
-          <label className="flex items-start gap-3 text-sm">
-            <input
-              type="checkbox"
-              className="mt-0.5 h-4 w-4"
-              checked={alert}
-              disabled={!owner}
-              data-presence-alert
-              onChange={(e) => setAlert(e.target.checked)}
-            />
-            <span>
-              <span className="font-medium text-foreground">Send a WhatsApp message when one is due</span>
-              <span className="block text-muted">
+          <div data-presence-remind={remind}>
+            <p className="mb-2 text-sm font-medium text-foreground">WhatsApp reminder</p>
+            <div role="group" aria-label="WhatsApp reminder" className="flex flex-wrap gap-2">
+              {remindChoices.map((one) => (
+                <button
+                  key={one}
+                  type="button"
+                  aria-pressed={one === remind}
+                  data-presence-remind-choice={one}
+                  disabled={!owner}
+                  className={choice(one === remind)}
+                  onClick={() => setRemind(one)}
+                >
+                  {one === 0 ? 'Off' : `${one} min before`}
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-sm text-muted" data-presence-window>
+              {remind > 0
+                ? `The punch opens when the reminder goes. For one due at ${example.due}: the message at ${example.opens}, and a touch from ${example.opens} to ${example.closes} counts.`
+                : `No message. For one due at ${example.due}, a touch from ${example.opens} to ${example.closes} counts.`}
+            </p>
+            {remind > 0 && (
+              <p className="mt-1 text-sm text-muted">
                 Needs the template <code>{data.whatsapp.template}</code> approved in the WhatsApp account. Each message is paid for.
                 {!data.whatsapp.available && ' WhatsApp is not set up on this server, so nothing can be sent from it.'}
-              </span>
-            </span>
-          </label>
+              </p>
+            )}
+            {remind > 0 && data.remind_ready === false && data.terminals.length > 0 && (
+              <p className="mt-1 text-sm text-amber-700" data-presence-remind-waiting>
+                Waits for every terminal to run firmware 2.11.1: until then a punch opens two minutes early and no reminder goes.
+              </p>
+            )}
+          </div>
         )}
 
         {data.terminals.length > 0 && (
@@ -111,9 +131,10 @@ function PresenceForm({ factoryId, data }: { factoryId: string; data: PresenceCh
             {data.terminals.map((one) => (
               <li key={one.board_id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2" data-presence-terminal={one.board_id}>
                 <span className="font-medium text-foreground">{one.board_id}</span>
-                <span className={cn(one.knows ? 'text-muted' : 'text-amber-700')}>
+                <span className={cn(one.knows && (one.opens_early || remindMinutes(data) === 0) ? 'text-muted' : 'text-amber-700')}>
                   {one.fw ?? 'firmware not known'}
                   {!one.knows && ': needs 2.11.0 or later'}
+                  {one.knows && remindMinutes(data) > 0 && one.opens_early === false && ': needs 2.11.1 for the reminder'}
                   {one.knows && data.minutes > 0 && (one.in_step ? ' · has the setting' : ' · waiting for the setting')}
                 </span>
               </li>

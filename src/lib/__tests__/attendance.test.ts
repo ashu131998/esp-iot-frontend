@@ -10,7 +10,7 @@ import { ApiError } from '@/lib/api';
 import {
   LABEL_MAX, NEW_WORD, NO_ANSWER_MS, NO_FILTER, PROFILE_OPTIONS, REQUEST_POLL_MS, STATUS_ORDER, STATUS_TONE, TODAY_REFRESH_MS,
   attendanceKeys, canCancel, canRegisterFinger, choiceForMonth, clockHours, countStatuses, dayKeyAt, defaultDayIn, departmentsOf, rolesOf,
-  detailsBody, detailsFormOf, detailsValid, factoryMoment, filterOn, filterWorkers, fingerCounts, fingerNote, fingerNumber, firstStatus,
+  detailsBody, detailsFormOf, detailsValid, factoryMoment, filterOn, filterWorkers, fingerCounts, fingerNumber, fingersBeingRemoved, firstStatus, presenceWindow, remindMinutes,
   hasSimulatedTerminal, hoursText, isActive, isMonthKey, monthCsvName, monthCsvRows, monthKeyAt, monthName, monthOfChoice, newWorkerBody,
   notComeTone, onAnotherDay, phoneNote, phoneNotes, refusalOf, registrationPhase, reminderOn, reminderReach, reminderWaits, retryAttendance,
   shiftBySun, shiftMark, shiftMonth, shiftsInUse, shiftsToday, statusCountTone, subscriptionEnded, todayHeadline, totalHoursText,
@@ -480,21 +480,37 @@ describe('the reminder to punch (the owner, 2026-12-24: "send remider to each wo
   });
 });
 
-describe('what a worker\'s row says of their fingers: only what is still to be done', () => {
+describe('the presence-punch reminder (the owner, 2026-12-24: "window starts at the time of 15/20/30, and you have till (punchtime + Minutes a worker gets for each) to punch")', () => {
+  it('its minutes as a server says them; one from before the reminder had minutes said only on (15) or off', () => {
+    expect(remindMinutes({ remind_min: 20, alert: true })).toBe(20);
+    expect(remindMinutes({ remind_min: 0, alert: true })).toBe(0);
+    expect(remindMinutes({ alert: true })).toBe(15);
+    expect(remindMinutes({ alert: false })).toBe(0);
+  });
+
+  it('the console\'s example, one due at 2:00 pm: it opens when the reminder goes, and a touch counts until its minutes after', () => {
+    expect(presenceWindow(20, 15)).toEqual({ due: '2:00 pm', opens: '1:40 pm', closes: '2:15 pm' });
+    expect(presenceWindow(30, 45)).toEqual({ due: '2:00 pm', opens: '1:30 pm', closes: '2:45 pm' });
+    expect(presenceWindow(15, 5)).toEqual({ due: '2:00 pm', opens: '1:45 pm', closes: '2:05 pm' });
+    expect(presenceWindow(0, 15)).toEqual({ due: '2:00 pm', opens: '1:58 pm', closes: '2:15 pm' });   // no reminder: two minutes early
+  });
+});
+
+describe('what a worker\'s row says of their fingers in words: only that one is being removed', () => {
   const finger = (state: string, n = 0) => ({ finger: n, device_id: 'revb-371f98', state, registered_from: '2026-12-01T04:35:00.000Z' });
 
   it('nothing while all is well: a finger, or both, registered', () => {
-    expect(fingerNote({ fingers: [finger('registered')] })).toBeNull();
-    expect(fingerNote({ fingers: [finger('registered'), finger('registered', 1)] })).toBeNull();
+    expect(fingersBeingRemoved({ fingers: [finger('registered')] })).toBe(0);
+    expect(fingersBeingRemoved({ fingers: [finger('registered'), finger('registered', 1)] })).toBe(0);
   });
 
-  it('no finger registered yet: said', () => {
-    expect(fingerNote({ fingers: [] })).toEqual({ kind: 'none' });
+  it('no finger registered yet: nothing in words, the struck fingerprint says it (the owner, 2026-12-24: "no more need to show no finger registered?")', () => {
+    expect(fingersBeingRemoved({ fingers: [] })).toBe(0);
   });
 
   it('one on its way off the terminal: said, with how many', () => {
-    expect(fingerNote({ fingers: [finger('registered'), finger('removing', 1)] })).toEqual({ kind: 'removing', removing: 1 });
-    expect(fingerNote({ fingers: [finger('removing'), finger('removing', 1)] })).toEqual({ kind: 'removing', removing: 2 });
+    expect(fingersBeingRemoved({ fingers: [finger('registered'), finger('removing', 1)] })).toBe(1);
+    expect(fingersBeingRemoved({ fingers: [finger('removing'), finger('removing', 1)] })).toBe(2);
   });
 });
 

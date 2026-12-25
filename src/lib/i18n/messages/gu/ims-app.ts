@@ -2,6 +2,9 @@ import type { Messages } from '../../translate';
 
 /** Gujarati for FloorBeat IMS, the stock app (components/ims-app, lib/ims). Mirrors hi/ims-app.ts key for key. */
 export const ims_app: Messages = {
+  'Entries': 'એન્ટ્રી',
+  'Oldest': 'સૌથી જૂનું',
+  'Quantity': 'જથ્થો',
   'Your factory\'s stock. Sign in with your work email.': 'તમારી ફેક્ટરીનો માલ. તમારા કામના ઈમેલથી સાઇન ઇન કરો.',
   'FloorBeat IMS works on one factory\'s stock. Sign in with an account of that factory.': 'FloorBeat IMS એક ફેક્ટરીના માલ પર ચાલે છે. તે ફેક્ટરીના એકાઉન્ટથી સાઇન ઇન કરો.',
   'Home': 'હોમ',

@@ -5,10 +5,9 @@ import { BellRing, ClipboardList, Settings as SettingsIcon } from 'lucide-react'
 import { usePathname } from 'next/navigation';
 import { useEffect } from 'react';
 
-import { AlertDetail } from '@/components/alerts-app/alert-detail';
 import { AlertsInbox } from '@/components/alerts-app/inbox';
 import { AlertsSettings } from '@/components/alerts-app/settings';
-import { InboxSkeleton } from '@/components/alerts-app/skeletons';
+import { AlertSkeleton, InboxSkeleton } from '@/components/alerts-app/skeletons';
 import { AlertsStops } from '@/components/alerts-app/stops';
 import { AppSwitchCover } from '@/components/dashboard-app/app-switch';
 import { usePlants } from '@/components/factory/plant-field';
@@ -33,7 +32,9 @@ import { cn } from '@/lib/utils';
  *
  * A tap on a row or a tab draws the page asked for on the same frame (PageAhead below): each of the
  * app's pages is one component fed by what the phone already holds, so nothing has to come back from
- * the server first, and no page is fetched before it is asked for.
+ * the server first, and no page is fetched before it is asked for. An alert is the exception: its
+ * skeleton is drawn ahead, not the alert (the owner, 2026-12-25: opened, "it is rendering twice", "it
+ * reloads"): drawn ahead and then by its own page, it was drawn twice and its picture loaded twice.
  */
 export function AlertsAppShell({ children }: { children: React.ReactNode }) {
   const { t } = useT();
@@ -105,6 +106,7 @@ export function AlertsAppShell({ children }: { children: React.ReactNode }) {
         )}
         tabs={tabs}
         width="max-w-lg"
+        wide
         factoryId={user?.factory_id ?? undefined}
         devicesHref={inFloorBeat ? '/devices' : undefined}
       >
@@ -120,6 +122,7 @@ function PageAhead({ path }: { path: string }) {
   if (page?.page === 'inbox') return <AlertsInbox />;
   if (page?.page === 'settings') return <AlertsSettings />;
   if (page?.page === 'stops') return <AlertsStops />;
-  if (page?.page === 'alert') return <AlertDetail id={page.id} />;
+  // the alert itself only once, by its own page: its skeleton meanwhile
+  if (page?.page === 'alert') return <AlertSkeleton />;
   return <InboxSkeleton />;
 }

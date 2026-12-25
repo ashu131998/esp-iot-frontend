@@ -5,6 +5,9 @@ import type { Messages } from '../../translate';
  * Floor words from the Product Manager (2026-11-25): उपलब्ध माल, गिनती बाकी, माल अंदर, माल बाहर, गिनती.
  */
 export const ims_app: Messages = {
+  'Entries': 'एंट्री',
+  'Oldest': 'सबसे पुराना',
+  'Quantity': 'मात्रा',
   'Your factory\'s stock. Sign in with your work email.': 'आपकी फ़ैक्टरी का माल। अपने काम के ईमेल से साइन इन करें।',
   'FloorBeat IMS works on one factory\'s stock. Sign in with an account of that factory.': 'FloorBeat IMS एक फ़ैक्टरी के माल पर चलता है। उस फ़ैक्टरी के अकाउंट से साइन इन करें।',
   'Home': 'होम',

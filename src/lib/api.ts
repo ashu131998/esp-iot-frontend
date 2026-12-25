@@ -69,7 +69,7 @@ import type {
   WorkerDays, WorkerShiftDays,
   WorkerFinger,
 } from '@/lib/attendance';
-import type { CameraEvent, CamerasResponse, CamMeasure, CamMeasurement, CamSettings, CamSettingsBody } from '@/lib/cameras';
+import type { CameraEvent, CamerasResponse, CamMeasure, CamMeasurement, CamSettings, CamSettingsBody, CamWhite } from '@/lib/cameras';
 import type { PeriodBody, SubscriptionPeriod, SubscriptionResponse } from '@/lib/subscriptions';
 import type {
   NewTicket, StaffSupportTicket, StaffSupportTicketsResponse, SupportTicket, SupportTicketsResponse, TicketStatus, TicketThread,
@@ -1286,6 +1286,15 @@ export const api = {
     request<{ measure: CamMeasure; last_measurement: CamMeasurement | null }>(
       `/v1/factories/${encodeURIComponent(factoryId)}/cameras/${encodeURIComponent(boardId)}/calibrate`,
       { method: 'POST', body: JSON.stringify({ length_mm: lengthMm }) },
+    ),
+  /**
+   * A camera's white balance: set now from the white sheet under it (the server gives it gains, asks for pictures
+   * and corrects them until the sheet is white), or with `auto` back to the camera's own.
+   */
+  setCameraWhite: (factoryId: string, boardId: string, auto = false) =>
+    request<{ white: CamWhite; cfg_version: number }>(
+      `/v1/factories/${encodeURIComponent(factoryId)}/cameras/${encodeURIComponent(boardId)}/white`,
+      { method: 'POST', body: JSON.stringify(auto ? { auto: true } : {}) },
     ),
   /** Ask a camera for a picture now (it uploads one within seconds). */
   snapCamera: (factoryId: string, boardId: string) =>

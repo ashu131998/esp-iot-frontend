@@ -25,7 +25,23 @@ export interface CamSettings {
   /** A picture this often (seconds); 0: only on events and requests. */
   pic_every_s: number;
   snap: number;
+  /** Its white balance fixed (firmware 2.12.0): the three gains it was given; left out: its own, picture by picture. */
+  wb?: number[];
 }
+
+/** Why a camera's white could not be set. */
+export type WhiteProblem = 'too_dark' | 'too_bright' | 'not_plain' | 'out_of_range' | 'no_settle' | 'no_answer';
+
+/**
+ * A camera's white balance (firmware 2.12.0): its own, picture by picture ("auto"); being set from the white sheet
+ * under it (which picture of how many at most); set, with fixed gains; or not set, and why (`fixed`: it is back on
+ * the colours fixed before, not on its own).
+ */
+export type CamWhite =
+  | { state: 'auto' }
+  | { state: 'setting'; round: number; rounds: number; started_at: string | null }
+  | { state: 'set'; gains: number[]; off: number | null; set_at: string | null }
+  | { state: 'failed'; problem: WhiteProblem | string; at: string | null; fixed: boolean };
 
 export interface CamPicture {
   id: number;
@@ -108,6 +124,8 @@ export interface Camera {
   measure?: CamMeasure;
   /** What its newest picture showed (null: that picture was not measured, or it does not measure). */
   last_measurement?: CamMeasurement | null;
+  /** How its white balance stands (a server from before 2026-12-25 sends none: its own). */
+  white?: CamWhite;
 }
 
 export interface CamerasResponse {
@@ -311,6 +329,66 @@ export function measurementWords(c: Pick<Camera, 'measure' | 'last_measurement' 
   return height
     ? { tone: 'good', title: `${length} × ${width} × ${height}`, subtitle: `${t('Length × width × height')} · ${from}` }
     : { tone: 'good', title: `${length} × ${width}`, subtitle: `${t('Length × width')} · ${from}` };
+}
+
+/** How a camera's white balance stands; a server that says nothing of it: the camera's own. */
+export function whiteOf(c: Pick<Camera, 'white'>): CamWhite {
+  return c.white ?? { state: 'auto' };
+}
+
+/** Is a fixed white in use (so "Back to automatic" has something to undo)? */
+export function whiteFixed(c: Pick<Camera, 'white' | 'settings'>): boolean {
+  const w = whiteOf(c);
+  return w.state === 'set' || (w.state === 'failed' && w.fixed) || Array.isArray(c.settings?.wb);
+}
+
+/**
+ * Can this camera's white be fixed? Its software must know how: 2.12 on. One that has not said which it runs (never
+ * seen) is taken as able: the server says "did not answer" if it is not.
+ */
+export function canSetWhite(fw: string | null | undefined): boolean {
+  const m = /^(\d+)\.(\d+)\./.exec(fw ?? '');
+  if (!m) return true;
+  const [major, minor] = [Number(m[1]), Number(m[2])];
+  return major > 2 || (major === 2 && minor >= 12);
+}
+
+export interface WhiteWords {
+  tone: 'idle' | 'busy' | 'good' | 'warn';
+  title: string;
+}
+
+/** Why a camera's white was not set, as a sentence. */
+export function whiteProblemWord(problem: string | null | undefined, t: Translate): string {
+  switch (problem) {
+    case 'too_dark': return t('Not fixed: the white sheet came out too dark. Give it more light and try again.');
+    case 'too_bright': return t('Not fixed: the white sheet came out burnt white. Give it less light and try again.');
+    case 'not_plain': return t('Not fixed: no plain white sheet lay under the middle of the picture.');
+    case 'out_of_range': return t('Not fixed: this light is too coloured to correct.');
+    case 'no_settle': return t('Not fixed: the colours did not settle. Keep the light steady and try again.');
+    case 'no_answer': return t('Not fixed: the camera did not answer. See that it is on and try again.');
+    default: return t('Not fixed. Try again.');
+  }
+}
+
+/** How a camera's white stands, for the line in its settings. `when`: a time as the page writes it. */
+export function whiteWords(c: Pick<Camera, 'white'>, t: Translate, when: (iso: string) => string): WhiteWords {
+  const w = whiteOf(c);
+  if (w.state === 'setting') {
+    return { tone: 'busy', title: t('Fixing the colours: picture {n} of at most {max}. Leave the white sheet under the camera.', { n: w.round, max: w.rounds }) };
+  }
+  if (w.state === 'set') {
+    return {
+      tone: 'good',
+      title: w.set_at
+        ? t('Fixed on {time}: every picture now has true colours, the same in each. Fix them again if the lamp is changed.', { time: when(w.set_at) })
+        : t('Fixed: every picture now has true colours, the same in each. Fix them again if the lamp is changed.'),
+    };
+  }
+  if (w.state === 'failed') {
+    return { tone: 'warn', title: `${whiteProblemWord(w.problem, t)} ${w.fixed ? t('It is on the colours fixed before.') : t('It is on automatic.')}` };
+  }
+  return { tone: 'idle', title: t('Automatic: the camera guesses the colour of the light for each picture, so pictures can come out green and differ from one to the next.') };
 }
 
 /** Can the scale be set from the camera's newest picture? Its outline and a distance are needed. */

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   EVENT_TONE, MEASURED_THINGS, PICTURE_EVERY, cameraTitle, canCalibrate, cmToMm, eventWords, measureOf, measureProblemWord, measuredThingWord,
   measurementWords, mmToCm, outlinePoints, pictureEveryWord, pictureKindWord, pictureUrl, sizeWord, summaryWords,
+  canSetWhite, whiteFixed, whiteOf, whiteProblemWord, whiteWords,
   type CamMeasure, type CamMeasurement, type Camera,
 } from '@/lib/cameras';
 import { englishTranslator } from '@/lib/i18n/translate';
@@ -136,5 +137,62 @@ describe('measuring: the size of what lies under a camera', () => {
   it('what it measures, in words: anything, or a stone', () => {
     expect(MEASURED_THINGS).toEqual(['any', 'stone']);
     expect(MEASURED_THINGS.map((thing) => measuredThingWord(thing, t))).toEqual(['Anything: a box, a thing of several colours', 'Stone: a block or slab of one material']);
+  });
+});
+
+describe('a camera\'s white (its colours)', () => {
+  const when = (iso: string) => `at ${iso.slice(11, 16)}`;
+
+  it('a server that says nothing of it: the camera\'s own', () => {
+    expect(whiteOf(cam())).toEqual({ state: 'auto' });
+    expect(whiteOf(cam({ white: { state: 'set', gains: [1500, 1024, 1300], off: 0.01, set_at: null } })).state).toBe('set');
+    expect(whiteWords(cam(), t, when)).toEqual({
+      tone: 'idle', title: 'Automatic: the camera guesses the colour of the light for each picture, so pictures can come out green and differ from one to the next.',
+    });
+  });
+
+  it('being set: which picture of how many at most', () => {
+    expect(whiteWords(cam({ white: { state: 'setting', round: 3, rounds: 6, started_at: null } }), t, when))
+      .toEqual({ tone: 'busy', title: 'Fixing the colours: picture 3 of at most 6. Leave the white sheet under the camera.' });
+  });
+
+  it('set: since when (or just "set", when the time was not kept)', () => {
+    expect(whiteWords(cam({ white: { state: 'set', gains: [1500, 1024, 1300], off: 0.01, set_at: '2026-12-25T08:00:07.000Z' } }), t, when))
+      .toEqual({ tone: 'good', title: 'Fixed on at 08:00: every picture now has true colours, the same in each. Fix them again if the lamp is changed.' });
+    expect(whiteWords(cam({ white: { state: 'set', gains: [1500, 1024, 1300], off: null, set_at: null } }), t, when).title)
+      .toBe('Fixed: every picture now has true colours, the same in each. Fix them again if the lamp is changed.');
+  });
+
+  it('not set: each reason in words, and what the camera is on now', () => {
+    expect(['too_dark', 'too_bright', 'not_plain', 'out_of_range', 'no_settle', 'no_answer', 'something new', null].map((p) => whiteProblemWord(p, t))).toEqual([
+      'Not fixed: the white sheet came out too dark. Give it more light and try again.',
+      'Not fixed: the white sheet came out burnt white. Give it less light and try again.',
+      'Not fixed: no plain white sheet lay under the middle of the picture.',
+      'Not fixed: this light is too coloured to correct.',
+      'Not fixed: the colours did not settle. Keep the light steady and try again.',
+      'Not fixed: the camera did not answer. See that it is on and try again.',
+      'Not fixed. Try again.',
+      'Not fixed. Try again.',
+    ]);
+    expect(whiteWords(cam({ white: { state: 'failed', problem: 'not_plain', at: null, fixed: false } }), t, when))
+      .toEqual({ tone: 'warn', title: 'Not fixed: no plain white sheet lay under the middle of the picture. It is on automatic.' });
+    expect(whiteWords(cam({ white: { state: 'failed', problem: 'no_answer', at: null, fixed: true } }), t, when).title)
+      .toBe('Not fixed: the camera did not answer. See that it is on and try again. It is on the colours fixed before.');
+  });
+
+  it('"Back to automatic" only when a fixed white is in use', () => {
+    const base = cam();
+    expect(whiteFixed(base)).toBe(false);
+    expect(whiteFixed(cam({ white: { state: 'setting', round: 1, rounds: 6, started_at: null } }))).toBe(false);
+    expect(whiteFixed(cam({ white: { state: 'failed', problem: 'too_dark', at: null, fixed: false } }))).toBe(false);
+    expect(whiteFixed(cam({ white: { state: 'set', gains: [1500, 1024, 1300], off: null, set_at: null } }))).toBe(true);
+    expect(whiteFixed(cam({ white: { state: 'failed', problem: 'too_dark', at: null, fixed: true } }))).toBe(true);
+    expect(whiteFixed(cam({ settings: { ...base.settings, wb: [1500, 1024, 1300] } }))).toBe(true);   // gains in use, whatever the state says
+  });
+
+  it('a camera\'s software knows how from 2.12 on; one that has not said is taken as able', () => {
+    expect(['2.12.0-cam-uxga', '2.12.0-cam-uxga-usb', '2.13.1-cam', '3.0.0-cam', '2.100.0-cam'].map(canSetWhite)).toEqual([true, true, true, true, true]);
+    expect(['2.11.9-cam', '2.10.5-cam-uxga-usb', '2.9.6-cam', '1.99.0'].map(canSetWhite)).toEqual([false, false, false, false]);
+    expect([null, undefined, '', 'dev'].map(canSetWhite)).toEqual([true, true, true, true]);
   });
 });

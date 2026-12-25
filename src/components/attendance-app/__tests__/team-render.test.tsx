@@ -706,7 +706,7 @@ describe('Workers', () => {
   const noop = () => {};
   /** The lists on their own, with a filter set ({ everyone: true }: "All", with those who left). */
   const lists = (data: AttendanceWorkers, filter: WorkerFilter = NO_FILTER, messages: Record<string, string> | null = null) =>
-    render(<WorkerLists data={data} base="/attendance" filter={filter} onFilter={noop} onAdd={noop} onManage={noop} />, () => {}, messages);
+    render(<WorkerLists data={data} base="/attendance" filter={filter} onFilter={noop} onAdd={noop} canManage />, () => {}, messages);
   const ALL: WorkerFilter = { ...NO_FILTER, everyone: true };
   const rowsOf = (html: string) => [...html.matchAll(/<div class="[^"]*" data-worker="([a-z0-9]+)">([\s\S]*?)<\/a>/g)].map((m) => ({ id: m[1], html: m[2] }));
   /** A row's line of details: its sun or moon, and the words written. */
@@ -757,7 +757,7 @@ describe('Workers', () => {
     const omar = rowsOf(all).find((r) => r.id === 'omar');
     expect(omar?.html).toMatch(/rounded-full bg-gray-300/);
     expect(omar?.html).not.toContain('data-finger-mark');
-    expect(all.match(/>Manage<\/button>/g)).toHaveLength(3);
+    expect(all).not.toContain('>Manage</button>');   // nobody's row has one: their page's Manage tab does it
   });
 
   it('a shift with "All": those who work here on that shift (a shift is nobody\'s who left)', () => {
@@ -793,21 +793,22 @@ describe('Workers', () => {
     expect(hrefs(lists(workers(), ALL))).toEqual(['/attendance/workers/gita', '/attendance/workers/ravi', '/attendance/workers/sita', '/attendance/workers/omar']);
   });
 
-  it('an admin adds a worker and manages each one who works here; anyone else reads', () => {
+  it('an admin adds a worker; a row has no Manage button: the worker\'s own page manages them (the owner, 2026-12-25: "why manage button here is needed when we already have manage inside")', () => {
     const admin = screen();
     expect(admin).toContain('Add a worker');
-    expect(admin.match(/>Manage</g)).toHaveLength(3);
+    expect(admin).not.toContain('>Manage<');
+    expect(admin).not.toContain('role="dialog"');
+    expect(hrefs(admin)).toEqual(['/attendance/workers/gita', '/attendance/workers/ravi', '/attendance/workers/sita']);   // each row opens the worker's page
     const viewer = asViewer(() => screen());
     expect(viewer).not.toContain('Add a worker');
     expect(viewer).not.toContain('>Manage<');
     expect(viewer).toContain('Ravi');
-    expect(lists(workers(), ALL).match(/>Manage</g)).toHaveLength(3);   // not the one who left
   });
 
-  it('the factory\'s operator manages each worker as an admin does, but has no way to add one', () => {
+  it('the factory\'s operator has no way to add a worker', () => {
     const operator = asOperator(() => screen());
     expect(operator).not.toContain('Add a worker');
-    expect(operator.match(/>Manage</g)).toHaveLength(3);
+    expect(operator).not.toContain('>Manage<');
   });
 
   it('a long list comes twenty at a time', () => {
@@ -1036,7 +1037,7 @@ describe('Workers', () => {
       expect(withReminder(null, data)).not.toContain('data-phone-note');
       expect(asViewer(() => withReminder(on, data))).not.toContain('data-phone-note');   // it is the admins' to put right
       // one who left the factory gets no reminder, and no note
-      const open = render(<WorkerLists data={data} base="/attendance" filter={{ ...NO_FILTER, everyone: true }} onFilter={noop} noPhone={new Set(['gita', 'omar'])} onAdd={noop} onManage={noop} />);
+      const open = render(<WorkerLists data={data} base="/attendance" filter={{ ...NO_FILTER, everyone: true }} onFilter={noop} noPhone={new Set(['gita', 'omar'])} onAdd={noop} canManage />);
       expect(rowsOf(open).filter((r) => r.html.includes('data-phone-note')).map((r) => r.id)).toEqual(['gita']);
     });
 
@@ -2174,8 +2175,8 @@ describe('on a computer (the owner, 2026-12-24: "for laptop/desktop, make better
         worker({ worker_id: 'omar', name: 'Omar', status: 'left', left_at: ist('2026-12-10', '10:00'), place: null, fingers: [] }),
       ],
     });
-    const table = (filter: WorkerFilter = NO_FILTER, onManage: ((id: string) => void) | null = noop, noPhone?: ReadonlySet<string>) =>
-      onComputer(() => render(<WorkerLists data={data()} base="/attendance" filter={filter} onFilter={noop} noPhone={noPhone} onAdd={noop} onManage={onManage} />));
+    const table = (filter: WorkerFilter = NO_FILTER, canManage = true, noPhone?: ReadonlySet<string>) =>
+      onComputer(() => render(<WorkerLists data={data()} base="/attendance" filter={filter} onFilter={noop} noPhone={noPhone} onAdd={noop} canManage={canManage} />));
 
     it('a table across the page: fingerprint and name, shift, role, department, phone, and an arrow to Manage; each worker once', () => {
       const html = table();
@@ -2206,7 +2207,7 @@ describe('on a computer (the owner, 2026-12-24: "for laptop/desktop, make better
       expect(textOf(omar?.[2] ?? '')).toContain('Left the factory');
       expect(omar?.[2]).not.toContain('>Manage</button>');
       expect(arrowsOf(omar?.[2] ?? '')).toEqual([{ open: 'page', href: '/attendance/workers/omar', label: 'Omar' }]);   // his page, no Manage
-      const reader = table(NO_FILTER, null);
+      const reader = table(NO_FILTER, false);
       expect(headsOf(reader)).toEqual(['Worker', 'Shift', 'Role', 'Department', 'Phone', '']);
       expect(reader).not.toContain('>Manage</button>');
       expect(arrowsOf(reader)).toEqual([   // the arrow opens their page
@@ -2216,7 +2217,7 @@ describe('on a computer (the owner, 2026-12-24: "for laptop/desktop, make better
     });
 
     it('while the reminder is on, a worker it would miss says so under their number', () => {
-      const html = table(NO_FILTER, noop, new Set(['ravi']));
+      const html = table(NO_FILTER, true, new Set(['ravi']));
       expect(html).toMatch(/data-worker="ravi"[\s\S]*?data-phone-note="none">No mobile number</);
     });
 
@@ -2392,7 +2393,7 @@ describe('on a computer (the owner, 2026-12-24: "for laptop/desktop, make better
 
   it('a phone keeps its rows: no table anywhere', () => {
     const phoneHtml = [
-      render(<WorkerLists data={workers()} base="/attendance" filter={NO_FILTER} onFilter={noop} onAdd={noop} onManage={noop} />),
+      render(<WorkerLists data={workers()} base="/attendance" filter={NO_FILTER} onFilter={noop} onAdd={noop} canManage />),
       render(<TodayWorkers today={today()} picked="in" onPick={noop} filter={NO_FILTER} onFilter={noop} base="/attendance" />),
       render(<TeamMonth />, (c) => c.setQueryData(attendanceKeys.month(F, MONTH), sheet())),
     ].join('');

@@ -44,20 +44,16 @@ const NOBODY: ReadonlySet<string> = new Set();
 
 type Open =
   | { kind: 'add' }
-  | { kind: 'manage'; workerId: string }
-  | { kind: 'edit'; workerId: string }
-  /** Their shift for one day: on `day`, or (null) a day still to choose. */
-  | { kind: 'day-shift'; workerId: string; day: string | null }
-  | { kind: 'register'; workerId: string }
   | { kind: 'reminder' }
   | null;
 
 /**
  * The factory's workers (the Team app's second tab): each with their shift (its sun or moon), profile and
  * department (the owner's client, 2026-12-23). It is the same list of people the dashboard's Team page has. The
- * factory's admins add a worker, change their profile, department and shift, put them on another shift for one day
- * (components/attendance-app/day-shift.tsx), register and remove fingers and mark a worker as left here, each in a
- * sheet; everyone else reads. The factory's operator does all of that except adding a worker and marking one as
+ * factory's admins add a worker here; a worker's profile, department and shift, another shift for one day
+ * (components/attendance-app/day-shift.tsx), their fingers and marking them as left are on the worker's own page,
+ * its Manage tab (WorkerManagePanel; the owner, 2026-12-25: "why manage button here is needed when we already have
+ * manage inside"); everyone else reads. The factory's operator does all of that except adding a worker and marking one as
  * left, which are the admins' alone (the owner, 2026-12-24: "addition deletion of worker is only on admin hands,
  * not operator also"; "shift management of worker can be done by operator"). The terminal's own state is on a card
  * at the top.
@@ -101,8 +97,6 @@ export function TeamWorkers() {
       ? <LoadProblem error={query.error} words={t('Could not load the workers.')} onRetry={() => query.refetch()} />
       : <ListSkeleton />;
   }
-  const simulated = hasSimulatedTerminal(data.terminals);
-  const chosen = open && 'workerId' in open ? data.workers.find((w) => w.worker_id === open.workerId) ?? null : null;
   return (
     <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6" data-workers-layout>
       <div className="order-1 min-w-0 space-y-5"><TerminalCard terminals={data.terminals} /></div>
@@ -115,7 +109,7 @@ export function TeamWorkers() {
           onFilter={setFilter}
           noPhone={phoneNotes(reminding)}
           onAdd={canManagePeople ? () => setOpen({ kind: 'add' }) : null}
-          onManage={canWriteFactory ? (workerId) => setOpen({ kind: 'manage', workerId }) : null}
+          canManage={canWriteFactory}
         />
       </div>
 
@@ -127,39 +121,6 @@ export function TeamWorkers() {
       )}
 
       {open?.kind === 'add' && <AddWorkerSheet here={data} onClose={() => setOpen(null)} />}
-      {open?.kind === 'manage' && chosen && (
-        <ManageWorkerSheet
-          worker={chosen}
-          shifts={data.shifts}
-          shiftDays={data.shift_days}
-          presence={Boolean(data.checks)}
-          canLeave={canManagePeople}
-          simulated={simulated}
-          onEdit={() => setOpen({ kind: 'edit', workerId: chosen.worker_id })}
-          onDayShift={(day) => setOpen({ kind: 'day-shift', workerId: chosen.worker_id, day })}
-          onRegister={() => setOpen({ kind: 'register', workerId: chosen.worker_id })}
-          onClose={() => setOpen(null)}
-        />
-      )}
-      {open?.kind === 'edit' && chosen && (
-        <EditDetailsSheet
-          worker={chosen}
-          shifts={data.shifts}
-          profiles={data.profiles}
-          departments={data.departments}
-          onClose={() => setOpen({ kind: 'manage', workerId: chosen.worker_id })}
-        />
-      )}
-      {open?.kind === 'day-shift' && chosen && data.shift_days && data.shifts && (
-        <DayShiftSheet
-          worker={chosen}
-          shifts={data.shifts}
-          range={data.shift_days}
-          day={open.day}
-          onClose={() => setOpen({ kind: 'manage', workerId: chosen.worker_id })}
-        />
-      )}
-      {open?.kind === 'register' && chosen && <RegisterFingerSheet worker={chosen} onClose={() => setOpen(null)} />}
       {open?.kind === 'reminder' && reminding && <ReminderSheet reminder={reminding} onClose={() => setOpen(null)} />}
     </div>
   );
@@ -170,7 +131,7 @@ export function TeamWorkers() {
  * or with those who left the factory too ("All": theirs are greyed, after the others; the owner, 2026-12-24: "show
  * filter, next to "All", "Active", active should be default open"). Rows on a phone, a table on a computer.
  */
-export function WorkerLists({ data, base, filter, onFilter, noPhone = NOBODY, onAdd, onManage }: {
+export function WorkerLists({ data, base, filter, onFilter, noPhone = NOBODY, onAdd, canManage }: {
   data: AttendanceWorkers;
   base: string;
   filter: WorkerFilter;
@@ -179,7 +140,8 @@ export function WorkerLists({ data, base, filter, onFilter, noPhone = NOBODY, on
   noPhone?: ReadonlySet<string>;
   /** null: the person only reads. */
   onAdd: (() => void) | null;
-  onManage: ((workerId: string) => void) | null;
+  /** Whether this person manages the workers: on a computer a line's arrow then opens the worker's Manage tab. */
+  canManage: boolean;
 }) {
   const { t, locale } = useT();
   const active = data.workers.filter(isActive);
@@ -215,7 +177,7 @@ export function WorkerLists({ data, base, filter, onFilter, noPhone = NOBODY, on
           {kept.length === 0
             ? <ListEmpty>{data.workers.length === 0 ? t('No workers yet.') : t('Nobody to show yet.')}</ListEmpty>
             : computer
-              ? <WorkerTable workers={shown} shifts={data.shifts} base={base} noPhone={noPhone} listKey={listKey} canManage={onManage !== null} />
+              ? <WorkerTable workers={shown} shifts={data.shifts} base={base} noPhone={noPhone} listKey={listKey} canManage={canManage} />
               : shown.map((w) => (
                 <WorkerRow
                   key={w.worker_id}
@@ -223,7 +185,6 @@ export function WorkerLists({ data, base, filter, onFilter, noPhone = NOBODY, on
                   shifts={data.shifts}
                   href={workerHref(base, w.worker_id)}
                   noPhone={noPhone}
-                  onManage={onManage && isActive(w) ? () => onManage(w.worker_id) : null}
                 />
               ))}
           <LoadMore shown={more.shown} total={kept.length} hasMore={more.hasMore} onMore={more.more} />
@@ -252,14 +213,15 @@ function FingerMark({ registered }: { registered: boolean }) {
  * A worker's row: their fingerprint (green: a finger registered; struck through: none), name and code; their shift
  * (its sun or moon), profile and department; of their fingers in words only what the fingerprint cannot say, that
  * one is being removed (the owner, 2026-12-24: "no more need to show no finger registered?"; the count is in their
- * sheet). Tapping it opens their month. Beside it a button that calls them, and "Manage" for admins.
+ * page). Tapping it opens their page, whose Manage tab manages them (no Manage button on the row; the owner,
+ * 2026-12-25: "why manage button here is needed when we already have manage inside"). Beside it a button that calls
+ * them.
  */
-function WorkerRow({ worker, shifts, href, noPhone = NOBODY, onManage }: {
+function WorkerRow({ worker, shifts, href, noPhone = NOBODY }: {
   worker: TeamWorker;
   shifts: readonly TeamShift[] | undefined;
   href: string;
   noPhone?: ReadonlySet<string>;
-  onManage: (() => void) | null;
 }) {
   const { t, tn } = useT();
   const gone = !isActive(worker);
@@ -267,7 +229,7 @@ function WorkerRow({ worker, shifts, href, noPhone = NOBODY, onManage }: {
   const removing = gone ? 0 : fingersBeingRemoved(worker);
   const phone = gone ? null : phoneNote(worker, noPhone);
   return (
-    <div className={cn('flex items-center gap-2', (onManage || telHref(worker.phone)) && 'pr-3', gone && 'opacity-60')} data-worker={worker.worker_id}>
+    <div className={cn('flex items-center gap-2', telHref(worker.phone) && 'pr-3', gone && 'opacity-60')} data-worker={worker.worker_id}>
       <AppLink href={href} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3.5 transition-colors hover:bg-gray-50 active:bg-gray-100">
         {gone
           ? <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', TONE_DOT.idle)} aria-hidden="true" />
@@ -284,9 +246,6 @@ function WorkerRow({ worker, shifts, href, noPhone = NOBODY, onManage }: {
         <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" aria-hidden="true" />
       </AppLink>
       <CallButton phone={worker.phone} name={worker.name} />
-      {onManage && (
-        <Button type="button" variant="secondary" size="sm" className="h-9 shrink-0" onClick={onManage}>{t('Manage')}</Button>
-      )}
     </div>
   );
 }

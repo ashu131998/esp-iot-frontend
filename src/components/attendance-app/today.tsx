@@ -1,7 +1,7 @@
 'use client';
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ChevronRight, Moon, Sun } from 'lucide-react';
+import { ChevronRight, Clock, Moon, Sun } from 'lucide-react';
 import { useState } from 'react';
 
 import { CallButton } from '@/components/attendance-app/call-button';
@@ -25,6 +25,7 @@ import { teamHref, workerHref } from '@/lib/attendance-app';
 import { useAuth } from '@/lib/auth-context';
 import { dayKeyToDate, formatDateTime, formatInt, formatTime, formatWeekdayDayMonth } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
+import { humanMinutes } from '@/lib/plain-words';
 import { telHref } from '@/lib/plants';
 import { JUST_FETCHED_MS } from '@/lib/query-freshness';
 import { useComputerScreen } from '@/lib/use-wide-screen';
@@ -365,8 +366,9 @@ function TodayTable({ rows, status, day, shifts, base, listKey }: {
               )}
               {timed && <TD className="whitespace-nowrap text-right font-semibold tabular-nums text-foreground">{hoursText(row.minutes, t)}</TD>}
               <TD>
-                {marks.length === 0 && !row.checks?.length ? none : (
-                  <div className="space-y-1">
+                {marks.length === 0 && !row.checks?.length && !lateOf(row) ? none : (
+                  <div className="flex flex-wrap items-center gap-1">
+                    <LateMark minutes={lateOf(row)} />
                     <MarkBadges marks={marks} />
                     <PresenceMarks checks={row.checks} day={day} />
                   </div>
@@ -378,6 +380,29 @@ function TodayTable({ rows, status, day, shifts, base, listKey }: {
         })}
       </TBody>
     </ScrollTable>
+  );
+}
+
+/** How late they came for their shift, in whole minutes; null: on time, early, not come, or not known. */
+function lateOf(row: TodayRow): number | null {
+  return typeof row.late_min === 'number' && row.late_min >= 1 ? row.late_min : null;
+}
+
+/**
+ * How late they came for their shift (the owner, 2026-12-25: "here in notes, tell how much time person was delayed
+ * for their entry punch"), amber beside the day's other marks: "1 h 57 m late".
+ */
+function LateMark({ minutes, className }: { minutes: number | null; className?: string }) {
+  const { t } = useT();
+  if (minutes === null) return null;
+  return (
+    <span
+      className={cn('inline-flex w-fit items-center gap-1 whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-amber-800', className)}
+      data-late={minutes}
+    >
+      <Clock className="h-3 w-3" aria-hidden="true" />
+      {t('{time} late', { time: humanMinutes(minutes, t) })}
+    </span>
   );
 }
 
@@ -405,6 +430,7 @@ function WorkerToday({ row, day, shifts, href }: { row: TodayRow; day: string; s
           <p className="truncate font-medium text-foreground">{row.name}</p>
           {line && <p className={cn('truncate text-sm', row.status === 'exit_missing' ? 'font-medium text-red-600' : 'text-muted')}>{line}</p>}
           <DetailsLine worker={row} shifts={shifts} today />
+          <LateMark minutes={lateOf(row)} className="mt-1" />
           <MarkBadges marks={row.status === 'exit_missing' ? row.marks.filter((m) => m !== 'exit_missing') : row.marks} className="mt-1" />
           {/* their presence punches today: made, not present (red), due now. Shown only: the hours beside are entries and exits */}
           <PresenceMarks checks={row.checks} day={day} className="mt-1" />

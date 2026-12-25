@@ -72,3 +72,24 @@ describe('a worker\'s mobile number, saved with their details', () => {
     expect(JSON.parse(fetchWithSignal.mock.calls[0][1].body)).toEqual({ role: 'Accountant', department: 'Office', shift_id: 'A', phone: null });
   });
 });
+
+describe('a presence punch missed: the admin\'s word (To fix)', () => {
+  const body = { worker_id: 'ashu', due_at: '2026-12-25T05:30:00.000Z', present: true };
+
+  it('is posted to the factory\'s own address with whose, which moment and the word, nothing more', async () => {
+    fetchWithSignal.mockResolvedValue(answer(201, { review: { worker_id: 'ashu', due_at: body.due_at, present: true } }));
+    expect(await api.attendanceReviewCheck('inani-marbles', body)).toEqual({ review: { worker_id: 'ashu', due_at: body.due_at, present: true } });
+    const [url, init] = fetchWithSignal.mock.calls[0];
+    expect(url).toBe('/api/v1/factories/inani-marbles/attendance/checks/review');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual(body);
+  });
+
+  it('a refusal comes back with the server\'s own words', async () => {
+    fetchWithSignal.mockResolvedValue(answer(422, { error: 'The terminal recorded no missed presence punch of this worker at that time' }));
+    const err = await api.attendanceReviewCheck('inani-marbles', { ...body, present: false }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as InstanceType<typeof ApiError>).status).toBe(422);
+    expect((err as Error).message).toContain('no missed presence punch');
+  });
+});

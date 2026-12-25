@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { AddEntrySheet, AssignPunchSheet, ReasonSheet } from '@/components/attendance-app/correction-sheets';
+import { AddEntrySheet, AssignPunchSheet, CheckReviewSheet, ReasonSheet } from '@/components/attendance-app/correction-sheets';
 import { LoadProblem } from '@/components/attendance-app/parts';
 import { RegisterFingerSheet, type RegisterFor } from '@/components/attendance-app/register-finger';
 import { ListSkeleton } from '@/components/attendance-app/skeletons';
@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { ListGroup, SummaryCard } from '@/components/ui/simple';
 import { api } from '@/lib/api';
 import {
-  TO_FIX_REFRESH_MS, attendanceKeys, fingerNumber, retryAttendance, type EntryMissing, type ExitMissing, type LostFinger, type ToFix,
+  TO_FIX_REFRESH_MS, attendanceKeys, fingerNumber, retryAttendance, type CheckMissed, type EntryMissing, type ExitMissing, type LostFinger, type ToFix,
   type UnknownPunch,
 } from '@/lib/attendance';
 import { useAuth } from '@/lib/auth-context';
@@ -26,6 +26,7 @@ type Open =
   | { kind: 'assign'; punch: UnknownPunch }
   | { kind: 'drop'; punch: UnknownPunch }
   | { kind: 'register'; worker: RegisterFor }
+  | { kind: 'check'; item: CheckMissed; present: boolean }
   | null;
 
 /**
@@ -33,6 +34,8 @@ type Open =
  *   entries with no exit, and exits with no entry   Complete: add what is missing, with a reason
  *   punches from fingers nobody owned               Assign to a worker, or say it does not count
  *   fingers the terminal no longer holds            Register again
+ *   presence punches the terminal recorded missed   Was present (made, by hand), or Not present (stays missed)
+ *     (the owner, 2026-12-25: "in this include presence-punch also"; they never change the hours)
  * Each is done in a sheet. Nothing here is ever hidden by time: a forgotten exit stays until someone completes it.
  * Everyone else of the factory reads the same lists without the buttons.
  *
@@ -74,7 +77,8 @@ export function TeamToFix() {
     // they registered before, so their consent is on record: nothing to ask again
     setOpen({ kind: 'register', worker: known ?? { worker_id: f.worker_id, name: f.name, consent: { at: f.lost_at ?? '', by: null } } });
   };
-  const lists = [data.exits_missing.length + data.entries_missing.length, data.unknown_punches.length, data.fingers_lost.length].filter((n) => n > 0).length;
+  const checks = data.checks_missed ?? [];
+  const lists = [data.exits_missing.length + data.entries_missing.length, checks.length, data.unknown_punches.length, data.fingers_lost.length].filter((n) => n > 0).length;
   return (
     <div className="space-y-5">
       <Headline fix={data} />
@@ -87,6 +91,28 @@ export function TeamToFix() {
             ))}
             {data.entries_missing.map((x) => (
               <Missing key={`in-${x.worker_id}-${x.out.at}`} item={x} canWrite={canWriteFactory} onComplete={() => setOpen({ kind: 'add', worker: x, day: x.day, dir: 'in' })} />
+            ))}
+          </ListGroup>
+        )}
+
+        {checks.length > 0 && (
+          <ListGroup title={t('Presence punches missed')} count={checks.length}>
+            {checks.map((c) => (
+              <div key={`${c.worker_id}-${c.due_at}`} className={LINE} data-check-missed={c.due_at}>
+                <div className="min-w-0 lg:flex-1">
+                  <p className="flex items-baseline justify-between gap-3">
+                    <span className="min-w-0 truncate font-medium text-foreground">{c.name}</span>
+                    <span className="shrink-0 text-sm text-muted">{formatWeekdayDayMonth(dayKeyToDate(c.day), locale)}</span>
+                  </p>
+                  <p className="text-sm text-red-600">{t('Not present at {time}', { time: formatDateTime(c.due_at, locale) })}</p>
+                </div>
+                {canWriteFactory && (
+                  <div className="mt-2 flex flex-wrap gap-2 lg:mt-0 lg:shrink-0">
+                    <Button type="button" size="sm" className="h-9" onClick={() => setOpen({ kind: 'check', item: c, present: true })}>{t('Was present')}</Button>
+                    <Button type="button" variant="ghost" size="sm" className="h-9 border" onClick={() => setOpen({ kind: 'check', item: c, present: false })}>{t('Not present')}</Button>
+                  </div>
+                )}
+              </div>
             ))}
           </ListGroup>
         )}
@@ -158,6 +184,7 @@ export function TeamToFix() {
         />
       )}
       {open?.kind === 'register' && <RegisterFingerSheet worker={open.worker} onClose={() => setOpen(null)} />}
+      {open?.kind === 'check' && <CheckReviewSheet item={open.item} present={open.present} onClose={() => setOpen(null)} />}
     </div>
   );
 }

@@ -234,6 +234,8 @@ export interface DayRow {
   stays: Stay[];
   /** The day's presence punches, oldest first; left out where the factory has none. */
   checks?: PresencePunch[];
+  /** How late the day's first entry was for its shift, in whole minutes (2026-12-25); null or left out: on time, early, not known. */
+  late_min?: number | null;
 }
 
 export interface Totals { days_present: number; minutes: number; incomplete_days: number }

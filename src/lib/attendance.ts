@@ -103,6 +103,11 @@ export interface TodayRow extends WorkerDetails {
   fingers: number;
   /** Their presence punches today, oldest first; left out where the factory has none (a server from before them too). */
   checks?: PresencePunch[];
+  /**
+   * How late they came for their shift, in whole minutes, by their first entry for it (the owner, 2026-12-25: "tell
+   * how much time person was delayed for their entry punch"). null or left out: on time, early, not come, not known.
+   */
+  late_min?: number | null;
 }
 
 export interface AttendanceToday {
@@ -266,6 +271,10 @@ export interface PresencePunch {
   at: string | null;
   /** Made while the terminal's clock was not confirmed. */
   uncertain: boolean;
+  /** Missed at the gate, and an admin said they were present all the same (To fix): made, with no time of its own. */
+  by_hand?: boolean;
+  /** Missed, and an admin said they were not present: it stays missed, and To fix no longer lists it. */
+  reviewed?: boolean;
 }
 
 /** A factory's presence punches as the lists carry them: the minutes a worker gets for one, and whether the terminals have taken them. */
@@ -397,6 +406,8 @@ export interface ExitMissing extends WorkerRef { day: string; in: PunchEvent }
 export interface EntryMissing extends WorkerRef { day: string; out: PunchEvent }
 export interface UnknownPunch { punch_id: number; at: string; dir: 'in' | 'out'; device_id: string; finger: number; uncertain: boolean }
 export interface LostFinger extends WorkerRef { device_id: string; finger: number; lost_at: string | null }
+/** A presence punch the terminal recorded as missed that nobody has decided on (`day`: the day its stay began). */
+export interface CheckMissed extends WorkerRef { day: string; due_at: string }
 
 export interface ToFix {
   factory_id: string;
@@ -405,8 +416,13 @@ export interface ToFix {
   entries_missing: EntryMissing[];
   unknown_punches: UnknownPunch[];
   fingers_lost: LostFinger[];
+  /** Presence punches missed that nobody has decided on (2026-12-25); left out by a server from before them. */
+  checks_missed?: CheckMissed[];
   total: number;
 }
+
+/** An admin's word on a presence punch missed (To fix): present all the same, or not. */
+export interface CheckReviewBody { worker_id: string; due_at: string; present: boolean }
 
 /** A request to the terminal as the app polls it (a registration, a removal). */
 export interface TerminalRequest {

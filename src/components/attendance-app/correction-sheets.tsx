@@ -10,8 +10,9 @@ import { Field, Input, Select } from '@/components/ui/input';
 import { Sheet } from '@/components/ui/sheet';
 import { api } from '@/lib/api';
 import {
-  REASON_MAX, attendanceKeys, dayKeyAt, factoryMoment, isActive, retryAttendance, type CorrectionBody,
+  REASON_MAX, attendanceKeys, dayKeyAt, factoryMoment, isActive, retryAttendance, type CheckMissed, type CorrectionBody,
 } from '@/lib/attendance';
+import { formatDateTime } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
 import { cn } from '@/lib/utils';
 
@@ -190,6 +191,40 @@ export function ReasonSheet({ title, what, label, danger = false, body, onClose 
           onClose={onClose}
           error={save.error}
         />
+      </div>
+    </Sheet>
+  );
+}
+
+/**
+ * An admin's word on a presence punch the terminal recorded as missed (To fix; the owner, 2026-12-25: "in this
+ * include presence-punch also"): present all the same (it shows as made, by hand), or not (it stays missed). Either
+ * way it leaves the list, and no hours change: a presence punch is shown, never counted.
+ */
+export function CheckReviewSheet({ item, present, onClose }: { item: CheckMissed; present: boolean; onClose: () => void }) {
+  const { factoryId } = useTeam();
+  const { t, locale } = useT();
+  const queryClient = useQueryClient();
+  const save = useMutation({
+    mutationFn: () => api.attendanceReviewCheck(factoryId, { worker_id: item.worker_id, due_at: item.due_at, present }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: attendanceKeys.all(factoryId) });
+      onClose();
+    },
+  });
+  const time = formatDateTime(item.due_at, locale);
+  const label = present ? t('Was present') : t('Not present');
+  return (
+    <Sheet title={label} onClose={onClose}>
+      <div className="space-y-4" data-check-review={present ? 'present' : 'absent'}>
+        <div>
+          <p className="font-medium text-foreground">{item.name}</p>
+          <p className="text-sm text-muted">
+            {present ? t('The presence punch at {time} will show as made, by hand.', { time }) : t('The presence punch at {time} stays missed.', { time })}
+            {' '}{t('It leaves this list. Hours do not change.')}
+          </p>
+        </div>
+        <SheetActions pending={save.isPending} ready label={label} onSubmit={() => save.mutate()} onClose={onClose} error={save.error} />
       </div>
     </Sheet>
   );

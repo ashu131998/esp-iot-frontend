@@ -91,6 +91,8 @@ export function PresenceList({ checks, day, minutes }: { checks: readonly Presen
               <span className="text-right font-medium text-emerald-700">
                 {t('Present at {time}', { time: at(one.at ?? one.due_at) })}
                 {one.uncertain && <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">{t('Time not certain')}</span>}
+                {/* missed at the gate, and an admin said they were present all the same (To fix) */}
+                {one.by_hand && <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600" data-by-hand>{t('By hand')}</span>}
               </span>
             )}
             {one.state === 'missed' && <span className="text-right font-medium text-red-600">{t('Not present')}</span>}

@@ -65,7 +65,7 @@ import { livePath, type LiveScope, type LiveStart, type LiveStatus } from '@/lib
 import type { ResultsResponse, ResultsSettings, SetupProgress, StopFollowUp } from '@/lib/results';
 import type { StopSummary } from '@/lib/stop-summary';
 import type {
-  AttendanceToday, AttendanceWorkers, CheckChoices, CorrectionBody, Leave, Leaves, MonthSheet, PresenceChecks, PunchReminder, ReminderLanguage, TerminalRequest, ToFix,
+  AttendanceToday, AttendanceWorkers, CheckChoices, CheckReviewBody, CorrectionBody, Leave, Leaves, MonthSheet, PresenceChecks, PunchReminder, ReminderLanguage, TerminalRequest, ToFix,
   WorkerDays, WorkerShiftDays,
   WorkerFinger,
 } from '@/lib/attendance';
@@ -883,6 +883,12 @@ export const api = {
   /** A correction by hand, with its reason: an entry or exit added, a punch turned, cancelled or given to a worker. */
   attendanceCorrect: (factoryId: string, body: CorrectionBody, options?: ApiRequestOptions) =>
     request<{ correction: { correction_id: number; kind: string } }>(`/v1/factories/${factoryId}/attendance/corrections`, {
+      method: 'POST', body: JSON.stringify(body), ...options,
+    }),
+
+  /** An admin's word on a presence punch the terminal recorded as missed (To fix): present all the same, or not. */
+  attendanceReviewCheck: (factoryId: string, body: CheckReviewBody, options?: ApiRequestOptions) =>
+    request<{ review: { worker_id: string; due_at: string; present: boolean } }>(`/v1/factories/${factoryId}/attendance/checks/review`, {
       method: 'POST', body: JSON.stringify(body), ...options,
     }),
 

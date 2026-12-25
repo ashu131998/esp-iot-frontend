@@ -215,7 +215,7 @@ export function WorkerLists({ data, base, filter, onFilter, noPhone = NOBODY, on
           {kept.length === 0
             ? <ListEmpty>{data.workers.length === 0 ? t('No workers yet.') : t('Nobody to show yet.')}</ListEmpty>
             : computer
-              ? <WorkerTable workers={shown} shifts={data.shifts} base={base} noPhone={noPhone} listKey={listKey} onManage={onManage} />
+              ? <WorkerTable workers={shown} shifts={data.shifts} base={base} noPhone={noPhone} listKey={listKey} canManage={onManage !== null} />
               : shown.map((w) => (
                 <WorkerRow
                   key={w.worker_id}
@@ -293,17 +293,21 @@ function WorkerRow({ worker, shifts, href, noPhone = NOBODY, onManage }: {
 
 /**
  * The workers on a computer, as the dashboard's lists are there: a table, one worker a line (the owner, 2026-12-24:
- * "make better ui similar to dashboard"). Their fingerprint and name (with, under it, a finger being removed), their shift's sun or moon, profile, department, mobile number, and "Manage" for those who manage them.
- * A name opens their month. Those who left the factory are greyed, their grey dot in place of the fingerprint.
+ * "make better ui similar to dashboard"). Their fingerprint and name (with, under it, a finger being removed),
+ * their shift's sun or moon, profile, department, mobile number, and an arrow to their page: its Manage tab for
+ * those who manage them (the owner, 2026-12-25: "manage button is not needed, just provide any arrow instead, so it
+ * consumes less space"). A name opens their month. Those who left the factory are greyed, their grey dot in place of
+ * the fingerprint.
  */
-function WorkerTable({ workers, shifts, base, noPhone, listKey, onManage }: {
+function WorkerTable({ workers, shifts, base, noPhone, listKey, canManage }: {
   workers: readonly TeamWorker[];
   shifts: readonly TeamShift[] | undefined;
   base: string;
   noPhone: ReadonlySet<string>;
   /** What the list is of (its filters): the columns are measured again when it changes. */
   listKey: string;
-  onManage: ((workerId: string) => void) | null;
+  /** Whether this person manages the workers: the arrow then opens a worker's Manage tab. */
+  canManage: boolean;
 }) {
   const { t, tn } = useT();
   const none = <span className="text-muted">—</span>;
@@ -316,7 +320,7 @@ function WorkerTable({ workers, shifts, base, noPhone, listKey, onManage }: {
           <TH>{t('Role')}</TH>
           <TH>{t('Department')}</TH>
           <TH>{t('Phone')}</TH>
-          {onManage && <TH className="pr-4 sm:pr-5"><span className="sr-only">{t('Manage')}</span></TH>}
+          <TH className="w-12 pr-4 sm:pr-5">{canManage && <span className="sr-only">{t('Manage')}</span>}</TH>
         </tr>
       </THead>
       <TBody>
@@ -351,11 +355,18 @@ function WorkerTable({ workers, shifts, base, noPhone, listKey, onManage }: {
                 {tel ? <a href={tel} className="whitespace-nowrap tabular-nums text-foreground hover:text-primary hover:underline" data-call={tel.slice(4)}>{worker.phone}</a> : none}
                 {phone && <p className="text-xs text-amber-700" data-phone-note={phone}>{phone === 'none' ? t('No mobile number') : t('Check the mobile number')}</p>}
               </TD>
-              {onManage && (
-                <TD className="pr-4 text-right sm:pr-5">
-                  {!gone && <Button type="button" variant="secondary" size="sm" className="h-8" onClick={() => onManage(worker.worker_id)}>{t('Manage')}</Button>}
-                </TD>
-              )}
+              <TD className="pr-4 text-right sm:pr-5">
+                {/* their page; its Manage tab for those who manage them (somebody who left: their page alone) */}
+                <AppLink
+                  href={canManage && !gone ? `${workerHref(base, worker.worker_id)}?tab=manage` : workerHref(base, worker.worker_id)}
+                  aria-label={canManage && !gone ? t('Manage') : worker.name}
+                  title={canManage && !gone ? t('Manage') : undefined}
+                  className="inline-grid h-8 w-8 place-items-center rounded-full text-gray-400 transition-colors hover:bg-gray-100 hover:text-foreground"
+                  data-worker-open={canManage && !gone ? 'manage' : 'page'}
+                >
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </AppLink>
+              </TD>
             </TR>
           );
         })}

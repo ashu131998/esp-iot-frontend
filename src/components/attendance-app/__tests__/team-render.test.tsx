@@ -51,7 +51,7 @@ const { RegisterFingerSheet, RegistrationProgress, RegistrationStart } = await i
 const { WorkerMonth } = await import('@/components/attendance-app/worker-month');
 const { TeamToFix } = await import('@/components/attendance-app/to-fix');
 const { TeamMonth } = await import('@/components/attendance-app/month');
-const { AddEntrySheet, AssignPunchSheet, ReasonSheet } = await import('@/components/attendance-app/correction-sheets');
+const { AddEntrySheet, AssignPunchSheet, CheckReviewSheet, ReasonSheet } = await import('@/components/attendance-app/correction-sheets');
 const { LoadProblem, MarkBadges, MonthFilter } = await import('@/components/attendance-app/parts');
 const { MonthSkeleton, TodaySkeleton } = await import('@/components/attendance-app/skeletons');
 
@@ -1597,6 +1597,13 @@ describe('presence punches (the owner, 2026-12-24: "multiple punces within shift
       expect(render(<PresenceList checks={undefined} day={DAY} />)).toBe('');
     });
 
+    it('missed at the gate, then said present by an admin (To fix): present, marked "By hand"', () => {
+      const html = render(<PresenceList checks={[punch('12:00', 'made', null, { by_hand: true }), punch('14:00', 'missed', null, { reviewed: true })]} day={DAY} minutes={15} />);
+      const rows = [...html.matchAll(/<li class="[^"]*" data-presence-row="([a-z]+)">([\s\S]*?)<\/li>/g)].map((m) => [m[1], textOf(m[2])]);
+      expect(rows).toEqual([['made', '12:00 pmPresent at 12:00 pmBy hand'], ['missed', '02:00 pmNot present']]);
+      expect(html.match(/data-by-hand="true"/g)).toHaveLength(1);
+    });
+
     it('the sheet in Hindi', () => {
       const html = render(<PresenceList checks={[punch('12:00', 'missed'), punch('14:00', 'made', '14:02')]} day={DAY} minutes={15} />, () => {}, hi);
       expect(textOf(html)).toContain('हाज़िरी के पंच');
@@ -2027,6 +2034,49 @@ describe('To fix', () => {
     expect(none).toContain('Every entry has its exit, and every punch its worker.');
   });
 
+  it('presence punches the terminal recorded as missed (the owner, 2026-12-25: "in this include presence-punch also"): whose, the day, the time; Was present or Not present', () => {
+    const checks = [
+      { worker_id: 'ashu', name: 'Ashutosh', employee_code: 'E12', role: 'operator', day: '2026-12-25', due_at: ist('2026-12-25', '11:00') },
+      { worker_id: 'ashu', name: 'Ashutosh', employee_code: 'E12', role: 'operator', day: '2026-12-24', due_at: ist('2026-12-25', '02:00') },
+    ];
+    const html = screen(fix({ checks_missed: checks, total: 6 }));
+    expect(html).toContain('6 things to fix');
+    expect(html).toMatch(/Presence punches missed<span[^>]*> · 2<\/span>/);
+    const lines = [...html.matchAll(/data-check-missed="([^"]+)">([\s\S]*?)<\/div><\/div>/g)].map((m) => [m[1], textOf(m[2])]);
+    expect(lines).toEqual([
+      [ist('2026-12-25', '11:00'), 'AshutoshFri, 25 DecNot present at 25 Dec, 11:00 amWas presentNot present'],
+      [ist('2026-12-25', '02:00'), 'AshutoshThu, 24 DecNot present at 25 Dec, 02:00 amWas presentNot present'],   // the night's: the day its stay began
+    ]);
+    // after the missing exits and entries, before the punches nobody owned
+    expect(html.indexOf('Missing exits and entries')).toBeLessThan(html.indexOf('Presence punches missed'));
+    expect(html.indexOf('Presence punches missed')).toBeLessThan(html.indexOf('Punches from unknown fingers'));
+    // anyone else reads it without the buttons; a server from before them has no such list
+    const viewer = asViewer(() => screen(fix({ checks_missed: checks, total: 6 })));
+    expect(viewer).toContain('Not present at 25 Dec, 11:00 am');
+    expect(viewer).not.toContain('<button');
+    expect(screen(fix())).not.toContain('Presence punches missed');
+    // only presence punches to fix: not "Nothing to fix"
+    const only = screen(fix({ exits_missing: [], entries_missing: [], unknown_punches: [], fingers_lost: [], checks_missed: checks.slice(0, 1), total: 1 }));
+    expect(only).toContain('1 thing to fix');
+    expect(only).not.toContain('Nothing to fix');
+  });
+
+  it('the admin\'s word, in a sheet: what becomes of it, and that the hours do not change', () => {
+    const item = { worker_id: 'ashu', name: 'Ashutosh', employee_code: 'E12', role: 'operator', day: '2026-12-25', due_at: ist('2026-12-25', '11:00') };
+    const present = render(<CheckReviewSheet item={item} present onClose={() => {}} />);
+    expect(present).toContain('data-sheet="Was present"');
+    expect(present).toContain('data-check-review="present"');
+    expect(textOf(present)).toContain('AshutoshThe presence punch at 25 Dec, 11:00 am will show as made, by hand. It leaves this list. Hours do not change.');
+    expect(present).toMatch(/<button[^>]*>Was present<\/button>/);
+    expect(present).not.toMatch(/<button[^>]*disabled=""[^>]*>Was present<\/button>/);   // nothing to fill in
+    const absent = render(<CheckReviewSheet item={item} present={false} onClose={() => {}} />);
+    expect(absent).toContain('data-sheet="Not present"');
+    expect(textOf(absent)).toContain('The presence punch at 25 Dec, 11:00 am stays missed. It leaves this list. Hours do not change.');
+    const hindi = render(<CheckReviewSheet item={item} present onClose={() => {}} />, () => {}, hi);
+    expect(textOf(hindi)).toContain('हाथ से हुआ दिखेगा');
+    expect(textOf(hindi)).toContain(hi['Was present']);
+  });
+
   it('in Gujarati', () => {
     const html = render(<TeamToFix />, (c) => c.setQueryData(attendanceKeys.toFix(F), fix()), gu, 'gu');
     expect(html).toContain(gu['Missing exits and entries']);
@@ -2092,6 +2142,9 @@ describe('on a computer (the owner, 2026-12-24: "for laptop/desktop, make better
   /** A table's lines: each cell's words. */
   const linesOf = (html: string, mark: string) => [...html.matchAll(new RegExp(`<tr [^>]*${mark}[^>]*>([\\s\\S]*?)</tr>`, 'g'))]
     .map((m) => [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) => textOf(c[1])));
+  /** The Workers table's arrows: what each opens, where, and what it is called. */
+  const arrowsOf = (html: string) => [...html.matchAll(/<a [^>]*data-worker-open="([a-z]+)"[^>]*>/g)]
+    .map((m) => ({ open: m[1], href: /href="([^"]*)"/.exec(m[0])?.[1], label: /aria-label="([^"]*)"/.exec(m[0])?.[1] }));
   const classOf = (html: string, attribute: string) => new RegExp(`<[a-z]+ (?:[a-z-]+="[^"]*" )*class="([^"]*)"[^>]*${attribute}`).exec(html)?.[1] ?? null;
 
   it('the Team app takes the computer\'s width: its pages are no longer a phone\'s column', () => {
@@ -2113,12 +2166,18 @@ describe('on a computer (the owner, 2026-12-24: "for laptop/desktop, make better
     const table = (filter: WorkerFilter = NO_FILTER, onManage: ((id: string) => void) | null = noop, noPhone?: ReadonlySet<string>) =>
       onComputer(() => render(<WorkerLists data={data()} base="/attendance" filter={filter} onFilter={noop} noPhone={noPhone} onAdd={noop} onManage={onManage} />));
 
-    it('a table across the page: fingerprint and name, shift, role, department, phone, Manage; each worker once', () => {
+    it('a table across the page: fingerprint and name, shift, role, department, phone, and an arrow to Manage; each worker once', () => {
       const html = table();
       expect(headsOf(html)).toEqual(['Worker', 'Shift', 'Role', 'Department', 'Phone', '[Manage]']);
       expect(linesOf(html, 'data-worker-table-row')).toEqual([
-        ['Gita', '', 'operator', 'Cutting', '+91 98765 43210', 'Manage'],
-        ['RaviE-7', '', 'Machine Operator', '—', '—', 'Manage'],
+        ['Gita', '', 'operator', 'Cutting', '+91 98765 43210', ''],
+        ['RaviE-7', '', 'Machine Operator', '—', '—', ''],
+      ]);
+      // the owner, 2026-12-25: "manage button is not needed, just provide any arrow instead, so it consumes less space"
+      expect(html).not.toContain('>Manage</button>');
+      expect(arrowsOf(html)).toEqual([
+        { open: 'manage', href: '/attendance/workers/gita?tab=manage', label: 'Manage' },
+        { open: 'manage', href: '/attendance/workers/ravi?tab=manage', label: 'Manage' },
       ]);
       expect(html.match(/data-worker="/g)).toHaveLength(2);               // no phone rows besides
       expect(html).toMatch(/data-worker="gita"[\s\S]*?data-finger-mark="none"/);
@@ -2135,9 +2194,14 @@ describe('on a computer (the owner, 2026-12-24: "for laptop/desktop, make better
       expect(omar?.[2]).toContain('data-left-dot');
       expect(textOf(omar?.[2] ?? '')).toContain('Left the factory');
       expect(omar?.[2]).not.toContain('>Manage</button>');
+      expect(arrowsOf(omar?.[2] ?? '')).toEqual([{ open: 'page', href: '/attendance/workers/omar', label: 'Omar' }]);   // his page, no Manage
       const reader = table(NO_FILTER, null);
-      expect(headsOf(reader)).toEqual(['Worker', 'Shift', 'Role', 'Department', 'Phone']);
+      expect(headsOf(reader)).toEqual(['Worker', 'Shift', 'Role', 'Department', 'Phone', '']);
       expect(reader).not.toContain('>Manage</button>');
+      expect(arrowsOf(reader)).toEqual([   // the arrow opens their page
+        { open: 'page', href: '/attendance/workers/gita', label: 'Gita' },
+        { open: 'page', href: '/attendance/workers/ravi', label: 'Ravi' },
+      ]);
     });
 
     it('while the reminder is on, a worker it would miss says so under their number', () => {
@@ -2180,6 +2244,23 @@ describe('on a computer (the owner, 2026-12-24: "for laptop/desktop, make better
       expect(linesOf(missing, 'data-today-table-row')).toEqual([['Nina', '', '—', '12:10 am', 'Exit missing', '—', 'Time not certain', '']]);
       expect(missing).toContain('<span class="font-medium text-red-600">Exit missing</span>');
       expect(linesOf(table('left'), 'data-today-table-row')).toEqual([['Sita', '—', '—', '09:05 am', '01:00 pm', '3 h 55 m', 'By hand', '']]);   // on no shift: a dash
+    });
+
+    it('Notes say how late each came for their shift (the owner, 2026-12-25: "tell how much time person was delayed for their entry punch")', () => {
+      const late = (over: Partial<TodayRow>) => onComputer(() => render(
+        <TodayWorkers today={today({ shifts: [dayShift(), nightShift()], workers: [row({ shift_id: 'B', department: 'Cutting', in_at: ist('2026-12-18', '09:57'), ...over })] })} picked="in" onPick={noop} filter={NO_FILTER} onFilter={noop} base="/attendance" />,
+      ));
+      const html = late({ late_min: 117, checks: [{ due_at: ist('2026-12-18', '11:00'), state: 'missed', at: null, uncertain: false }] });
+      expect(linesOf(html, 'data-today-table-row')).toEqual([['RaviE-7', '', 'Cutting', '09:57 am', '—', '—', '1 h 57 m late11:00 am', '']]);
+      expect(html).toMatch(/<span class="[^"]*bg-amber-50[^"]*" data-late="117">/);
+      expect(linesOf(late({ late_min: 20 }), 'data-today-table-row')[0][6]).toBe('20 m late');
+      // on time, early, or a server from before it: nothing said
+      for (const over of [{ late_min: null }, { late_min: 0 }, {}]) expect(linesOf(late(over), 'data-today-table-row')[0][6]).toBe('—');
+      // in Hindi
+      const hindi = onComputer(() => render(
+        <TodayWorkers today={today({ workers: [row({ late_min: 117 })] })} picked="in" onPick={noop} filter={NO_FILTER} onFilter={noop} base="/attendance" />, () => {}, hi,
+      ));
+      expect(hindi).toMatch(/data-late="117">[\s\S]*?देर से<\/span>/);
     });
 
     it('who has not come has no entry, exit or hours: those columns are left out', () => {
@@ -2269,6 +2350,11 @@ describe('on a computer (the owner, 2026-12-24: "for laptop/desktop, make better
     const one = onComputer(() => render(<TeamToFix />, (c) => c.setQueryData(attendanceKeys.toFix(F), fix({ unknown_punches: [], fingers_lost: [], total: 2 }))));
     expect(one).toContain('data-fix-lists="1"');
     expect(classOf(one, 'data-fix-lists')).toBe('space-y-5');
+    const four = onComputer(() => render(<TeamToFix />, (c) => c.setQueryData(attendanceKeys.toFix(F), fix({
+      checks_missed: [{ worker_id: 'ashu', name: 'Ashutosh', employee_code: 'E12', role: 'operator', day: '2026-12-25', due_at: ist('2026-12-25', '11:00') }], total: 5,
+    }))));
+    expect(four).toContain('data-fix-lists="4"');
+    expect(four).toMatch(/<div class="px-4 py-3.5 lg:flex lg:items-center lg:gap-4" data-check-missed="[^"]+">/);
   });
 
   it('Leaves: who is away now and who is to be, side by side', () => {

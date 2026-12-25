@@ -1,11 +1,11 @@
 'use client';
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ChevronRight, Clock, Moon, Sun } from 'lucide-react';
+import { ChevronRight, Moon, Sun } from 'lucide-react';
 import { useState } from 'react';
 
 import { CallButton } from '@/components/attendance-app/call-button';
-import { LoadProblem, MarkBadges } from '@/components/attendance-app/parts';
+import { LateMark, LoadProblem, MarkBadges, lateOf } from '@/components/attendance-app/parts';
 import { PresenceMarks } from '@/components/attendance-app/presence';
 import { TodaySkeleton } from '@/components/attendance-app/skeletons';
 import { useTeam } from '@/components/attendance-app/team-context';
@@ -25,7 +25,6 @@ import { teamHref, workerHref } from '@/lib/attendance-app';
 import { useAuth } from '@/lib/auth-context';
 import { dayKeyToDate, formatDateTime, formatInt, formatTime, formatWeekdayDayMonth } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
-import { humanMinutes } from '@/lib/plain-words';
 import { telHref } from '@/lib/plants';
 import { JUST_FETCHED_MS } from '@/lib/query-freshness';
 import { useComputerScreen } from '@/lib/use-wide-screen';
@@ -380,29 +379,6 @@ function TodayTable({ rows, status, day, shifts, base, listKey }: {
         })}
       </TBody>
     </ScrollTable>
-  );
-}
-
-/** How late they came for their shift, in whole minutes; null: on time, early, not come, or not known. */
-function lateOf(row: TodayRow): number | null {
-  return typeof row.late_min === 'number' && row.late_min >= 1 ? row.late_min : null;
-}
-
-/**
- * How late they came for their shift (the owner, 2026-12-25: "here in notes, tell how much time person was delayed
- * for their entry punch"), amber beside the day's other marks: "1 h 57 m late".
- */
-function LateMark({ minutes, className }: { minutes: number | null; className?: string }) {
-  const { t } = useT();
-  if (minutes === null) return null;
-  return (
-    <span
-      className={cn('inline-flex w-fit items-center gap-1 whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-amber-800', className)}
-      data-late={minutes}
-    >
-      <Clock className="h-3 w-3" aria-hidden="true" />
-      {t('{time} late', { time: humanMinutes(minutes, t) })}
-    </span>
   );
 }
 

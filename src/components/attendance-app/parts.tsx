@@ -1,6 +1,6 @@
 'use client';
 
-import { CalendarDays } from 'lucide-react';
+import { CalendarDays, Clock } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { ApiError } from '@/lib/api';
@@ -8,9 +8,34 @@ import {
   choiceForMonth, monthKeyAt, monthName, shiftMonth, type DayMark, type MonthChoice,
 } from '@/lib/attendance';
 import { useT } from '@/lib/i18n/context';
+import { humanMinutes } from '@/lib/plain-words';
 import { cn } from '@/lib/utils';
 
-/** The pieces the Team app's screens share: a day's marks, the month filter, a page that could not load. */
+/** The pieces the Team app's screens share: a day's marks, how late, the month filter, a page that could not load. */
+
+/** How late they came for their shift, in whole minutes (a row of today, a worker's day); null: on time, early, not come, not known. */
+export function lateOf(row: { late_min?: number | null }): number | null {
+  return typeof row.late_min === 'number' && row.late_min >= 1 ? row.late_min : null;
+}
+
+/**
+ * How late they came for their shift (the owner, 2026-12-25: "here in notes, tell how much time person was delayed
+ * for their entry punch", then for a worker's days: "here also i want how much late i was"), amber beside the day's
+ * other marks: "1 h 57 m late".
+ */
+export function LateMark({ minutes, className }: { minutes: number | null; className?: string }) {
+  const { t } = useT();
+  if (minutes === null) return null;
+  return (
+    <span
+      className={cn('inline-flex w-fit items-center gap-1 whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-amber-800', className)}
+      data-late={minutes}
+    >
+      <Clock className="h-3 w-3" aria-hidden="true" />
+      {t('{time} late', { time: humanMinutes(minutes, t) })}
+    </span>
+  );
+}
 
 const MARK_LOOK: Record<DayMark, string> = {
   in: 'bg-emerald-50 text-emerald-700',

@@ -6,7 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 
 import { AddEntrySheet, ReasonSheet } from '@/components/attendance-app/correction-sheets';
-import { LoadProblem, MarkBadges, MonthFilter } from '@/components/attendance-app/parts';
+import { LateMark, LoadProblem, MarkBadges, MonthFilter, lateOf } from '@/components/attendance-app/parts';
 import { PresenceList, PresenceMarks } from '@/components/attendance-app/presence';
 import { MonthSkeleton } from '@/components/attendance-app/skeletons';
 import { CallButton } from '@/components/attendance-app/call-button';
@@ -187,7 +187,7 @@ function useTimeOn(day: string): (iso: string) => string {
   return (iso) => (onAnotherDay(iso, day) ? formatDateTime(iso, locale) : formatTime(iso, locale));
 }
 
-/** A day's row: the date, its first entry and last exit, its hours, its marks. Opens the day. */
+/** A day's row: the date, its first entry and last exit, how late they came, its hours, its marks. Opens the day. */
 function DayButton({ day, onOpen }: { day: DayRow; onOpen: () => void }) {
   const { t, locale } = useT();
   const at = useTimeOn(day.day);
@@ -203,6 +203,7 @@ function DayButton({ day, onOpen }: { day: DayRow; onOpen: () => void }) {
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium text-foreground">{formatWeekdayDayMonth(dayKeyToDate(day.day), locale)}</p>
         <p className="truncate text-sm text-muted">{line}</p>
+        <LateMark minutes={lateOf(day)} className="mt-1" />
         <MarkBadges marks={day.marks} className="mt-1" />
         <PresenceMarks checks={day.checks} day={day.day} className="mt-1" />
       </div>
@@ -237,7 +238,7 @@ function DayTable({ days, month, onOpen }: { days: readonly DayRow[]; month: str
   );
 }
 
-/** One day of the table: its date (a button, for keyboards), entry, exit, hours, marks. The whole line opens it. */
+/** One day of the table: its date (a button, for keyboards), entry, exit, hours, how late and its marks. The whole line opens it. */
 function DayLine({ day, onOpen }: { day: DayRow; onOpen: () => void }) {
   const { t, locale } = useT();
   const at = useTimeOn(day.day);
@@ -257,8 +258,9 @@ function DayLine({ day, onOpen }: { day: DayRow; onOpen: () => void }) {
       <TD className="whitespace-nowrap tabular-nums">{day.out_at ? at(day.out_at) : none}</TD>
       <TD className="whitespace-nowrap text-right font-semibold tabular-nums text-foreground">{hoursText(day.minutes, t)}</TD>
       <TD>
-        {day.marks.length === 0 && !day.checks?.length ? none : (
-          <div className="space-y-1">
+        {day.marks.length === 0 && !day.checks?.length && !lateOf(day) ? none : (
+          <div className="flex flex-wrap items-center gap-1">
+            <LateMark minutes={lateOf(day)} />
             <MarkBadges marks={day.marks} />
             <PresenceMarks checks={day.checks} day={day.day} />
           </div>

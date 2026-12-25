@@ -1825,6 +1825,17 @@ describe('a worker\'s month', () => {
     expect(html).toContain('E-7');
   });
 
+  it('each day says how late its first entry was (the owner, 2026-12-25: "here also i want how much late i was")', () => {
+    const data = month();
+    data.days = data.days.map((d, i) => ({ ...d, late_min: i === 0 ? 117 : null }));
+    const html = screen(data);
+    const rows = [...html.matchAll(/<button[^>]*data-day="([^"]+)">([\s\S]*?)<\/button>/g)].map((m) => [m[1], /data-late="(\d+)"/.exec(m[2])?.[1] ?? null]);
+    expect(rows.find(([day]) => day === data.days[0].day)).toEqual([data.days[0].day, '117']);
+    expect(rows.filter(([, late]) => late !== null)).toHaveLength(1);          // on time: nothing said
+    expect(textOf(html)).toContain('1 h 57 m late');
+    expect(screen()).not.toContain('data-late');                               // a server from before it: nothing drawn
+  });
+
   it('under the name: their shift (its sun or moon, not its name), profile and department, those they have', () => {
     const line = (html: string) => {
       const found = /<p class="[^"]*" data-details="true">([\s\S]*?)<\/p>/.exec(html)?.[1];
@@ -2313,6 +2324,20 @@ describe('on a computer (the owner, 2026-12-24: "for laptop/desktop, make better
       expect(html).toMatch(new RegExp(`<tr class="[^"]*cursor-pointer[^"]*" data-day="${MONTH}-03">`));
       expect(html).toMatch(new RegExp(`data-day="${MONTH}-03"><td[^>]*><button type="button" class="whitespace-nowrap font-medium text-foreground[^"]*">`));   // the date: a button, for keyboards, on one line
       expect(classOf(html, 'data-worker-tabs')).toContain('lg:max-w-sm');
+    });
+
+    it('Notes say how late each day\'s first entry was', () => {
+      nav.search = '';
+      const data = month();
+      data.days = data.days.map((d) => (d.day === `${MONTH}-02` ? { ...d, late_min: 20 } : d));
+      const html = onComputer(() => render(<WorkerMonth workerId="ravi" />, (c) => {
+        c.setQueryData(attendanceKeys.workerDays(F, 'ravi', MONTH), data);
+        c.setQueryData(attendanceKeys.workers(F), workers({ shifts: SHIFTS }));
+      }));
+      expect(linesOf(html, 'data-day').map((l) => l.slice(1))).toEqual([
+        ['09:00 am', '—', '—', 'Exit missing', ''],
+        ['09:00 am', '06:05 pm', '9 h 5 m', '20 m lateBy hand', ''],
+      ]);
     });
 
     it('Manage is in two columns: who they are on the left, their fingers on the right (in a sheet, one)', () => {

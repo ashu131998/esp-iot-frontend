@@ -17,9 +17,14 @@ import type { MyAlert } from '@/lib/alerts-app/types';
 import { dayKeyToDate, formatDayMonth, formatTime } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
 import type { Locale } from '@/lib/i18n/locale';
+import { useComputerScreen } from '@/lib/use-wide-screen';
 import { cn } from '@/lib/utils';
 
-/** The inbox: how many are new, the open questions first, then every alert by day. */
+/**
+ * The inbox: how many are new, the open questions first, then every alert by day. On a computer (the owner,
+ * 2026-12-25: "alert and stock app should also be made similar to dashboard and teams on desktop") each list is a
+ * table: the alert, its machine, its time.
+ */
 export function AlertsInbox() {
   const { t, tn, locale } = useT();
   const href = useAppHref();
@@ -27,6 +32,7 @@ export function AlertsInbox() {
   const alerts = useMyAlerts();
   const plant = useInboxPlant();
   const push = usePushSwitch();
+  const computer = useComputerScreen();
   const readAll = useMutation({
     mutationFn: () => alertsApi.markAllRead(plant),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ALERTS_QUERY_KEY }),
@@ -82,9 +88,11 @@ export function AlertsInbox() {
       {groups.needsAnswer.length > 0 && (
         <ListGroup title={t('Needs your answer')} count={groups.needsAnswer.length}>
           {/* questions from any day: each says its day too (the owner, 2026-12-21: "i need date also, not just time") */}
-          {groups.needsAnswer.map((a) => (
-            <AlertRow key={a.notification_id} alert={a} href={href(`/alerts/${encodeURIComponent(a.notification_id)}`)} many={many} locale={locale} day={dayWords(dayKeyOf(a.created_at), now)} />
-          ))}
+          {computer && <AlertTableHead />}
+          {groups.needsAnswer.map((a) => {
+            const props = { alert: a, href: href(`/alerts/${encodeURIComponent(a.notification_id)}`), many, locale, day: dayWords(dayKeyOf(a.created_at), now) };
+            return computer ? <AlertTableRow key={a.notification_id} {...props} /> : <AlertRow key={a.notification_id} {...props} />;
+          })}
         </ListGroup>
       )}
 
@@ -92,9 +100,11 @@ export function AlertsInbox() {
         const title = dayWords(day.key, now);
         return (
           <ListGroup key={day.key} title={title} count={day.items.length}>
-            {day.items.map((a) => (
-              <AlertRow key={a.notification_id} alert={a} href={href(`/alerts/${encodeURIComponent(a.notification_id)}`)} many={many} locale={locale} />
-            ))}
+            {computer && <AlertTableHead />}
+            {day.items.map((a) => {
+              const props = { alert: a, href: href(`/alerts/${encodeURIComponent(a.notification_id)}`), many, locale };
+              return computer ? <AlertTableRow key={a.notification_id} {...props} /> : <AlertRow key={a.notification_id} {...props} />;
+            })}
           </ListGroup>
         );
       })}
@@ -115,8 +125,8 @@ function AlertRow({ alert, href, many, locale, day }: { alert: MyAlert; href: st
   return (
     <AppLink
       href={href}
-      // A tap shows the alert on the same frame, from the inbox's own copy of it (the shell draws the page
-      // asked for at once: shell.tsx, alert-detail.tsx), then checks it with the server. Nothing is fetched ahead.
+      // A tap shows the alert's skeleton on the same frame (shell.tsx), then the alert, from the inbox's own copy
+      // of it at once and checked with the server (alert-detail.tsx). Nothing is fetched ahead.
       className={cn('flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-gray-50 active:bg-gray-100', unread && 'bg-orange-50/50')}
     >
       <span className={cn('mt-2 h-2.5 w-2.5 shrink-0 self-start rounded-full', TONE_DOT[severityTone(alert)])} />
@@ -133,6 +143,50 @@ function AlertRow({ alert, href, many, locale, day }: { alert: MyAlert; href: st
       </div>
       {asksQuestion(alert) && <CircleHelp className="h-5 w-5 shrink-0 text-amber-500" aria-hidden="true" />}
       <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" aria-hidden="true" />
+    </AppLink>
+  );
+}
+
+/** The columns of the inbox's tables on a computer: the alert, its machine, its time, a mark for a question. */
+const TABLE_COLUMNS = 'grid grid-cols-[minmax(0,1fr)_minmax(0,16rem)_10rem_2.25rem] items-center gap-4';
+
+function AlertTableHead() {
+  const { t } = useT();
+  return (
+    <div className={cn(TABLE_COLUMNS, 'px-5 py-2.5 text-xs font-medium text-muted')} aria-hidden="true" data-alert-table-head>
+      <span className="pl-[22px]">{t('Alert')}</span>
+      <span>{t('Machine')}</span>
+      <span>{t('Time')}</span>
+      <span />
+    </div>
+  );
+}
+
+/** One alert as a line of the table: the whole line opens it, as a row does on a phone. */
+function AlertTableRow({ alert, href, many, locale, day }: { alert: MyAlert; href: string; many: boolean; locale: Locale; day?: string }) {
+  const tr = useT();
+  const { t } = tr;
+  const unread = !alert.read_at;
+  const where = whereLabel(alert, many);
+  const { title } = alertWords(alert, tr);
+  return (
+    <AppLink
+      href={href}
+      className={cn(TABLE_COLUMNS, 'px-5 py-3 text-sm transition-colors hover:bg-gray-50 active:bg-gray-100', unread && 'bg-orange-50/50')}
+      data-alert-table-row={alert.notification_id}
+    >
+      <span className="flex min-w-0 items-center gap-3">
+        <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', TONE_DOT[severityTone(alert)])} />
+        <span className={cn('line-clamp-2 leading-snug text-foreground', unread ? 'font-semibold' : 'font-medium')}>
+          {unread && <span className="sr-only">{t('Unread')}: </span>}
+          {title}
+        </span>
+      </span>
+      <span className="truncate text-muted">{where || '—'}</span>
+      <span className="whitespace-nowrap tabular-nums text-muted">{day ? `${day}, ` : ''}{formatTime(alert.created_at, locale)}</span>
+      <span className="flex justify-end">
+        {asksQuestion(alert) ? <CircleHelp className="h-5 w-5 text-amber-500" aria-label={t('Needs your answer')} /> : <ChevronRight className="h-4 w-4 text-gray-300" aria-hidden="true" />}
+      </span>
     </AppLink>
   );
 }

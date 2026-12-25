@@ -88,6 +88,7 @@ export function ImsAppShell({
           tabs={tabs}
           tabSize="large"
           width="max-w-lg"
+          wide
           factoryId={factoryId}
           devicesHref={inFloorBeat && home === APP_HOME ? '/devices' : undefined}
         >

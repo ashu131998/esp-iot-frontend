@@ -155,7 +155,8 @@ export function AddItemScreen({ factoryId }: { factoryId: string }) {
   const status = result?.kind ?? 'waiting';
 
   return (
-    <div className="space-y-3">
+    // on a computer a form's width, not the page's (the owner, 2026-12-25: "similar to dashboard and teams on desktop")
+    <div className="space-y-3 lg:max-w-2xl" data-add-form>
       <h1 className="text-2xl font-semibold text-foreground">{t('Add item')}</h1>
 
       {step === 'details' && product && (

@@ -121,10 +121,14 @@ export function StackedBarChart({ data, keys, height = 320 }: StackedBarChartPro
 const UPTIME_UP_COLOR = '#10b981';
 const UPTIME_DOWN_COLOR = '#ef4444';
 const UPTIME_IDLE_COLOR = '#d1d5db';
+/** No power: darker than No signal, never black (a long cut must not paint the bar black). */
+const UPTIME_NO_POWER_COLOR = '#64748b';
 
-type UptimeStatus = 'up' | 'down' | 'idle' | 'offline';
+/** `no_power`: drawn only, over No signal where the board reported a power cut (markNoPower). */
+type UptimeStatus = 'up' | 'down' | 'idle' | 'offline' | 'no_power';
 
 function uptimeColor(status: UptimeStatus): string {
+  if (status === 'no_power') return UPTIME_NO_POWER_COLOR;
   switch (normalizeMachineStatus(status)) {
     case 'running':
       return UPTIME_UP_COLOR;
@@ -135,8 +139,9 @@ function uptimeColor(status: UptimeStatus): string {
   }
 }
 
-function uptimeChartLabel(status: UptimeStatus, t: Translate = englishTranslator.t): string {
-  return t(statusLabel(status));
+/** What a stretch of the bar is called: Running, Stopped, No signal, or No power. */
+export function uptimeChartLabel(status: UptimeStatus, t: Translate = englishTranslator.t): string {
+  return status === 'no_power' ? t('No power') : t(statusLabel(status));
 }
 
 export interface UptimeSegmentPoint {
@@ -177,6 +182,48 @@ export function normalizeTimelineSegments(
     ];
   }
   return segments;
+}
+
+/** One piece of a segment, from fromMs to toMs: the same status, its own times and length. */
+function piece(segment: UptimeSegmentPoint, fromMs: number, toMs: number, status: UptimeStatus = segment.status): UptimeSegmentPoint {
+  return { ...segment, status, from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString(), duration_seconds: (toMs - fromMs) / 1000 };
+}
+
+/**
+ * Where the bar says No signal while the board had no power (a power cut it reported, with when it went and
+ * when it came back), that part is "No power" (the owner, 2026-12-27: Inani's power cuts showed as No signal).
+ * Only No signal changes: running and stopped stay as measured, and so do the hours worked out from them.
+ */
+export function markNoPower(
+  segments: UptimeSegmentPoint[],
+  cuts: ReadonlyArray<{ from: string; to: string }> | undefined,
+): UptimeSegmentPoint[] {
+  const spans = (cuts ?? [])
+    .map((c) => ({ from: Date.parse(c.from), to: Date.parse(c.to) }))
+    .filter((c) => Number.isFinite(c.from) && Number.isFinite(c.to) && c.to > c.from)
+    .sort((a, b) => a.from - b.from);
+  if (spans.length === 0) return segments;
+  const out: UptimeSegmentPoint[] = [];
+  for (const segment of segments) {
+    const start = Date.parse(segment.from);
+    const end = Date.parse(segment.to);
+    const inside = spans.filter((c) => c.from < end && c.to > start);
+    if (normalizeMachineStatus(segment.status) !== 'no_signal' || inside.length === 0) {
+      out.push(segment);
+      continue;
+    }
+    let cursor = start;
+    for (const c of inside) {
+      const from = Math.max(c.from, cursor);
+      const to = Math.min(c.to, end);
+      if (to <= from) continue;
+      if (from > cursor) out.push(piece(segment, cursor, from));
+      out.push(piece(segment, from, to, 'no_power'));
+      cursor = to;
+    }
+    if (cursor < end) out.push(piece(segment, cursor, end));
+  }
+  return out;
 }
 
 export interface SegmentDetail {
@@ -257,7 +304,7 @@ export function UptimeTimeSeriesChart({
     return <p className="py-8 text-center text-sm text-muted">{t('No uptime data available')}</p>;
   }
 
-  const filled = normalizeTimelineSegments(segments, windowTo);
+  const filled = markNoPower(normalizeTimelineSegments(segments, windowTo), powerCuts);
   const liveEnd = isLiveWindowEnd(windowTo);
   const axisStart = formatDateTime(windowFrom, locale);
   const axisEnd = liveEnd ? t('Now') : formatDateTime(windowTo, locale);

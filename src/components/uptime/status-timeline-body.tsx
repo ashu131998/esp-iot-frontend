@@ -2,7 +2,7 @@
 
 import { useSuspenseQuery, useQuery } from '@tanstack/react-query';
 
-import { UptimeTimeSeriesChart, type SegmentDetail } from '@/components/charts/metric-chart';
+import { UptimeTimeSeriesChart, type SegmentDetail, type UptimeSegmentPoint } from '@/components/charts/metric-chart';
 import { AppLink } from '@/components/ui/app-link';
 import { MachineStatusBadge } from '@/components/ui/badge';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -24,6 +24,17 @@ const STATUS_TIMELINE_REFRESH_MS = 30_000;
 const UPTIME_DETAIL_HOURS = 2;
 /** Same bar height for 24h overview and 2h detail strips. */
 const STATUS_TIMELINE_CHART_HEIGHT = 36;
+
+/** A stretch's details on hover: a no-power stretch has none (no stop reason, no setting: the board was off). */
+export function segmentDetailsOf(
+  segment: UptimeSegmentPoint,
+  reports: DowntimeReport[],
+  selection: ConfigSelection | undefined,
+  t: Translate,
+  locale: Locale,
+): SegmentDetail[] {
+  return segment.status === 'no_power' ? [] : buildSegmentDetails({ ...segment, status: segment.status }, reports, selection, t, locale);
+}
 
 function buildSegmentDetails(
   segment: UptimeSegment,
@@ -155,6 +166,10 @@ export function StatusTimelineBody({ factoryId }: { factoryId: string }) {
             <span className="inline-block h-3 w-3 rounded-sm bg-gray-300" />
             {t('No signal')}
           </span>
+          <span className="flex items-center gap-2" data-legend="no-power">
+            <span className="inline-block h-3 w-3 rounded-sm bg-slate-500" />
+            {t('No power')}
+          </span>
           <span className="flex items-center gap-2">
             <span className="inline-block h-3 w-3 rounded-sm border border-slate-300 bg-white" />
             {t('No data')}
@@ -217,7 +232,7 @@ export function StatusTimelineBody({ factoryId }: { factoryId: string }) {
               windowTo={overviewTo}
               windowLabel={timelineWindowLabel}
               height={STATUS_TIMELINE_CHART_HEIGHT}
-              segmentDetails={(segment) => buildSegmentDetails(segment, machineReports, selection, t, locale)}
+              segmentDetails={(segment) => segmentDetailsOf(segment, machineReports, selection, t, locale)}
               powerCuts={m.power_cuts}
             />
             <p className="mb-1 mt-4 text-xs font-medium text-muted">
@@ -229,7 +244,7 @@ export function StatusTimelineBody({ factoryId }: { factoryId: string }) {
               windowTo={detailTo}
               windowLabel={detailLabel}
               height={STATUS_TIMELINE_CHART_HEIGHT}
-              segmentDetails={(segment) => buildSegmentDetails(segment, machineReports, selection, t, locale)}
+              segmentDetails={(segment) => segmentDetailsOf(segment, machineReports, selection, t, locale)}
               powerCuts={m.power_cuts}
             />
           </Card>

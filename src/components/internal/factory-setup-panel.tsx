@@ -5,6 +5,7 @@ import { useState } from 'react';
 
 import { AddNodeModal } from '@/components/internal/add-node-modal';
 import { AppLink } from '@/components/ui/app-link';
+import { MachineTypeSelect } from '@/components/internal/board-machine-fields';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Field, Input, Select } from '@/components/ui/input';
@@ -324,10 +325,7 @@ export function FactorySetupPanel({ factoryId }: { factoryId: string }) {
             />
           </Field>
           <Field label="Type">
-            <Input
-              value={machineForm.type}
-              onChange={(e) => setMachineForm({ ...machineForm, type: e.target.value })}
-            />
+            <MachineTypeSelect value={machineForm.type} onChange={(type) => setMachineForm({ ...machineForm, type })} />
           </Field>
           <UnitFields
             rotations={machineForm.rotations_per_unit}

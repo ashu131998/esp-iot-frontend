@@ -3,6 +3,7 @@
  * (stored by the consumer; fields added over firmware versions, so any may be missing).
  */
 
+import type { BoardMachine } from '@/lib/machine-kinds';
 import { format } from 'date-fns';
 
 import type { BoardSettings } from '@/lib/board-settings';
@@ -90,6 +91,8 @@ export interface AdminBoard {
   /** The firmware update last offered to it from here (null: none, or withdrawn). */
   ota_version: string | null;
   ota_requested_at: string | null;
+  /** The machines its inputs measure where it is now (2026-12-28); left out by a server from before. */
+  machines?: BoardMachine[];
   /** From the broker: connected now, and with which login (null: broker unknown / never connected). */
   online: boolean | null;
   login: 'own' | 'shared' | null;

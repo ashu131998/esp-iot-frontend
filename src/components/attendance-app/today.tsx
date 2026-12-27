@@ -369,7 +369,7 @@ function TodayTable({ rows, status, day, shifts, base, listKey }: {
                   <div className="flex flex-wrap items-center gap-1">
                     <LateMark minutes={lateOf(row)} />
                     <MarkBadges marks={marks} />
-                    <PresenceMarks checks={row.checks} day={day} />
+                    <PresenceMarks checks={row.checks} day={day} penalty={row.penalty_min} />
                   </div>
                 )}
               </TD>
@@ -408,8 +408,8 @@ function WorkerToday({ row, day, shifts, href }: { row: TodayRow; day: string; s
           <DetailsLine worker={row} shifts={shifts} today />
           <LateMark minutes={lateOf(row)} className="mt-1" />
           <MarkBadges marks={row.status === 'exit_missing' ? row.marks.filter((m) => m !== 'exit_missing') : row.marks} className="mt-1" />
-          {/* their presence punches today: made, not present (red), due now. Shown only: the hours beside are entries and exits */}
-          <PresenceMarks checks={row.checks} day={day} className="mt-1" />
+          {/* their presence punches today: made, not present (red), due now, and the penalty. Shown only: the hours beside are entries and exits */}
+          <PresenceMarks checks={row.checks} day={day} penalty={row.penalty_min} className="mt-1" />
         </div>
         {row.status !== 'not_come' && <span className="shrink-0 text-base font-semibold tabular-nums text-foreground">{hoursText(row.minutes, t)}</span>}
         <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" aria-hidden="true" />

@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { LoadProblem, MonthFilter, failureWords } from '@/components/attendance-app/parts';
 import { MonthSkeleton } from '@/components/attendance-app/skeletons';
 import { useTeam } from '@/components/attendance-app/team-context';
+import { PenaltyCell } from '@/components/attendance-app/worker-month';
 import { AppLink } from '@/components/ui/app-link';
 import { Button } from '@/components/ui/button';
 import { ScrollTable } from '@/components/ui/load-more';
@@ -14,8 +15,8 @@ import { ListEmpty, ListGroup, NumberTile, NumberTiles } from '@/components/ui/s
 import { TBody, TD, TH, THead, TR } from '@/components/ui/table';
 import { api } from '@/lib/api';
 import {
-  attendanceKeys, monthCsvName, monthCsvRows, monthName, monthOfChoice, retryAttendance, totalHoursText, type MonthChoice, type MonthRow,
-  type MonthSheet,
+  attendanceKeys, hasPenalties, monthCsvHeaders, monthCsvName, monthCsvRows, monthName, monthOfChoice, penaltyText, retryAttendance, totalHoursText,
+  type MonthChoice, type MonthRow, type MonthSheet,
 } from '@/lib/attendance';
 import { workerHref } from '@/lib/attendance-app';
 import { buildCsv, downloadCsv } from '@/lib/export-csv';
@@ -28,7 +29,9 @@ import { cn } from '@/lib/utils';
 /**
  * The month's sheet (the Team app's fourth tab): pick a month, then one row per worker with the days they were
  * present and their hours, and the totals. A worker whose month has days that are not whole (an exit or an entry
- * missing) says so: those days are left out of the hours until someone completes them under To fix.
+ * missing) says so: those days are left out of the hours until someone completes them under To fix. The penalty of
+ * presence punches made late or missed stands in a column of its own (the owner, 2026-12-28): it is not taken from the
+ * hours, and what it means for the pay is the factory's to decide.
  *
  * Download makes a file of the same sheet. It is built from the answer of the download call alone, which is the
  * call the audit log records, so the file is the screen, figure for figure.
@@ -53,8 +56,7 @@ export function TeamMonth() {
   const download = useMutation({
     mutationFn: () => api.attendanceMonthDownload(factoryId, month),
     onSuccess: (sheet) => {
-      const headers = [t('Employee code'), t('Name'), t('Days present'), t('Hours'), t('Minutes'), t('Days not complete')];
-      downloadCsv(buildCsv(headers, monthCsvRows(sheet, t('Total'))), monthCsvName(factoryId, sheet.month));
+      downloadCsv(buildCsv(monthCsvHeaders(sheet, t), monthCsvRows(sheet, t('Total'))), monthCsvName(factoryId, sheet.month));
     },
   });
   const data = query.data;
@@ -106,6 +108,7 @@ export function TeamMonth() {
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold text-foreground">{t('Total')}</p>
                   <p className="text-sm text-muted">{tn(data.totals.days_present, '{count} day present', '{count} days present')}</p>
+                  <PenaltyLine minutes={data.totals.penalty_min} />
                 </div>
                 <span className="shrink-0 pr-7 text-base font-semibold tabular-nums text-foreground">{totalHoursText(data.totals, t)}</span>
               </div>
@@ -120,10 +123,13 @@ export function TeamMonth() {
 
 /**
  * The month's sheet on a computer, as the dashboard's lists are there: a worker a line (their name opens their
- * month) with their days present, the days not whole (left out of the hours) and their hours; the total last.
+ * month) with their days present, the days not whole (left out of the hours), their hours and, where the factory has
+ * presence punches, the penalty beside them; the total last.
  */
 function MonthTable({ sheet, base }: { sheet: MonthSheet; base: string }) {
   const { t, locale } = useT();
+  const penalties = hasPenalties(sheet);
+  const last = 'pr-4 sm:pr-5';   // the last column keeps the table's edge
   const notWhole = (count: number) => (count > 0
     ? <span className="font-medium text-red-600">{formatInt(count, locale)}</span>
     : <span className="text-muted">—</span>);
@@ -134,7 +140,8 @@ function MonthTable({ sheet, base }: { sheet: MonthSheet; base: string }) {
           <TH className="pl-4 sm:pl-5">{t('Worker')}</TH>
           <TH className="text-right">{t('Days present')}</TH>
           <TH className="text-right">{t('Days not complete')}</TH>
-          <TH className="pr-4 text-right sm:pr-5">{t('Hours')}</TH>
+          <TH className={cn('text-right', !penalties && last)}>{t('Hours')}</TH>
+          {penalties && <TH className={cn('text-right', last)}>{t('Penalty')}</TH>}
         </tr>
       </THead>
       <TBody>
@@ -147,21 +154,30 @@ function MonthTable({ sheet, base }: { sheet: MonthSheet; base: string }) {
             </TD>
             <TD className="text-right tabular-nums">{formatInt(row.days_present, locale)}</TD>
             <TD className="text-right tabular-nums">{notWhole(row.incomplete_days)}</TD>
-            <TD className="whitespace-nowrap pr-4 text-right font-semibold tabular-nums text-foreground sm:pr-5">{totalHoursText(row, t)}</TD>
+            <TD className={cn('whitespace-nowrap text-right font-semibold tabular-nums text-foreground', !penalties && last)}>{totalHoursText(row, t)}</TD>
+            {penalties && <PenaltyCell minutes={row.penalty_min} className={last} />}
           </TR>
         ))}
         <tr className="bg-slate-50 font-semibold text-foreground" data-total>
           <TD className="pl-4 sm:pl-5">{t('Total')}</TD>
           <TD className="text-right tabular-nums">{formatInt(sheet.totals.days_present, locale)}</TD>
           <TD className="text-right tabular-nums">{notWhole(sheet.totals.incomplete_days)}</TD>
-          <TD className="whitespace-nowrap pr-4 text-right tabular-nums sm:pr-5">{totalHoursText(sheet.totals, t)}</TD>
+          <TD className={cn('whitespace-nowrap text-right tabular-nums', !penalties && last)}>{totalHoursText(sheet.totals, t)}</TD>
+          {penalties && <PenaltyCell minutes={sheet.totals.penalty_min} className={last} />}
         </tr>
       </TBody>
     </ScrollTable>
   );
 }
 
-/** A worker's row of the month: days present, hours, and how many days are not whole; opens their month. */
+/** The penalty in a phone's row: a line of its own, so that a long line before it never cuts it off. Nothing when there is none. */
+function PenaltyLine({ minutes }: { minutes: number | undefined }) {
+  const { t } = useT();
+  if ((minutes ?? 0) <= 0) return null;
+  return <p className="text-sm font-medium text-amber-800" data-penalty={minutes}>{t('{time} penalty', { time: penaltyText(minutes, t) })}</p>;
+}
+
+/** A worker's row of the month: days present, hours, how many days are not whole and the penalty; opens their month. */
 function SheetRow({ row, href }: { row: MonthRow; href: string }) {
   const { t, tn } = useT();
   return (
@@ -176,6 +192,7 @@ function SheetRow({ row, href }: { row: MonthRow; href: string }) {
           {row.incomplete_days > 0 && <span className="font-medium text-red-600"> · {tn(row.incomplete_days, '{count} day not complete', '{count} days not complete')}</span>}
           {row.status !== 'active' && <span> · {t('Left the factory')}</span>}
         </p>
+        <PenaltyLine minutes={row.penalty_min} />
       </div>
       <span className="shrink-0 text-base font-semibold tabular-nums text-foreground">{totalHoursText(row, t)}</span>
       <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" aria-hidden="true" />

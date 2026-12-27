@@ -110,6 +110,19 @@ describe('the presence punches card', () => {
     expect(windowOf(html)).toContain('the message at 1:30 pm, and a touch from 1:30 pm to 2:15 pm counts');
   });
 
+  it('after it closes: still counted, late, once every terminal runs 2.11.2; until then a touch is an exit, and it says so (the owner, 2026-12-28)', () => {
+    const waiting = (html: string) => textOf(/<p class="[^"]*" data-presence-late-waiting="true">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? '');
+    const ready = card(checks({ late_ready: true, terminals: [{ board_id: 'revb-371f98', fw: '2.11.2-base', knows: true, opens_early: true, in_step: true }] }));
+    expect(windowOf(ready)).toBe('No message. For one due at 2:00 pm, a touch from 1:58 pm to 2:15 pm counts. After 2:15 pm it still counts, late, with a penalty from 2:00 pm.');
+    expect(waiting(ready)).toBe('');
+    const old = card(checks({ late_ready: false }));
+    expect(windowOf(old)).toBe('No message. For one due at 2:00 pm, a touch from 1:58 pm to 2:15 pm counts.');
+    expect(waiting(old)).toBe('After 2:15 pm a touch is an exit until every terminal runs firmware 2.11.2; from then on it still counts, late, with a penalty.');
+    expect(waiting(card(checks({ late_ready: false, terminals: [] })))).toBe('');    // no terminal: that is said already
+    expect(waiting(card(checks()))).toBe('');                                          // a server from before it
+    expect(textOf(ready)).toContain('with a penalty, counted from when it was due until they touch the terminal again; hours never change.');
+  });
+
   it('a server from before the reminder had minutes: its message on reads as 15 minutes before', () => {
     expect(remindOf(card(checks({ alert: true }))).find((r) => r[2])).toEqual([15, '15 min before', true, false]);
     expect(remindOf(card(checks({ alert: false }))).find((r) => r[2])).toEqual([0, 'Off', true, false]);

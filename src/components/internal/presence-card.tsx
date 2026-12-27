@@ -65,7 +65,7 @@ function PresenceForm({ factoryId, data }: { factoryId: string; data: PresenceCh
     <Card>
       <CardHeader
         title="Presence punches"
-        description="On for every factory unless switched off here: a worker who is in is asked every few hours of their shift (half the shift, unless the factory sets their own in the Team app) to touch the attendance terminal, to show they are present. One they miss is shown in the Team app; hours never change."
+        description="On for every factory unless switched off here: a worker who is in is asked every few hours of their shift (half the shift, unless the factory sets their own in the Team app) to touch the attendance terminal, to show they are present. One they miss or make late is shown in the Team app with a penalty, counted from when it was due until they touch the terminal again; hours never change."
         action={<PresenceState data={data} />}
       />
       <div className="space-y-4" data-presence-card={data.minutes}>
@@ -111,7 +111,13 @@ function PresenceForm({ factoryId, data }: { factoryId: string; data: PresenceCh
               {remind > 0
                 ? `The punch opens when the reminder goes. For one due at ${example.due}: the message at ${example.opens}, and a touch from ${example.opens} to ${example.closes} counts.`
                 : `No message. For one due at ${example.due}, a touch from ${example.opens} to ${example.closes} counts.`}
+              {data.late_ready === true && ` After ${example.closes} it still counts, late, with a penalty from ${example.due}.`}
             </p>
+            {data.late_ready === false && data.terminals.length > 0 && (
+              <p className="mt-1 text-sm text-amber-700" data-presence-late-waiting>
+                After {example.closes} a touch is an exit until every terminal runs firmware 2.11.2; from then on it still counts, late, with a penalty.
+              </p>
+            )}
             {remind > 0 && (
               <p className="mt-1 text-sm text-muted">
                 Needs the template <code>{data.whatsapp.template}</code> approved in the WhatsApp account. Each message is paid for.

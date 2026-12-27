@@ -1,3 +1,4 @@
+import type { ClaimMachine, MachineKind } from '@/lib/machine-kinds';
 import type { AdminBoard, BoardBeat, BrokerLogins } from '@/lib/board-status';
 import type { Capacity } from '@/lib/capacity';
 import type { FirmwareRelease, ReleaseSignature } from '@/lib/firmware';
@@ -1349,12 +1350,16 @@ export const api = {
    * server picks its line (the one its machines are on, else the factory's first).
    * A rescue box: its factory alone (it gets the factory's signed WiFi list and a PIN).
    */
+  /** The kinds of machine a board can be put on (query-api machine-kinds.js). */
+  adminMachineKinds: (options?: ApiRequestOptions) => request<{ kinds: MachineKind[] }>('/v1/admin/machine-kinds', options),
+
   adminBoardClaim: (
     boardId: string,
-    body: { factory_id: string; settings?: BoardSettings },
+    // `machine`: the one it is put on (null: on none yet); left out for what is on none (a camera, a rescue box, the gate's terminal)
+    body: { factory_id: string; settings?: BoardSettings; machine?: ClaimMachine },
     options?: ApiRequestOptions,
   ) =>
-    request<{ ok: boolean; cfg_version: number; factory_id: string; line_id: string }>(
+    request<{ ok: boolean; cfg_version: number; factory_id: string; line_id: string; machine?: { machine_id: string; name: string; created: boolean } }>(
       `/v1/admin/boards/${encodeURIComponent(boardId)}/claim`,
       { method: 'POST', body: JSON.stringify(body), ...options },
     ),

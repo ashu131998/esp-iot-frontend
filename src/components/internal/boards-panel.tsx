@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Field, Input, Select } from '@/components/ui/input';
+import { BoardMachineFields, useMachineKinds } from '@/components/internal/board-machine-fields';
 import { FactoryPicker } from '@/components/internal/factory-picker';
 import { Modal } from '@/components/ui/modal';
 import { TableSkeleton } from '@/components/ui/page-skeletons';
@@ -26,6 +27,7 @@ import {
   SHARED_CLIENT_KIND, batteryClock, boxWifi, firmware, isCamera, isRescueBox, isTerminal, loginStatus, onboarded, queue, restrictionPlan, serviceLoginStatus,
   selfTest, serviceName, supply, timeSource, wifi, type AdminBoard, type BrokerLogins,
 } from '@/lib/board-status';
+import { NO_PICK, boardsOnMachines, choiceProblem, claimMachine, machineChoice, type MachinePick, type PickFrom } from '@/lib/machine-kinds';
 import { installsRemoteUpdates, targetLabel, boardTargetOf, updateStatus, versionsFor } from '@/lib/firmware';
 import { formatDate } from '@/lib/utils';
 
@@ -164,12 +166,12 @@ function BoardSensorsDialog({ board, onClose }: { board: AdminBoard; onClose: ()
 }
 
 /**
- * Claim a new board (or move one): its factory and settings; it gets its own login with them. Nobody
- * picks its line: the server puts it on the line its machines are on (else the factory's first).
+ * Claim a new board (or move one): its factory, the machine it is for and its settings; it gets its own login with
+ * them. Nobody picks its line: the server puts it on its machine's (else the factory's first).
  */
-function ClaimDialog({ board, onClose }: { board: AdminBoard; onClose: () => void }) {
+function ClaimDialog({ board, boards, onClose }: { board: AdminBoard; boards: AdminBoard[]; onClose: () => void }) {
   if (isRescueBox(board)) return <ClaimBoxDialog box={board} onClose={onClose} />;
-  return <ClaimBoardDialog board={board} onClose={onClose} />;
+  return <ClaimBoardDialog board={board} boards={boards} onClose={onClose} />;
 }
 
 /**
@@ -210,7 +212,7 @@ function ClaimBoxDialog({ box, onClose }: { box: AdminBoard; onClose: () => void
   );
 }
 
-function ClaimBoardDialog({ board, onClose }: { board: AdminBoard; onClose: () => void }) {
+export function ClaimBoardDialog({ board, boards, onClose }: { board: AdminBoard; boards: AdminBoard[]; onClose: () => void }) {
   const queryClient = useQueryClient();
   const unclaimed = board.factory_id === UNCLAIMED;
   const camera = isCamera(board);
@@ -219,14 +221,34 @@ function ClaimBoardDialog({ board, onClose }: { board: AdminBoard; onClose: () =
   const [factoryId, setFactoryId] = useState(unclaimed ? '' : (board.factory_id ?? ''));
   const [draft, setDraft] = useState<BoardSettings>(() => board.settings ?? (terminal ? terminalBoardSettings() : defaultBoardSettings()));
   const factoriesQuery = useQuery({ queryKey: ['admin-factories'], queryFn: ({ signal }) => api.adminFactories({ signal }) });
+  // which machine it is for: asked of a board that measures one. A server from before the question knows no kinds, and
+  // the board is claimed as it was then.
+  const [pick, setPick] = useState<MachinePick>(NO_PICK);
+  const kindsQuery = useMachineKinds(!camera && !terminal);
+  const asks = !camera && !terminal && !kindsQuery.isError;
+  const machinesQuery = useQuery({
+    queryKey: ['factory-machines', factoryId],
+    queryFn: ({ signal }) => api.machines(factoryId, undefined, { signal }),
+    enabled: asks && Boolean(factoryId),
+  });
+  const from: PickFrom = {
+    kinds: kindsQuery.data?.kinds ?? [],
+    machines: machinesQuery.data?.machines ?? [],
+    boardsOn: boardsOnMachines(boards, factoryId, board.board_id),
+    inputs: draft.channels,
+    now: factoryId === board.factory_id ? board.machines ?? [] : [],
+  };
+  const choice = machineChoice(pick, from);
+  const answered = !asks || (kindsQuery.isSuccess && machinesQuery.isSuccess && choiceProblem(choice, from) === null);
   const claim = useMutation({
-    mutationFn: () => api.adminBoardClaim(board.board_id, { factory_id: factoryId, settings: draft }),
+    mutationFn: () => api.adminBoardClaim(board.board_id, { factory_id: factoryId, settings: draft, ...(asks ? { machine: claimMachine(choice) } : {}) }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: BOARDS_KEY });
+      queryClient.invalidateQueries({ queryKey: ['factory-machines', factoryId] });
       onClose();
     },
   });
-  const ready = Boolean(factoryId) && (camera || settingsProblems(draft, { terminal }).length === 0);
+  const ready = Boolean(factoryId) && (camera || settingsProblems(draft, { terminal }).length === 0) && answered;
   return (
     <Modal
       open
@@ -234,12 +256,26 @@ function ClaimBoardDialog({ board, onClose }: { board: AdminBoard; onClose: () =
       title={`${unclaimed ? 'Claim' : 'Move'} · ${board.board_id}`}
       description={camera
         ? 'The camera gets its factory and a login of its own, all at once. It shows on the factory\'s Cameras page.'
-        : 'The board gets its factory, these settings and a login of its own (firmware 2.1+), all at once.'}
+        : asks
+          ? 'The board gets its factory, its machine, these settings and a login of its own (firmware 2.1+), all at once.'
+          : 'The board gets its factory, these settings and a login of its own (firmware 2.1+), all at once.'}
       className="max-w-3xl"
     >
       <div className="mb-4 max-w-xl">
-        <FactoryPicker factories={factoriesQuery.data?.factories ?? []} value={factoryId} onChange={setFactoryId} skip={[UNCLAIMED]} />
+        <FactoryPicker
+          factories={factoriesQuery.data?.factories ?? []}
+          value={factoryId}
+          onChange={(id) => {
+            setFactoryId(id);
+            setPick((p) => ({ ...NO_PICK, kind: p.kind }));   // another factory's machines; the kind stays as said
+          }}
+          skip={[UNCLAIMED]}
+        />
       </div>
+      {asks && factoryId && kindsQuery.isSuccess && machinesQuery.isSuccess && (
+        <BoardMachineFields choice={choice} from={from} onPick={(patch) => setPick((p) => ({ ...p, ...patch }))} />
+      )}
+      {asks && factoryId && machinesQuery.isError && <p className="mb-4 text-xs text-red-700">Could not load the factory&apos;s machines. Close this and try again.</p>}
       {camera ? (
         <p className="rounded-md bg-violet-50 p-3 text-xs text-violet-900">
           A camera has no sensor channels to set. After the claim, switch the Cameras page on for the factory (Pages &amp;
@@ -521,6 +557,11 @@ export function BoardsPanel() {
                     {b.factory_id === UNCLAIMED
                       ? <Badge className="bg-blue-50 text-blue-700">New — not claimed</Badge>
                       : `${b.factory_id ?? '—'} / ${b.line_id ?? '—'}`}
+                    {(b.machines ?? []).map((m) => (
+                      <span key={m.machine_id} className="block whitespace-nowrap font-medium text-foreground" data-board-on={m.machine_id}>
+                        {m.name} <span className="font-normal text-muted">· {m.slots.join(', ')}</span>
+                      </span>
+                    ))}
                   </TD>
                   <TD className="whitespace-nowrap text-xs">{onboarded(b.onboarded_at)}</TD>
                   <TD>
@@ -595,7 +636,7 @@ export function BoardsPanel() {
       {editing && <BoardSensorsDialog board={editing} onClose={() => setEditing(null)} />}
       {loginFor && <LoginConfirm board={loginFor} onClose={() => setLoginFor(null)} />}
       {updating && <UpdateDialog board={updating} onClose={() => setUpdating(null)} />}
-      {claiming && <ClaimDialog board={claiming} onClose={() => setClaiming(null)} />}
+      {claiming && <ClaimDialog board={claiming} boards={all} onClose={() => setClaiming(null)} />}
       {wifiFor && <BoardWifiSheet board={wifiFor} onClose={() => setWifiFor(null)} />}
       {liveFor && <LiveSheet scope={null} boardId={liveFor.board_id} title={`Live · ${liveFor.board_id}`} onClose={() => setLiveFor(null)} />}
     </div>

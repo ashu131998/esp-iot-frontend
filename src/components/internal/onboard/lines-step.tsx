@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { CardHeader } from '@/components/ui/card';
 import { Field, Input, Select } from '@/components/ui/input';
 import { PHONE_HIDDEN, Table, TBody, TD, TH, THead, TR } from '@/components/ui/table';
+import { MachineTypeSelect } from '@/components/internal/board-machine-fields';
 import { PlantPick } from '@/components/internal/onboard/plants-step';
 import {
   bulkMachines, lineProblems, machineProblems, newLine, newMachine, suggestFactoryId, type LineDraft, type MachineDraft, type PlantDraft,
@@ -121,7 +122,7 @@ export function LinesStep({
               </Select>
             </Field>
             <Field label="Type">
-              <Input value={run.type} placeholder="rapier" onChange={(e) => setRun({ ...run, type: e.target.value })} />
+              <MachineTypeSelect value={run.type} onChange={(type) => setRun({ ...run, type })} label="Type of the machines to add" />
             </Field>
             <Field label="Units / hour">
               <Input inputMode="decimal" value={run.target_units_per_hour} placeholder="12" onChange={(e) => setRun({ ...run, target_units_per_hour: e.target.value })} />
@@ -184,7 +185,7 @@ export function LinesStep({
                           {lines.map((l, j) => <option key={l.key} value={l.key}>{lineName(l, j)}</option>)}
                         </Select>
                       </TD>
-                      <TD className={PHONE_HIDDEN}><Input aria-label="Type" value={m.type} onChange={(e) => setMachine(m.key, { type: e.target.value })} /></TD>
+                      <TD className={PHONE_HIDDEN}><MachineTypeSelect value={m.type} onChange={(type) => setMachine(m.key, { type })} label={`Type of ${m.name.trim() || 'the machine'}`} /></TD>
                       <TD className={PHONE_HIDDEN}><Input aria-label="Units per hour" inputMode="decimal" value={m.target_units_per_hour} onChange={(e) => setMachine(m.key, { target_units_per_hour: e.target.value })} /></TD>
                       <TD className={PHONE_HIDDEN}><Input aria-label="Cycle seconds" inputMode="decimal" value={m.target_cycle_time_sec} onChange={(e) => setMachine(m.key, { target_cycle_time_sec: e.target.value })} /></TD>
                       <TD className={PHONE_HIDDEN}><Input aria-label="Volts" inputMode="decimal" value={m.voltage_v} placeholder="230" onChange={(e) => setMachine(m.key, { voltage_v: e.target.value })} /></TD>

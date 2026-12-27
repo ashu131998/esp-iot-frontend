@@ -6,6 +6,7 @@ import { useState } from 'react';
 
 import { failureWords } from '@/components/attendance-app/parts';
 import { useTeam } from '@/components/attendance-app/team-context';
+import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/input';
 import { api } from '@/lib/api';
 import {
@@ -24,8 +25,9 @@ import { cn } from '@/lib/utils';
  * worker: how often ("punch alert in: every 1 hour, every 2 hour, ... every (shift duration/2) hour").
  *
  * A missed one is shown, never counted ("only shown that employee was not present at that time"): no hours and no
- * count on these screens changes with it. Whether a factory has presence punches at all is our staff's to switch
- * on; where it has none, nothing here is drawn.
+ * count on these screens changes with it. One made late or missed has a penalty (the owner, 2026-12-28), written
+ * beside the hours. Whether a factory has presence punches at all is our staff's to switch on; where it has none,
+ * nothing here is drawn.
  */
 
 const CHIP = 'inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums';
@@ -38,11 +40,29 @@ function useTimeOf(day: string) {
   return (iso: string) => (onAnotherDay(iso, day) ? formatDateTime(iso, locale) : formatTime(iso, locale));
 }
 
+/** What presence punches made late or missed cost: "2 h 50 m penalty". Nothing when there is none. */
+export function PenaltyMark({ minutes, running = false }: { minutes: number | null | undefined; running?: boolean }) {
+  const { t } = useT();
+  if (!minutes || minutes <= 0) return null;
+  const time = humanMinutes(minutes, t);
+  return (
+    <span className={cn(CHIP, 'bg-amber-50 text-amber-800')} data-penalty={minutes}>
+      {running ? t('{time} penalty so far', { time }) : t('{time} penalty', { time })}
+    </span>
+  );
+}
+
 /**
  * A row's presence punches in short: a tick with how many were made, a cross with the time of each one missed
- * (their count when there are many), and "Punch due" while one is open. Nothing when there is nothing to say.
+ * (their count when there are many), "Punch due" while one is open, and what those late or missed cost in all
+ * (`penalty`, in minutes; left out where a column says it). Nothing when there is nothing to say.
  */
-export function PresenceMarks({ checks, day, className }: { checks: readonly PresencePunch[] | undefined; day: string; className?: string }) {
+export function PresenceMarks({ checks, day, penalty, className }: {
+  checks: readonly PresencePunch[] | undefined;
+  day: string;
+  penalty?: number;
+  className?: string;
+}) {
   const { t, tn, locale } = useT();
   const at = useTimeOf(day);
   const summary = presenceSummary(checks);
@@ -68,43 +88,65 @@ export function PresenceMarks({ checks, day, className }: { checks: readonly Pre
         </span>
       ))}
       {open && <span className={cn(CHIP, 'bg-amber-50 text-amber-800')} data-presence-open>{t('Punch due')}</span>}
+      <PenaltyMark minutes={penalty} />
     </span>
   );
 }
 
 /**
- * A day's presence punches in full, for the day's sheet: each with when it was due and what became of it.
- * `minutes`: how long one stays open (for "until"), where the factory still has them.
+ * A day's presence punches in full, for the day's sheet: each with when it was due, what became of it and, late or
+ * missed, its penalty. `minutes`: how long one stays open (for "until"), where the factory still has them.
+ * `onPresent`: for those who can say that the worker was present all the same, which takes the penalty away.
  */
-export function PresenceList({ checks, day, minutes }: { checks: readonly PresencePunch[] | undefined; day: string; minutes?: number }) {
+export function PresenceList({ checks, day, minutes, onPresent }: {
+  checks: readonly PresencePunch[] | undefined;
+  day: string;
+  minutes?: number;
+  onPresent?: (check: PresencePunch) => void;
+}) {
   const { t } = useT();
   const at = useTimeOf(day);
   if (!checks || checks.length === 0) return null;
+  const costly = checks.some((one) => (one.penalty_min ?? 0) > 0);
   return (
     <div data-presence-list>
       <p className="mb-2 text-sm font-semibold text-foreground">{t('Presence punches')}</p>
       <ul className="divide-y divide-gray-100 overflow-hidden rounded-xl border">
         {checks.map((one) => (
-          <li key={one.due_at} className="flex items-baseline justify-between gap-3 px-3 py-2.5 text-sm" data-presence-row={one.state}>
-            <span className="tabular-nums text-foreground">{at(one.due_at)}</span>
-            {one.state === 'made' && (
-              <span className="text-right font-medium text-emerald-700">
-                {t('Present at {time}', { time: at(one.at ?? one.due_at) })}
-                {one.uncertain && <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">{t('Time not certain')}</span>}
-                {/* missed at the gate, and an admin said they were present all the same (To fix) */}
-                {one.by_hand && <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600" data-by-hand>{t('By hand')}</span>}
-              </span>
-            )}
-            {one.state === 'missed' && <span className="text-right font-medium text-red-600">{t('Not present')}</span>}
-            {one.state === 'open' && (
-              <span className="text-right font-medium text-amber-800">
-                {minutes && minutes > 0 ? t('Punch due until {time}', { time: at(presenceCloses(one, minutes)) }) : t('Punch due')}
-              </span>
+          <li key={one.due_at} className="px-3 py-2.5 text-sm" data-presence-row={one.state}>
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="tabular-nums text-foreground">{at(one.due_at)}</span>
+              {one.state === 'made' && (
+                <span className="text-right font-medium text-emerald-700">
+                  {t('Present at {time}', { time: at(one.at ?? one.due_at) })}
+                  {one.uncertain && <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">{t('Time not certain')}</span>}
+                  {/* missed at the gate, and an admin said they were present all the same (To fix) */}
+                  {one.by_hand && <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600" data-by-hand>{t('By hand')}</span>}
+                </span>
+              )}
+              {one.state === 'missed' && <span className="text-right font-medium text-red-600">{t('Not present')}</span>}
+              {one.state === 'open' && (
+                <span className="text-right font-medium text-amber-800">
+                  {minutes && minutes > 0 ? t('Punch due until {time}', { time: at(presenceCloses(one, minutes)) }) : t('Punch due')}
+                </span>
+              )}
+            </div>
+            {(one.penalty_min ?? 0) > 0 && (
+              <div className="mt-1.5 flex flex-wrap items-center justify-end gap-2">
+                <PenaltyMark minutes={one.penalty_min} running={one.running} />
+                {onPresent && (
+                  <Button type="button" variant="ghost" size="sm" className="h-8 border" onClick={() => onPresent(one)} data-was-present={one.due_at}>{t('Was present')}</Button>
+                )}
+              </div>
             )}
           </li>
         ))}
       </ul>
-      <p className="mt-2 text-xs text-muted">{t('Shown only: a presence punch that was missed does not change the hours.')}</p>
+      <p className="mt-2 text-xs text-muted">
+        {costly
+          ? t('A penalty runs from when the punch was due until the worker touches the terminal again. It is only shown: the hours do not change.')
+          : t('Shown only: a presence punch that was missed does not change the hours.')}
+      </p>
     </div>
   );
 }
@@ -155,7 +197,7 @@ export function PunchAlertField({ worker }: { worker: TeamWorker }) {
         <option value={HALF_SHIFT}>{halfWords}</option>
       </Select>
       <p className="mt-2 text-xs text-muted">
-        {t('While they are in, the worker is asked this often to touch the terminal, to show they are present. One they miss is shown as not present; their hours do not change.')}
+        {t('While they are in, the worker is asked this often to touch the terminal, to show they are present. One they miss or make late has a penalty, shown beside their hours; the hours do not change.')}
       </p>
       {save.isSuccess && !save.isPending && <p className="mt-1 text-xs font-medium text-emerald-700" role="status" data-punch-alert-saved>{t('Saved')}</p>}
       {save.isError && <p className="mt-1 text-sm text-red-600" role="alert">{failureWords(save.error, t('Could not save it. Try again.'))}</p>}

@@ -108,6 +108,8 @@ export interface TodayRow extends WorkerDetails {
    * how much time person was delayed for their entry punch"). null or left out: on time, early, not come, not known.
    */
   late_min?: number | null;
+  /** What today's presence punches made late or missed cost them, in minutes: beside the hours, never in them. Left out as `checks` is. */
+  penalty_min?: number;
 }
 
 export interface AttendanceToday {
@@ -236,9 +238,20 @@ export interface DayRow {
   checks?: PresencePunch[];
   /** How late the day's first entry was for its shift, in whole minutes (2026-12-25); null or left out: on time, early, not known. */
   late_min?: number | null;
+  /** What the day's presence punches made late or missed cost, in minutes (2026-12-28). Left out as `checks` is. */
+  penalty_min?: number;
 }
 
-export interface Totals { days_present: number; minutes: number; incomplete_days: number }
+export interface Totals {
+  days_present: number;
+  minutes: number;
+  incomplete_days: number;
+  /**
+   * The penalty of presence punches made late or missed, in minutes (the owner, 2026-12-28), in a column of its own:
+   * never taken from `minutes`. Left out where the factory has no presence punches, and by a server from before.
+   */
+  penalty_min?: number;
+}
 
 export interface WorkerDays {
   factory_id: string;
@@ -260,9 +273,11 @@ export interface WorkerDays {
 /**
  * A presence punch (the owner, 2026-12-24: "owner wants multiple punces within shifts to determine if employees are
  * present"): a worker who is in is asked every few hours of their shift to touch the terminal, and stays in.
- *   made    they touched while it was open (`at`: when)
+ *   made    they touched while it was open (`at`: when), or after it closed: then it is `late` (firmware 2.11.2)
  *   missed  it closed with no touch: they were not present at that time. Shown, never counted: hours do not change.
  *   open    it is open now
+ * One made late or missed has a penalty (the owner, 2026-12-28: "duration after 4pm"): the minutes from when it was
+ * due until the worker touched the terminal again.
  */
 export type PresenceState = 'made' | 'missed' | 'open';
 
@@ -277,6 +292,14 @@ export interface PresencePunch {
   by_hand?: boolean;
   /** Missed, and an admin said they were not present: it stays missed, and To fix no longer lists it. */
   reviewed?: boolean;
+  /** Made after it had closed. */
+  late?: boolean;
+  /** What one made late or missed costs, in whole minutes; left out for any other, and by a server from before. */
+  penalty_min?: number;
+  /** When that ends: their next touch, the next presence punch, or the end of the shift. */
+  penalty_to?: string;
+  /** It still counts: they are in and have not touched since. */
+  running?: boolean;
 }
 
 /** A factory's presence punches as the lists carry them: the minutes a worker gets for one, and whether the terminals have taken them. */
@@ -304,6 +327,8 @@ export interface PresenceChecks {
   remind_choices?: number[];
   /** Every terminal opens a presence punch as early as its reminder (firmware 2.11.1): a reminder chosen goes. */
   remind_ready?: boolean;
+  /** Every terminal still takes a touch after one has closed, late (firmware 2.11.2); on an older one it is an exit. */
+  late_ready?: boolean;
   /** How long before it is due a presence punch opens at the terminals, in seconds. */
   early_s?: number;
   /** Whether a WhatsApp message asks for each (what a server said before the reminder had minutes). */
@@ -408,8 +433,11 @@ export interface ExitMissing extends WorkerRef { day: string; in: PunchEvent }
 export interface EntryMissing extends WorkerRef { day: string; out: PunchEvent }
 export interface UnknownPunch { punch_id: number; at: string; dir: 'in' | 'out'; device_id: string; finger: number; uncertain: boolean }
 export interface LostFinger extends WorkerRef { device_id: string; finger: number; lost_at: string | null }
-/** A presence punch the terminal recorded as missed that nobody has decided on (`day`: the day its stay began). */
-export interface CheckMissed extends WorkerRef { day: string; due_at: string }
+/**
+ * A presence punch the terminal recorded as missed that nobody has decided on (`day`: the day its stay began), with
+ * its penalty so far (left out by a server from before 2026-12-28).
+ */
+export interface CheckMissed extends WorkerRef { day: string; due_at: string; penalty_min?: number | null; running?: boolean }
 
 export interface ToFix {
   factory_id: string;
@@ -524,6 +552,11 @@ export function hoursText(minutes: number | null | undefined, t: Translate = eng
  */
 export function totalHoursText(totals: Pick<Totals, 'minutes'>, t: Translate = englishTranslator.t): string {
   return totals.minutes > 0 ? humanMinutes(totals.minutes, t) : '—';
+}
+
+/** A penalty as a column writes it: "2 h 50 m"; a dash for none. */
+export function penaltyText(minutes: number | null | undefined, t: Translate = englishTranslator.t): string {
+  return minutes && minutes > 0 ? humanMinutes(minutes, t) : '—';
 }
 
 /** Minutes as hours and minutes for a sheet's cell: 545 → "9:05". */
@@ -1222,14 +1255,31 @@ export function subscriptionEnded(error: unknown): boolean {
 /**
  * The month's sheet as the rows of its file: one per worker, as the screen lists them, then the totals. Hours are
  * written twice: as hours and minutes ("9:05") and as minutes, for adding up in a spreadsheet. Built from the
- * answer of the download call alone, so the file is the screen, figure for figure.
+ * answer of the download call alone, so the file is the screen, figure for figure. Where the factory has presence
+ * punches their penalty follows, written twice as well, in columns of its own at the end: the hours are as they were,
+ * and the columns before it stay where a factory's own spreadsheet looks for them.
  */
 export function monthCsvRows(sheet: Pick<MonthSheet, 'rows' | 'totals'>, totalLabel = 'Total'): CsvCell[][] {
+  const penalty = (one: Totals): CsvCell[] => (hasPenalties(sheet) ? [clockHours(one.penalty_min ?? 0), one.penalty_min ?? 0] : []);
   const rows: CsvCell[][] = sheet.rows.map((r) => [
-    r.employee_code ?? '', r.name, r.days_present, clockHours(r.minutes), r.minutes, r.incomplete_days,
+    r.employee_code ?? '', r.name, r.days_present, clockHours(r.minutes), r.minutes, r.incomplete_days, ...penalty(r),
   ]);
-  rows.push(['', totalLabel, sheet.totals.days_present, clockHours(sheet.totals.minutes), sheet.totals.minutes, sheet.totals.incomplete_days]);
+  const { totals } = sheet;
+  rows.push(['', totalLabel, totals.days_present, clockHours(totals.minutes), totals.minutes, totals.incomplete_days, ...penalty(totals)]);
   return rows;
+}
+
+/** The headings over monthCsvRows. */
+export function monthCsvHeaders(sheet: Pick<MonthSheet, 'totals'>, t: Translate = englishTranslator.t): string[] {
+  return [
+    t('Employee code'), t('Name'), t('Days present'), t('Hours'), t('Minutes'), t('Days not complete'),
+    ...(hasPenalties(sheet) ? [t('Penalty'), t('Penalty (minutes)')] : []),
+  ];
+}
+
+/** Whether a sheet has the column of penalties: the factory has presence punches, whether or not anybody has one. */
+export function hasPenalties(sheet: { totals: Totals }): boolean {
+  return sheet.totals.penalty_min !== undefined;
 }
 
 /** The file's name: attendance-<factory>-<month>.csv. */

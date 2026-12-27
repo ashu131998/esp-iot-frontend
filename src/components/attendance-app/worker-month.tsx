@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 
-import { AddEntrySheet, ReasonSheet } from '@/components/attendance-app/correction-sheets';
+import { AddEntrySheet, CheckReviewSheet, ReasonSheet } from '@/components/attendance-app/correction-sheets';
 import { LateMark, LoadProblem, MarkBadges, MonthFilter, lateOf } from '@/components/attendance-app/parts';
 import { PresenceList, PresenceMarks } from '@/components/attendance-app/presence';
 import { MonthSkeleton } from '@/components/attendance-app/skeletons';
@@ -21,8 +21,8 @@ import { ListEmpty, ListGroup, NumberTile, NumberTiles } from '@/components/ui/s
 import { TBody, TD, TH, THead, TR } from '@/components/ui/table';
 import { api } from '@/lib/api';
 import {
-  attendanceKeys, choiceForMonth, defaultDayIn, hoursText, monthName, monthOfChoice, onAnotherDay, retryAttendance, totalHoursText,
-  type DayRow, type MonthChoice, type PunchEvent, type Stay,
+  attendanceKeys, choiceForMonth, defaultDayIn, hasPenalties, hoursText, monthName, monthOfChoice, onAnotherDay, penaltyText, retryAttendance,
+  totalHoursText, type DayRow, type MonthChoice, type PresencePunch, type PunchEvent, type Stay,
 } from '@/lib/attendance';
 import { teamHref } from '@/lib/attendance-app';
 import { useAuth } from '@/lib/auth-context';
@@ -37,6 +37,7 @@ type Open =
   | { kind: 'add'; day: string; dir: 'in' | 'out' }
   | { kind: 'turn'; event: PunchEvent; day: string }
   | { kind: 'cancel'; event: PunchEvent; day: string }
+  | { kind: 'present'; check: PresencePunch }
   | null;
 
 /**
@@ -44,6 +45,7 @@ type Open =
  * hours), then one row per day with its entry, exit, hours and marks. A day opens to its stays, each entry and exit
  * with where it came from; the factory's admins add an entry or exit, count a punch as the other direction, or
  * cancel one there, always with a reason. Hours that are not known are a dash, and are left out of the total.
+ * The penalty of presence punches made late or missed stands beside the hours, never in them (the owner, 2026-12-28).
  *
  * For the factory's admins and its operator a second tab, Manage, has everything about the worker in place: their
  * details, a day's shift, their punch alert, their fingers (the owner, 2026-12-24: "i want manage tab in worker
@@ -120,6 +122,9 @@ export function WorkerMonth({ workerId }: { workerId: string }) {
           {data.totals.incomplete_days > 0 && (
             <NumberTile label={t('Days not complete')} value={formatInt(data.totals.incomplete_days, locale)} tone="bad" hint={t('Left out of the hours')} />
           )}
+          {(data.totals.penalty_min ?? 0) > 0 && (
+            <NumberTile label={t('Penalty')} value={penaltyText(data.totals.penalty_min, t)} tone="warn" hint={t('Not taken from the hours')} />
+          )}
         </NumberTiles>
 
         {canWriteFactory && (
@@ -132,7 +137,7 @@ export function WorkerMonth({ workerId }: { workerId: string }) {
           {days.length === 0
             ? <ListEmpty>{t('No entry or exit in this month.')}</ListEmpty>
             : computer
-              ? <DayTable days={days} month={data.month} onOpen={(day) => setOpen({ kind: 'day', day })} />
+              ? <DayTable days={days} month={data.month} penalties={hasPenalties(data)} onOpen={(day) => setOpen({ kind: 'day', day })} />
               : days.map((d) => <DayButton key={d.day} day={d} onOpen={() => setOpen({ kind: 'day', day: d.day })} />)}
         </ListGroup>
       </div>
@@ -148,6 +153,7 @@ export function WorkerMonth({ workerId }: { workerId: string }) {
           onAdd={(dir) => setOpen({ kind: 'add', day: shown.day, dir })}
           onTurn={(event) => setOpen({ kind: 'turn', event, day: shown.day })}
           onCancel={(event) => setOpen({ kind: 'cancel', event, day: shown.day })}
+          onPresent={(check) => setOpen({ kind: 'present', check })}
           onClose={() => setOpen(null)}
         />
       )}
@@ -158,6 +164,9 @@ export function WorkerMonth({ workerId }: { workerId: string }) {
         <TurnSheet event={open.event} name={worker.name} onClose={() => setOpen(null)} />
       )}
       {open?.kind === 'cancel' && <CancelSheet event={open.event} name={worker.name} onClose={() => setOpen(null)} />}
+      {open?.kind === 'present' && (
+        <CheckReviewSheet item={{ worker_id: worker.worker_id, name: worker.name, ...open.check }} present listed={false} onClose={() => setOpen(null)} />
+      )}
     </div>
   );
 }
@@ -205,7 +214,7 @@ function DayButton({ day, onOpen }: { day: DayRow; onOpen: () => void }) {
         <p className="truncate text-sm text-muted">{line}</p>
         <LateMark minutes={lateOf(day)} className="mt-1" />
         <MarkBadges marks={day.marks} className="mt-1" />
-        <PresenceMarks checks={day.checks} day={day.day} className="mt-1" />
+        <PresenceMarks checks={day.checks} day={day.day} penalty={day.penalty_min} className="mt-1" />
       </div>
       <span className="shrink-0 text-base font-semibold tabular-nums text-foreground">{hoursText(day.minutes, t)}</span>
       <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" aria-hidden="true" />
@@ -215,9 +224,10 @@ function DayButton({ day, onOpen }: { day: DayRow; onOpen: () => void }) {
 
 /**
  * The month's days on a computer, as the dashboard's lists are there: a table, newest first, a day a line with its
- * first entry, last exit, hours and marks. A line opens the day, as a row does on a phone.
+ * first entry, last exit, hours and marks, and where the factory has presence punches their penalty in a column of
+ * its own (`penalties`). A line opens the day, as a row does on a phone.
  */
-function DayTable({ days, month, onOpen }: { days: readonly DayRow[]; month: string; onOpen: (day: string) => void }) {
+function DayTable({ days, month, penalties, onOpen }: { days: readonly DayRow[]; month: string; penalties: boolean; onOpen: (day: string) => void }) {
   const { t } = useT();
   return (
     <ScrollTable rowCount={days.length} resetKey={month}>
@@ -227,19 +237,20 @@ function DayTable({ days, month, onOpen }: { days: readonly DayRow[]; month: str
           <TH>{t('Entry')}</TH>
           <TH>{t('Exit')}</TH>
           <TH className="text-right">{t('Hours')}</TH>
+          {penalties && <TH className="text-right">{t('Penalty')}</TH>}
           <TH>{t('Notes')}</TH>
           <TH className="w-10 pr-4 sm:pr-5" />
         </tr>
       </THead>
       <TBody>
-        {days.map((d) => <DayLine key={d.day} day={d} onOpen={() => onOpen(d.day)} />)}
+        {days.map((d) => <DayLine key={d.day} day={d} penalties={penalties} onOpen={() => onOpen(d.day)} />)}
       </TBody>
     </ScrollTable>
   );
 }
 
-/** One day of the table: its date (a button, for keyboards), entry, exit, hours, how late and its marks. The whole line opens it. */
-function DayLine({ day, onOpen }: { day: DayRow; onOpen: () => void }) {
+/** One day of the table: its date (a button, for keyboards), entry, exit, hours, penalty, how late and its marks. The whole line opens it. */
+function DayLine({ day, penalties, onOpen }: { day: DayRow; penalties: boolean; onOpen: () => void }) {
   const { t, locale } = useT();
   const at = useTimeOn(day.day);
   const none = <span className="text-muted">—</span>;
@@ -257,6 +268,7 @@ function DayLine({ day, onOpen }: { day: DayRow; onOpen: () => void }) {
       <TD className="whitespace-nowrap tabular-nums">{day.in_at ? at(day.in_at) : none}</TD>
       <TD className="whitespace-nowrap tabular-nums">{day.out_at ? at(day.out_at) : none}</TD>
       <TD className="whitespace-nowrap text-right font-semibold tabular-nums text-foreground">{hoursText(day.minutes, t)}</TD>
+      {penalties && <PenaltyCell minutes={day.penalty_min} />}
       <TD>
         {day.marks.length === 0 && !day.checks?.length && !lateOf(day) ? none : (
           <div className="flex flex-wrap items-center gap-1">
@@ -268,6 +280,16 @@ function DayLine({ day, onOpen }: { day: DayRow; onOpen: () => void }) {
       </TD>
       <TD className="pr-4 sm:pr-5"><ChevronRight className="h-4 w-4 text-gray-300" aria-hidden="true" /></TD>
     </TR>
+  );
+}
+
+/** A penalty in a table's own column: amber, or a dash for none. */
+export function PenaltyCell({ minutes, className }: { minutes: number | undefined; className?: string }) {
+  const { t } = useT();
+  return (
+    <TD className={cn('whitespace-nowrap text-right tabular-nums', className)}>
+      <span className={(minutes ?? 0) > 0 ? 'font-medium text-amber-800' : 'text-muted'} data-penalty-cell={minutes ?? 0}>{penaltyText(minutes, t)}</span>
+    </TD>
   );
 }
 
@@ -318,7 +340,7 @@ function StayState({ stay }: { stay: Stay }) {
 }
 
 /** A day opened: its stays, each with its entry and exit; what is missing can be added by an admin. */
-function DaySheet({ day, name, presenceMinutes, canWrite, onAdd, onTurn, onCancel, onClose }: {
+function DaySheet({ day, name, presenceMinutes, canWrite, onAdd, onTurn, onCancel, onPresent, onClose }: {
   day: DayRow;
   name: string;
   /** How long a presence punch stays open at this factory; none where it has none. */
@@ -327,6 +349,8 @@ function DaySheet({ day, name, presenceMinutes, canWrite, onAdd, onTurn, onCance
   onAdd: (dir: 'in' | 'out') => void;
   onTurn: (event: PunchEvent) => void;
   onCancel: (event: PunchEvent) => void;
+  /** They were present at a presence punch made late or missed: its penalty is taken away. */
+  onPresent: (check: PresencePunch) => void;
   onClose: () => void;
 }) {
   const { t, locale } = useT();
@@ -359,7 +383,13 @@ function DaySheet({ day, name, presenceMinutes, canWrite, onAdd, onTurn, onCance
           <span className="text-muted">{t('Hours on this day')}</span>
           <span className="text-base font-semibold tabular-nums text-foreground">{hoursText(day.minutes, t)}</span>
         </p>
-        <PresenceList checks={day.checks} day={day.day} minutes={presenceMinutes} />
+        {(day.penalty_min ?? 0) > 0 && (
+          <p className="flex items-center justify-between gap-3 px-1 text-sm" data-day-penalty={day.penalty_min}>
+            <span className="text-muted">{t('Penalty on this day')}</span>
+            <span className="text-base font-semibold tabular-nums text-amber-800">{penaltyText(day.penalty_min, t)}</span>
+          </p>
+        )}
+        <PresenceList checks={day.checks} day={day.day} minutes={presenceMinutes} onPresent={canWrite ? onPresent : undefined} />
         <div className="flex gap-2">
           {canWrite && <Button type="button" variant="secondary" className="h-11 flex-1" onClick={() => onAdd('in')}>{t('Add an entry or exit')}</Button>}
           <Button type="button" variant="ghost" className="h-11 border" onClick={onClose}>{t('Close')}</Button>

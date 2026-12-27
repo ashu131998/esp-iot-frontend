@@ -1518,6 +1518,16 @@ describe('presence punches (the owner, 2026-12-24: "multiple punces within shift
       expect(html).toMatch(/class="[^"]*text-amber-800[^"]*" data-presence-open/);
     });
 
+    it('one made late or missed: what they cost in all, once, in amber (the owner, 2026-12-28: "penalty of duration after 4pm")', () => {
+      const checks = [punch('12:00', 'missed', null, { penalty_min: 240 }), punch('16:00', 'made', '16:40', { late: true, penalty_min: 40 })];
+      const html = render(<PresenceMarks checks={checks} day={DAY} penalty={280} />);
+      expect(textOf(html)).toBe('112:00 pm4 h 40 m penalty');                     // made late is made: the tick counts it
+      expect(html).toMatch(/class="[^"]*text-amber-800[^"]*" data-penalty="280"/);
+      for (const none of [0, undefined]) expect(render(<PresenceMarks checks={checks} day={DAY} penalty={none} />)).not.toContain('data-penalty');
+      expect(textOf(render(<PresenceMarks checks={checks} day={DAY} penalty={40} />, () => {}, hi))).toMatch(/40 \S+ पेनल्टी$/);
+      expect(textOf(render(<PresenceMarks checks={checks} day={DAY} penalty={40} />, () => {}, gu, 'gu'))).toMatch(/40 \S+ પેનલ્ટી$/);
+    });
+
     it('many missed are counted, not listed: a row stays one line on a phone', () => {
       const html = render(<PresenceMarks checks={[punch('09:00', 'missed'), punch('10:00', 'missed'), punch('11:00', 'missed'), punch('12:00', 'made', '12:01')]} day={DAY} />);
       expect(marksOf(html)).toEqual({ made: '1', missed: ['Not present 3 times'], open: null });
@@ -1562,6 +1572,10 @@ describe('presence punches (the owner, 2026-12-24: "multiple punces within shift
       const draw = (data: AttendanceToday, status: TodayStatus) => render(<TodayWorkers today={data} base="/attendance" picked={status} onPick={noop} filter={NO_FILTER} onFilter={noop} />);
       const inRow = draw(withChecks, 'in');
       expect(marksOf(inRow)).toEqual({ made: '1', missed: ['Not present at 12:00 pm', 'Not present at 02:00 pm'], open: null });
+      expect(inRow).not.toContain('data-penalty');                              // a server from before penalties
+      const costly = { ...withChecks, workers: withChecks.workers.map((w, i) => ({ ...w, penalty_min: i === 0 ? 180 : 0 })) };
+      expect(textOf(draw(costly, 'in'))).toContain('02:00 pm3 h penalty');
+      expect(draw(costly, 'left')).not.toContain('data-penalty');
       const leftRow = draw(withChecks, 'left');
       expect(leftRow).not.toContain('data-presence');
       expect(textOf(leftRow)).toContain('3 h 55 m');
@@ -1598,6 +1612,27 @@ describe('presence punches (the owner, 2026-12-24: "multiple punces within shift
       expect(render(<PresenceList checks={undefined} day={DAY} />)).toBe('');
     });
 
+    it('a day\'s sheet says what each one made late or missed cost, and an admin can say they were present all the same', () => {
+      const list = [
+        punch('08:00', 'made', '08:04'), punch('12:00', 'missed', null, { penalty_min: 170, penalty_to: ist(DAY, '14:50') }),
+        punch('16:00', 'made', '16:40', { late: true, penalty_min: 40, penalty_to: ist(DAY, '16:40') }),
+        punch('19:00', 'missed', null, { penalty_min: 25, penalty_to: ist(DAY, '19:25'), running: true }),
+      ];
+      const rowsOf_ = (html: string) => [...html.matchAll(/<li class="[^"]*" data-presence-row="([a-z]+)">([\s\S]*?)<\/li>/g)].map((m) => textOf(m[2]));
+      const reader = render(<PresenceList checks={list} day={DAY} minutes={15} />);
+      expect(rowsOf_(reader)).toEqual([
+        '08:00 amPresent at 08:04 am', '12:00 pmNot present2 h 50 m penalty', '04:00 pmPresent at 04:40 pm40 m penalty', '07:00 pmNot present25 m penalty so far',
+      ]);
+      expect(textOf(reader)).toContain('A penalty runs from when the punch was due until the worker touches the terminal again. It is only shown: the hours do not change.');
+      expect(textOf(reader)).not.toContain('Shown only:');
+      expect(reader).not.toContain('<button');                                  // somebody who only reads
+      const admin = render(<PresenceList checks={list} day={DAY} minutes={15} onPresent={noop} />);
+      expect([...admin.matchAll(/data-was-present="([^"]+)"/g)].map((m) => m[1])).toEqual(['12:00', '16:00', '19:00'].map((c) => ist(DAY, c)));   // not where there is no penalty
+      const hindi = textOf(render(<PresenceList checks={list} day={DAY} minutes={15} />, () => {}, hi));
+      expect(hindi).toContain('अब तक');
+      expect(hindi).toContain('घंटे नहीं बदलते');
+    });
+
     it('missed at the gate, then said present by an admin (To fix): present, marked "By hand"', () => {
       const html = render(<PresenceList checks={[punch('12:00', 'made', null, { by_hand: true }), punch('14:00', 'missed', null, { reviewed: true })]} day={DAY} minutes={15} />);
       const rows = [...html.matchAll(/<li class="[^"]*" data-presence-row="([a-z]+)">([\s\S]*?)<\/li>/g)].map((m) => [m[1], textOf(m[2])]);
@@ -1624,7 +1659,7 @@ describe('presence punches (the owner, 2026-12-24: "multiple punces within shift
         ['', 'Every 6 hours (half the shift)', true],
       ]);
       expect(textOf(html)).toContain('Punch alert');
-      expect(textOf(html)).toContain('their hours do not change');
+      expect(textOf(html)).toContain('One they miss or make late has a penalty, shown beside their hours; the hours do not change.');
     });
 
     it('a worker\'s own hours are the ones chosen', () => {
@@ -1858,6 +1893,22 @@ describe('a worker\'s month', () => {
     expect(html).toContain('Left out of the hours');
   });
 
+  it('the penalty of presence punches stands beside the hours, which it does not change (the owner, 2026-12-28)', () => {
+    const data = month();
+    data.days = data.days.map((d, i) => ({
+      ...d, penalty_min: i === 0 ? 170 : 0, checks: i === 0 ? [{ due_at: ist(d.day, '14:00'), state: 'missed' as const, at: null, uncertain: false, penalty_min: 170 }] : [],
+    }));
+    data.totals = { ...data.totals, penalty_min: 170 };
+    const html = screen(data);
+    expect(html).toMatch(/Penalty<\/p><p[^>]*>2 h 50 m<\/p>/);
+    expect(html).toContain('Not taken from the hours');
+    expect(html).toMatch(/Hours<\/p><p[^>]*>9 h 5 m<\/p>/);                      // as without any
+    const rows = [...html.matchAll(/<button[^>]*data-day="([^"]+)">([\s\S]*?)<\/button>/g)].map((m) => [m[1], /data-penalty="(\d+)"/.exec(m[2])?.[1] ?? null]);
+    expect(Object.fromEntries(rows)).toEqual({ [`${MONTH}-02`]: '170', [`${MONTH}-03`]: null });
+    // nobody late, or a factory with no presence punches: no such figure
+    for (const penalty_min of [0, undefined]) expect(screen({ ...month(), totals: { ...month().totals, penalty_min } })).not.toContain('Penalty');
+  });
+
   it('one row per day, newest first: entry and exit, hours, marks; unknown hours are a dash', () => {
     const html = screen();
     const rows = [...html.matchAll(/<button[^>]*data-day="([0-9-]+)"[^>]*>([\s\S]*?)<\/button>/g)].map((m) => ({ day: m[1], html: m[2] }));
@@ -2073,6 +2124,31 @@ describe('To fix', () => {
     expect(only).not.toContain('Nothing to fix');
   });
 
+  it('each missed one says what it costs so far (the owner, 2026-12-28); the admin\'s word says what becomes of that', () => {
+    const missed = { worker_id: 'ashu', name: 'Ashutosh', employee_code: 'E12', role: 'operator', day: '2026-12-25' };
+    const html = screen(fix({
+      checks_missed: [
+        { ...missed, due_at: ist('2026-12-25', '14:00'), penalty_min: 65, running: true },
+        { ...missed, due_at: ist('2026-12-25', '11:00'), penalty_min: 180, running: false },
+        { ...missed, due_at: ist('2026-12-25', '08:00'), penalty_min: null, running: false },
+      ],
+      total: 7,
+    }));
+    const lines = [...html.matchAll(/data-check-missed="([^"]+)">([\s\S]*?)<\/div><\/div>/g)].map((m) => textOf(m[2]));
+    expect(lines).toEqual([
+      'AshutoshFri, 25 DecNot present at 25 Dec, 02:00 pm1 h 5 m penalty so farWas presentNot present',
+      'AshutoshFri, 25 DecNot present at 25 Dec, 11:00 am3 h penaltyWas presentNot present',
+      'AshutoshFri, 25 DecNot present at 25 Dec, 08:00 amWas presentNot present',
+    ]);
+    const item = { ...missed, due_at: ist('2026-12-25', '11:00'), penalty_min: 180 };
+    const words = (present: boolean, over = {}, listed = true) => textOf(render(<CheckReviewSheet item={{ ...item, ...over }} present={present} listed={listed} onClose={() => {}} />));
+    expect(words(true)).toContain('will show as made, by hand. Its penalty is removed. It leaves this list. Hours do not change.');
+    expect(words(false)).toContain('stays missed. Its penalty stays. It leaves this list. Hours do not change.');
+    // from a worker's day, one made late: it is made already, only its penalty goes
+    expect(words(true, { late: true, penalty_min: 40 }, false)).toContain('The presence punch at 25 Dec, 11:00 am was made late. Its penalty is removed. Hours do not change.');
+    expect(words(true, { late: true, penalty_min: 40 }, false)).not.toContain('It leaves this list');
+  });
+
   it('the admin\'s word, in a sheet: what becomes of it, and that the hours do not change', () => {
     const item = { worker_id: 'ashu', name: 'Ashutosh', employee_code: 'E12', role: 'operator', day: '2026-12-25', due_at: ist('2026-12-25', '11:00') };
     const present = render(<CheckReviewSheet item={item} present onClose={() => {}} />);
@@ -2113,6 +2189,20 @@ describe('the month\'s sheet', () => {
     expect(rows[1].html).toContain('>17 h 30 m</span>');
     expect(rows[2].html).toContain('Left the factory');
     expect(html).toMatch(/data-total="true"[\s\S]*?>Total<\/p>[\s\S]*?4 days present[\s\S]*?>23 h 30 m<\/span>/);
+  });
+
+  it('where the factory has presence punches: their penalty beside the hours, for each worker and in all', () => {
+    const data = sheet();
+    data.rows = data.rows.map((r) => ({ ...r, penalty_min: r.worker_id === 'ravi' ? 170 : 0 }));
+    data.totals = { ...data.totals, penalty_min: 170 };
+    const html = screen(data);
+    expect(html).not.toContain('>Penalty</p>');                        // said in the rows and their total: no tile of its own besides
+    const rows = [...html.matchAll(/<a [^>]*data-worker="([a-z]+)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => [m[1], textOf(m[2])]);
+    expect(rows.find(([id]) => id === 'ravi')?.[1]).toBe('RaviE-73 days present · 1 day not complete2 h 50 m penalty17 h 30 m');
+    expect(html).toMatch(/<\/p><p class="text-sm font-medium text-amber-800" data-penalty="170">/);   // its own line: a long line before it is cut short on a phone
+    expect(rows.filter(([, words]) => words.includes('penalty'))).toHaveLength(1);
+    expect(textOf(/data-total="true"[\s\S]*/.exec(html)?.[0] ?? '')).toContain('4 days present2 h 50 m penalty23 h 30 m');
+    expect(screen()).not.toContain('enalty');                          // a factory with none
   });
 
   it('each row opens that worker\'s month, the same month', () => {
@@ -2327,6 +2417,23 @@ describe('on a computer (the owner, 2026-12-24: "for laptop/desktop, make better
       expect(classOf(html, 'data-worker-tabs')).toContain('lg:max-w-sm');
     });
 
+    it('where the factory has presence punches the penalty is a column of its own, not said again in the notes', () => {
+      nav.search = '';
+      const data = month();
+      data.days = data.days.map((d) => (d.day === `${MONTH}-02`
+        ? { ...d, penalty_min: 40, checks: [{ due_at: ist(d.day, '14:00'), state: 'made' as const, at: ist(d.day, '14:40'), uncertain: false, late: true, penalty_min: 40 }] }
+        : { ...d, penalty_min: 0, checks: [] }));
+      data.totals = { ...data.totals, penalty_min: 40 };
+      const html = onComputer(() => render(<WorkerMonth workerId="ravi" />, (c) => c.setQueryData(attendanceKeys.workerDays(F, 'ravi', MONTH), data)));
+      expect(headsOf(html)).toEqual(['Day', 'Entry', 'Exit', 'Hours', 'Penalty', 'Notes', '']);
+      expect(linesOf(html, 'data-day').map((l) => l.slice(1))).toEqual([
+        ['09:00 am', '—', '—', '—', 'Exit missing', ''],
+        ['09:00 am', '06:05 pm', '9 h 5 m', '40 m', 'By hand1', ''],
+      ]);
+      expect(html).toMatch(/<span class="font-medium text-amber-800" data-penalty-cell="40">40 m<\/span>/);
+      expect(html).toMatch(/<span class="text-muted" data-penalty-cell="0">—<\/span>/);
+    });
+
     it('Notes say how late each day\'s first entry was', () => {
       nav.search = '';
       const data = month();
@@ -2366,6 +2473,25 @@ describe('on a computer (the owner, 2026-12-24: "for laptop/desktop, make better
     expect(linesOf(html, 'data-total')).toEqual([['Total', '4', '1', '23 h 30 m']]);
     expect(html).toMatch(/<tr class="[^"]*opacity-60[^"]*" data-worker="omar">/);
     expect(html).not.toContain('>Total</p>');                         // the phone's total line is not there besides
+  });
+
+  it('the month\'s sheet where the factory has presence punches: the penalty is the last column, a dash for none', () => {
+    const data = sheet();
+    data.rows = data.rows.map((r) => ({ ...r, penalty_min: r.worker_id === 'ravi' ? 170 : 0 }));
+    data.totals = { ...data.totals, penalty_min: 170 };
+    const html = onComputer(() => render(<TeamMonth />, (c) => c.setQueryData(attendanceKeys.month(F, MONTH), data)));
+    expect(headsOf(html)).toEqual(['Worker', 'Days present', 'Days not complete', 'Hours', 'Penalty']);
+    expect(linesOf(html, 'data-worker')).toEqual([
+      ['Gita', '0', '—', '—', '—'],
+      ['RaviE-7', '3', '1', '17 h 30 m', '2 h 50 m'],
+      ['OmarLeft the factory', '1', '—', '6 h', '—'],
+    ]);
+    expect(linesOf(html, 'data-total')).toEqual([['Total', '4', '1', '23 h 30 m', '2 h 50 m']]);
+    // presence punches and nobody late: the column stays, all dashes, so a month looks like the one before it
+    const none = { ...sheet(), totals: { ...sheet().totals, penalty_min: 0 } };
+    const quiet = onComputer(() => render(<TeamMonth />, (c) => c.setQueryData(attendanceKeys.month(F, MONTH), none)));
+    expect(headsOf(quiet)).toHaveLength(5);
+    expect(linesOf(quiet, 'data-total')[0].at(-1)).toBe('—');
   });
 
   it('To fix: its lists side by side, each line\'s button at its right; one list alone keeps the width', () => {

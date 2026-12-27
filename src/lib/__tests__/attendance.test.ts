@@ -11,8 +11,8 @@ import {
   LABEL_MAX, NEW_WORD, NO_ANSWER_MS, NO_FILTER, PROFILE_OPTIONS, REQUEST_POLL_MS, STATUS_ORDER, STATUS_TONE, TODAY_REFRESH_MS,
   attendanceKeys, canCancel, canRegisterFinger, choiceForMonth, clockHours, countStatuses, dayKeyAt, defaultDayIn, departmentsOf, rolesOf,
   detailsBody, detailsFormOf, detailsValid, factoryMoment, filterOn, filterWorkers, fingerCounts, fingerNumber, fingersBeingRemoved, firstStatus, presenceWindow, remindMinutes,
-  hasSimulatedTerminal, hoursText, isActive, isMonthKey, monthCsvName, monthCsvRows, monthKeyAt, monthName, monthOfChoice, newWorkerBody,
-  notComeTone, onAnotherDay, phoneNote, phoneNotes, refusalOf, registrationPhase, reminderOn, reminderReach, reminderWaits, retryAttendance,
+  hasPenalties, hasSimulatedTerminal, hoursText, isActive, isMonthKey, monthCsvHeaders, monthCsvName, monthCsvRows, monthKeyAt, monthName, monthOfChoice, newWorkerBody,
+  notComeTone, onAnotherDay, penaltyText, phoneNote, phoneNotes, refusalOf, registrationPhase, reminderOn, reminderReach, reminderWaits, retryAttendance,
   shiftBySun, shiftMark, shiftMonth, shiftsInUse, shiftsToday, statusCountTone, subscriptionEnded, todayHeadline, totalHoursText,
   validFilter, wordChoices, wordPicked, workerEditBody, type MonthSheet, type PunchReminder, type ShiftToday, type Terminal,
   type TerminalRequest, type TodayStatus,
@@ -681,6 +681,23 @@ describe('the month\'s file is the screen\'s sheet', () => {
     expect(body.reduce((sum, r) => sum + Number(r[2]), 0)).toBe(total[2]);
     expect(body.reduce((sum, r) => sum + Number(r[4]), 0)).toBe(total[4]);
     expect(body.reduce((sum, r) => sum + Number(r[5]), 0)).toBe(total[5]);
+  });
+
+  it('where the factory has presence punches: their penalty at the end, twice as the hours are; the columns before it stay where they were', () => {
+    expect(monthCsvHeaders(sheet)).toEqual(['Employee code', 'Name', 'Days present', 'Hours', 'Minutes', 'Days not complete']);
+    expect(hasPenalties(sheet)).toBe(false);
+    const withPenalty = { ...sheet, rows: sheet.rows.map((r, i) => ({ ...r, penalty_min: i === 1 ? 170 : 0 })), totals: { ...sheet.totals, penalty_min: 170 } };
+    expect(hasPenalties(withPenalty)).toBe(true);
+    expect(monthCsvHeaders(withPenalty)).toEqual([...monthCsvHeaders(sheet), 'Penalty', 'Penalty (minutes)']);
+    const rows = monthCsvRows(withPenalty);
+    expect(rows.map((r) => r.slice(0, 6))).toEqual(monthCsvRows(sheet));       // not a figure of the hours moved
+    expect(rows.map((r) => r.slice(6))).toEqual([['0:00', 0], ['2:50', 170], ['0:00', 0], ['2:50', 170]]);
+    expect(rows.every((r) => r.length === monthCsvHeaders(withPenalty).length)).toBe(true);
+    expect(monthCsvHeaders(withPenalty, makeTranslator(hi, 'hi').t).slice(6)).toEqual(['पेनल्टी', 'पेनल्टी (मिनट)']);
+  });
+
+  it('a penalty in a column: hours and minutes, or a dash for none', () => {
+    expect([penaltyText(170), penaltyText(40), penaltyText(0), penaltyText(null), penaltyText(undefined)]).toEqual(['2 h 50 m', '40 m', '—', '—', '—']);
   });
 
   it('an empty month is the totals row alone; the file is named by factory and month', () => {

@@ -5,6 +5,7 @@ import { useState } from 'react';
 
 import { AddEntrySheet, AssignPunchSheet, CheckReviewSheet, ReasonSheet } from '@/components/attendance-app/correction-sheets';
 import { LoadProblem } from '@/components/attendance-app/parts';
+import { PenaltyMark } from '@/components/attendance-app/presence';
 import { RegisterFingerSheet, type RegisterFor } from '@/components/attendance-app/register-finger';
 import { ListSkeleton } from '@/components/attendance-app/skeletons';
 import { useTeam } from '@/components/attendance-app/team-context';
@@ -104,7 +105,10 @@ export function TeamToFix() {
                     <span className="min-w-0 truncate font-medium text-foreground">{c.name}</span>
                     <span className="shrink-0 text-sm text-muted">{formatWeekdayDayMonth(dayKeyToDate(c.day), locale)}</span>
                   </p>
-                  <p className="text-sm text-red-600">{t('Not present at {time}', { time: formatDateTime(c.due_at, locale) })}</p>
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-red-600">
+                    {t('Not present at {time}', { time: formatDateTime(c.due_at, locale) })}
+                    <PenaltyMark minutes={c.penalty_min} running={c.running} />
+                  </p>
                 </div>
                 {canWriteFactory && (
                   <div className="mt-2 flex flex-wrap gap-2 lg:mt-0 lg:shrink-0">

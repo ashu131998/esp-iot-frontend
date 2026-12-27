@@ -30,7 +30,7 @@ describe('factoryFromHost: <factory>.floorbeat.in is that factory', () => {
   });
 
   it('FloorBeat\'s own addresses are never a factory', () => {
-    for (const host of ['app', 'ops', 'www', 'api', 'admin', 'superadmin', 'stage-app', 'stage-ops', 'stage-www', 'dev-app', 'dev-ops', 'dev-www', 'api-stage', 'api-dev']) {
+    for (const host of ['app', 'ops', 'www', 'api', 'boards', 'admin', 'superadmin', 'stage-app', 'stage-ops', 'stage-www', 'dev-app', 'dev-ops', 'dev-www', 'api-stage', 'api-dev']) {
       expect(factoryFromHost(`${host}.floorbeat.in`, SUFFIX)).toBeNull();
     }
   });
@@ -59,7 +59,7 @@ describe('factory IDs that can be addresses', () => {
   });
 
   it('reserved names and the environment prefixes are refused, with a reason', () => {
-    for (const id of ['admin', 'superadmin', 'app', 'ops', 'www', 'api', 'stage-mill', 'dev-mill', 'api-x', 'xn--abc']) {
+    for (const id of ['admin', 'superadmin', 'app', 'ops', 'www', 'api', 'boards', 'Boards', 'stage-mill', 'dev-mill', 'api-x', 'xn--abc']) {
       expect(isFactorySubdomain(id)).toBe(false);
       expect(factorySubdomainProblem(id)).toMatch(/kept for FloorBeat/);
     }

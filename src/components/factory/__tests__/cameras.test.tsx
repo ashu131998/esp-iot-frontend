@@ -17,7 +17,7 @@ const auth = { canWriteFactory: true, isInternalStaff: false };
 vi.mock('@/lib/auth-context', () => ({ useAuth: () => auth }));
 
 const { CamerasOverview, refreshCameras } = await import('@/components/factory/cameras-dashboard');
-const { CameraSettingsForm, ScaleForm } = await import('@/components/factory/camera-settings');
+const { CameraSettingsForm, ScaleForm, WhiteForm, WHITE_REFRESH_MS } = await import('@/components/factory/camera-settings');
 
 const F = 'mill-01';
 const CAM = 'cam-a1b2c3';
@@ -253,5 +253,70 @@ describe('a camera that measures what lies under it', () => {
     expect(notReady).toContain('First save the distance, put a thing whose length you know under the middle, and take a picture: its outline must show on the picture.');
     expect(notReady).toMatch(/<input[^>]*disabled=""/);
     expect(notReady).toMatch(/<button[^>]*disabled=""[^>]*>Set the scale<\/button>/);
+  });
+});
+
+describe('a camera\'s white (its colours), in its settings', () => {
+  const modern: Camera = { ...camera, fw: '2.12.0-cam-uxga' };
+  const SHEET = 'Put a plain white sheet of paper under the middle of the picture, in the light the camera works in, then press Fix colours.';
+
+  it('every camera\'s settings have it, whether it measures or not', () => {
+    const html = render(<CameraSettingsForm factoryId={F} camera={modern} onClose={() => {}} />);
+    expect(html).toContain('Colours of the pictures');
+    expect(html).toContain(SHEET);
+    expect(html).toMatch(/<button[^>]*>Fix colours<\/button>/);
+  });
+
+  it('automatic: what that means, Fix colours ready, nothing to go back to', () => {
+    const html = render(<WhiteForm factoryId={F} camera={modern} />);
+    expect(html).toContain('Automatic: the camera guesses the colour of the light for each picture, so pictures can come out green and differ from one to the next.');
+    expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*>Fix colours<\/button>/);
+    expect(html).not.toContain('Back to automatic');
+    // a server from before it says nothing of the white: the same
+    expect(render(<WhiteForm factoryId={F} camera={{ ...modern, white: undefined }} />)).toContain('Automatic: the camera guesses');
+  });
+
+  it('being set: which picture of how many, the button waits, and the page asks again every two seconds', () => {
+    const html = render(<WhiteForm factoryId={F} camera={{ ...modern, white: { state: 'setting', round: 2, rounds: 6, started_at: '2026-12-25T08:00:00.000Z' } }} />);
+    expect(html).toContain('Fixing the colours: picture 2 of at most 6. Leave the white sheet under the camera.');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Fixing…<\/button>/);
+    expect(html).not.toContain('Back to automatic');
+    expect(WHITE_REFRESH_MS).toBe(2000);
+  });
+
+  it('set: since when, Fix colours again, and the way back to automatic', () => {
+    const set: Camera = { ...modern, settings: { ...modern.settings, wb: [1500, 1024, 1300] }, white: { state: 'set', gains: [1500, 1024, 1300], off: 0.01, set_at: '2026-12-25T08:00:07.000Z' } };
+    const html = render(<WhiteForm factoryId={F} camera={set} />);
+    expect(html).toMatch(/Fixed on .*25 Dec.*: every picture now has true colours, the same in each\. Fix them again if the lamp is changed\./);
+    expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*>Fix colours<\/button>/);
+    expect(html).toMatch(/<button[^>]*>Back to automatic<\/button>/);
+  });
+
+  it('not set: why, and what it is on now', () => {
+    const dark = render(<WhiteForm factoryId={F} camera={{ ...modern, white: { state: 'failed', problem: 'too_dark', at: '2026-12-25T08:00:07.000Z', fixed: false } }} />);
+    expect(dark).toContain('Not fixed: the white sheet came out too dark. Give it more light and try again. It is on automatic.');
+    expect(dark).not.toContain('Back to automatic');
+    const silent: Camera = { ...modern, settings: { ...modern.settings, wb: [1500, 1024, 1300] }, white: { state: 'failed', problem: 'no_answer', at: null, fixed: true } };
+    const html = render(<WhiteForm factoryId={F} camera={silent} />);
+    expect(html).toContain('Not fixed: the camera did not answer. See that it is on and try again. It is on the colours fixed before.');
+    expect(html).toMatch(/<button[^>]*>Back to automatic<\/button>/);
+  });
+
+  it('a camera whose software is too old, or that is off: said, and Fix colours waits', () => {
+    const old = render(<WhiteForm factoryId={F} camera={camera} />);   // 2.9.6
+    expect(old).toContain('This camera&#x27;s software cannot fix its colours yet: update it first.');
+    expect(old).toMatch(/<button[^>]*disabled=""[^>]*>Fix colours<\/button>/);
+    const off = render(<WhiteForm factoryId={F} camera={{ ...modern, online: false }} />);
+    expect(off).toContain('The camera is off: its colours can be fixed when it is on.');
+    expect(off).toMatch(/<button[^>]*disabled=""[^>]*>Fix colours<\/button>/);
+    expect(off).not.toContain('cannot fix its colours yet');
+  });
+
+  it('in Hindi', () => {
+    const html = render(<WhiteForm factoryId={F} camera={modern} />, () => {}, hi);
+    expect(html).toContain('तस्वीरों के रंग');
+    expect(html).toContain('रंग ठीक करें');
+    expect(html).toContain('अपने आप: कैमरा हर तस्वीर के लिए रोशनी का रंग अंदाज़े से तय करता है');
+    expect(html).not.toContain('Fix colours');
   });
 });

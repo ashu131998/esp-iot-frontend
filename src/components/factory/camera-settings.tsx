@@ -1,15 +1,15 @@
 'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/input';
 import { Sheet } from '@/components/ui/sheet';
 import { api } from '@/lib/api';
 import {
-  MEASURED_THINGS, PICTURE_EVERY, cameraTitle, camerasQueryKey, canCalibrate, cmToMm, measureOf, measuredThingWord, mmToCm, pictureEveryWord,
-  sizeWord, type Camera, type MeasuredThing,
+  MEASURED_THINGS, PICTURE_EVERY, cameraTitle, camerasQueryKey, canCalibrate, canSetWhite, cmToMm, measureOf, measuredThingWord, mmToCm,
+  pictureEveryWord, sizeWord, whiteFixed, whiteOf, whiteWords, type Camera, type MeasuredThing,
 } from '@/lib/cameras';
 import { useFactoryRefs } from '@/lib/factory-refs-context';
 import { formatDateTime } from '@/lib/format';
@@ -19,7 +19,7 @@ import { useT } from '@/lib/i18n/context';
  * A camera's settings (the factory's admins): the machine it is at (alerts name it), whether a truck it sees raises
  * an alert, how it is mounted, how often it sends a picture; and measuring: whether it measures what lies under it,
  * what that is, the distance to it, and the scale (set once from a thing of known length). Saved in one go, but for
- * the scale, which is set on its own.
+ * the scale and the white (its colours, set once from a white sheet), each set on its own.
  */
 export function CameraSettingsSheet({ factoryId, camera, onClose }: { factoryId: string; camera: Camera; onClose: () => void }) {
   const { t } = useT();
@@ -128,6 +128,55 @@ export function CameraSettingsForm({ factoryId, camera, onClose }: { factoryId: 
         <Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button>
       </div>
       {stored.on && <ScaleForm factoryId={factoryId} camera={camera} />}
+      <WhiteForm factoryId={factoryId} camera={camera} />
+    </div>
+  );
+}
+
+/** How often the page asks how setting the white is going. */
+export const WHITE_REFRESH_MS = 2000;
+
+/**
+ * A camera's white (its colours), set once: with a white sheet under it the server gives the camera fixed colour
+ * gains, asks it for pictures and corrects the gains until the sheet is white; every picture after that has the same
+ * colours. Its own buttons: kept at once, apart from Save. While it is being set the page asks every two seconds.
+ */
+export function WhiteForm({ factoryId, camera }: { factoryId: string; camera: Camera }) {
+  const { t, locale } = useT();
+  const queryClient = useQueryClient();
+  const white = whiteOf(camera);
+  const able = canSetWhite(camera.fw);
+  const set = useMutation({
+    mutationFn: (auto: boolean) => api.setCameraWhite(factoryId, camera.board_id, auto),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: camerasQueryKey(factoryId) }),
+  });
+  const setting = white.state === 'setting';
+  useEffect(() => {
+    if (!setting) return undefined;
+    const timer = setInterval(() => { queryClient.invalidateQueries({ queryKey: camerasQueryKey(factoryId) }); }, WHITE_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [setting, queryClient, factoryId]);
+  const words = whiteWords(camera, t, (iso) => formatDateTime(iso, locale));
+  const tone = { idle: 'text-muted', busy: 'text-muted', good: 'text-emerald-700', warn: 'text-amber-700' }[words.tone];
+  const busy = setting || set.isPending;
+  return (
+    <div className="space-y-3 border-t border-gray-200 pt-4">
+      <p className="font-medium">{t('Colours of the pictures')}</p>
+      <p className={`text-xs ${tone}`}>{words.title}</p>
+      <p className="text-xs text-muted">
+        {t('Put a plain white sheet of paper under the middle of the picture, in the light the camera works in, then press Fix colours. It takes about half a minute: leave the sheet there until it says the colours are fixed.')}
+      </p>
+      {!able && <p className="text-xs text-amber-700">{t('This camera\'s software cannot fix its colours yet: update it first.')}</p>}
+      {able && !camera.online && <p className="text-xs text-amber-700">{t('The camera is off: its colours can be fixed when it is on.')}</p>}
+      {set.isError && <p className="text-red-600">{(set.error as Error).message}</p>}
+      <div className="flex gap-2">
+        <Button variant="secondary" disabled={!able || !camera.online || busy} onClick={() => set.mutate(false)}>
+          {busy ? t('Fixing…') : t('Fix colours')}
+        </Button>
+        {whiteFixed(camera) && !setting && (
+          <Button variant="ghost" disabled={set.isPending} onClick={() => set.mutate(true)}>{t('Back to automatic')}</Button>
+        )}
+      </div>
     </div>
   );
 }

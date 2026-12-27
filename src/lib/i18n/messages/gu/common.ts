@@ -8,6 +8,7 @@ export const common: Messages = {
   // Machine states — the only three a factory sees
   'Running': 'ચાલુ છે',
   'Stopped': 'બંધ છે',
+  'No power': 'વીજળી નથી',
   'No signal': 'સિગ્નલ નથી',
   'running': 'ચાલુ',
   'stopped': 'બંધ',

@@ -21,7 +21,7 @@ export const RESERVED_SUBDOMAINS: ReadonlySet<string> = new Set([
   'status', 'health', 'docs', 'help', 'support', 'blog', 'news', 'legal', 'privacy', 'terms',
   'sales', 'hello', 'billing', 'pay', 'payments', 'shop', 'store', 'partners',
   'cdn', 'static', 'assets', 'media', 'files', 'img', 'images', 'download', 'downloads',
-  'mqtt', 'broker', 'emqx', 'ota', 'firmware', 'grafana', 'metrics', 'monitor', 'monitoring',
+  'mqtt', 'broker', 'emqx', 'ota', 'firmware', 'boards', 'grafana', 'metrics', 'monitor', 'monitoring',
   'webhook', 'webhooks', 'hooks', 'push', 'alerts', 'ims', 'm', 'mobile',
   'dev', 'stage', 'staging', 'test', 'testing', 'sandbox', 'beta', 'preview', 'demo-app', 'localhost',
 ]);

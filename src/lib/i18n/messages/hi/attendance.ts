@@ -184,6 +184,13 @@ export const attendance: Messages = {
   'No finger registered': 'कोई उंगली दर्ज नहीं',
   'No mobile number': 'मोबाइल नंबर नहीं है',
   'No shift': 'कोई शिफ्ट नहीं',
+  // a worker's machine (one of the list every client has), and the WhatsApp message its stops bring
+  'No machine': 'कोई मशीन नहीं',
+  'Cutter': 'कटर',
+  'Gangsaw': 'गैंगसॉ',
+  'During their shift, WhatsApp tells them when this machine stops and when it runs again.': 'यह मशीन रुकने पर और फिर चलने पर WhatsApp इन्हें शिफ्ट के दौरान बताता है।',
+  'With no shift set, WhatsApp tells them at any hour when this machine stops and when it runs again.': 'शिफ्ट तय नहीं है, इसलिए यह मशीन रुकने पर और फिर चलने पर WhatsApp इन्हें किसी भी समय बताता है।',
+  'Add their mobile number: without it WhatsApp cannot tell them when this machine stops.': 'इनका मोबाइल नंबर डालें: उसके बिना यह मशीन रुकने पर WhatsApp इन्हें नहीं बता सकता।',
   'No terminal yet': 'अभी टर्मिनल नहीं',
   'No terminal yet. FloorBeat sets the fingerprint terminal up at your gate.': 'अभी टर्मिनल नहीं। FloorBeat आपके गेट पर फ़िंगरप्रिंट टर्मिनल लगाता है।',
   'No worker has a finger registered yet': 'अभी किसी कारीगर की उंगली दर्ज नहीं',

@@ -14,6 +14,7 @@ import type { CsvCell } from '@/lib/export-csv';
 import type { Locale } from '@/lib/i18n/locale';
 import { localeTag } from '@/lib/i18n/locale';
 import { englishTranslator, type Translate } from '@/lib/i18n/translate';
+import type { MachineKind } from '@/lib/machine-kinds';
 import { humanMinutes } from '@/lib/plain-words';
 import { APP_TZ } from '@/lib/shifts';
 
@@ -186,6 +187,13 @@ export interface TeamWorker extends WorkerDetails {
   check_every_h?: number | null;
   /** What can be picked for the shift they are on. */
   check_choices?: CheckChoices;
+  /**
+   * The machine they work on (the owner, 2026-12-28: "add machine also while onboarding or manange the worker"), by its
+   * id on the list every client has; null for none. A server from before this leaves it out.
+   */
+  machine_kind?: string | null;
+  /** Whether WhatsApp can dial their number: without one nothing reaches them. A server from before this leaves it out. */
+  number_ok?: boolean;
 }
 
 export interface AttendanceWorkers {
@@ -196,6 +204,17 @@ export interface AttendanceWorkers {
   shifts?: TeamShift[];
   profiles?: string[];
   departments?: string[];
+  /**
+   * The machines a worker can be put on: one constant list, the same for every client (the owner, 2026-12-28: "machine
+   * list is constant", "global list for all the clients"), kept by the server alone (query-api machine-kinds.js). A
+   * server from before this leaves it out: no machine is asked about then.
+   */
+  machine_kinds?: MachineKind[];
+  /**
+   * Whether a machine's workers are told on WhatsApp when it stops and when it runs again (query-api
+   * notify/machine-messages.js): not where WhatsApp is not set up, nor at a demo plant.
+   */
+  machine_messages?: boolean;
   /** The days whose shift can be set now. A server from before this leaves it out: no day's shift can be set there. */
   shift_days?: ShiftDayRange;
   /** The factory's presence punches; null (or left out) where it has none: nobody's "punch alert" is asked about then. */
@@ -794,25 +813,59 @@ export function wordChoices(first: readonly string[], inUse: readonly string[] |
   return out;
 }
 
-/** What a form holds of a worker's details: '' is "none". */
-export interface DetailsForm { role: string; department: string; shift_id: string }
+/** What a form holds of a worker's details: '' is "none". `machine_kind` is there only where a machine can be chosen. */
+export interface DetailsForm { role: string; department: string; shift_id: string; machine_kind?: string }
+
+/** The details as the API takes them. */
+export interface DetailsBody { role: string; department: string | null; shift_id: string | null; machine_kind?: string | null }
 
 /**
  * A worker's details as a form starts with them; a new worker starts with the first of the usual profiles. A shift
- * that is not among `shifts` (the factory's, when they are known) is no shift: it could not be saved again.
+ * that is not among `shifts` (the factory's, when they are known) is no shift, and a machine that is not on the list
+ * (`kinds`) is no machine: neither could be saved again. Without the list no machine is asked about.
  */
-export function detailsFormOf(worker?: WorkerDetails | null, shifts?: ReadonlyArray<Pick<TeamShift, 'shift_id'>>): DetailsForm {
+export function detailsFormOf(
+  worker?: (WorkerDetails & Pick<TeamWorker, 'machine_kind'>) | null,
+  shifts?: ReadonlyArray<Pick<TeamShift, 'shift_id'>>,
+  kinds?: readonly MachineKind[],
+): DetailsForm {
   const shift = worker?.shift_id ?? '';
   return {
     role: worker?.role?.trim() || PROFILE_OPTIONS[0],
     department: worker?.department?.trim() ?? '',
     shift_id: shifts && !shifts.some((s) => s.shift_id === shift) ? '' : shift,
+    ...(kinds && kinds.length > 0 ? { machine_kind: kinds.find((k) => k.id === worker?.machine_kind)?.id ?? '' } : {}),
   };
 }
 
-/** The details as they are sent: no department or no shift is null (it is taken away), the profile is always there. */
-export function detailsBody(form: DetailsForm): { role: string; department: string | null; shift_id: string | null } {
-  return { role: form.role.trim(), department: form.department.trim() || null, shift_id: form.shift_id || null };
+/** The details as they are sent: no department, shift or machine is null (it is taken away), the profile is always there. */
+export function detailsBody(form: DetailsForm): DetailsBody {
+  return {
+    role: form.role.trim(), department: form.department.trim() || null, shift_id: form.shift_id || null,
+    ...(form.machine_kind === undefined ? {} : { machine_kind: form.machine_kind || null }),
+  };
+}
+
+/** The name of a worker's machine on the list; null for none (or one that is not on it). */
+export function machineName(worker: Pick<TeamWorker, 'machine_kind'>, kinds: readonly MachineKind[] | undefined): string | null {
+  return kinds?.find((k) => k.id === worker.machine_kind)?.name ?? null;
+}
+
+/**
+ * What the form says of the message a worker gets for the machine chosen: 'shift' (during their shift), 'always' (they
+ * are on no shift, so at any hour), 'no_number' (it has no number to go to). null: nothing is sent from here, or no
+ * machine is chosen.
+ */
+export function machineMessageNote(form: DetailsForm, phone: string, messages: boolean | undefined): 'shift' | 'always' | 'no_number' | null {
+  if (!messages || !form.machine_kind) return null;
+  if (!phone.trim()) return 'no_number';
+  return form.shift_id ? 'shift' : 'always';
+}
+
+/** The workers who are told of a machine's stops, or would be: those here with a machine, but whose number WhatsApp cannot dial. */
+export function machinePhoneNotes(data: Pick<AttendanceWorkers, 'workers' | 'machine_messages'>): ReadonlySet<string> {
+  if (!data.machine_messages) return new Set();
+  return new Set(data.workers.filter((w) => isActive(w) && w.machine_kind && w.number_ok === false).map((w) => w.worker_id));
 }
 
 /** The last line of a list of words: a new one is typed. (No word is this: a word is saved without the space around it.) */
@@ -824,9 +877,9 @@ export function wordPicked(picked: string): { typing: boolean; value: string } {
 }
 
 /**
- * A new worker as they are sent: their name and profile always; their code and phone when given; their department
- * and shift only when they are added at the plant the form is open in (`elsewhere` false). A department and a
- * shift are a plant's own, so a worker added at another plant is given them there.
+ * A new worker as they are sent: their name and profile always; their code, phone and machine when given; their
+ * department and shift only when they are added at the plant the form is open in (`elsewhere` false). A department and a
+ * shift are a plant's own, so a worker added at another plant is given them there; the list of machines is every plant's.
  */
 export function newWorkerBody(
   form: { name: string; employee_code: string; phone: string },
@@ -834,7 +887,7 @@ export function newWorkerBody(
   elsewhere: boolean,
   operator: OperatorLogin | null = null,
 ): {
-  name: string; role: string; employee_code?: string; phone?: string; department?: string; shift_id?: string;
+  name: string; role: string; employee_code?: string; phone?: string; department?: string; shift_id?: string; machine_kind?: string;
   login_role?: 'operator'; email?: string; password?: string;
 } {
   const sent = detailsBody(details);
@@ -846,6 +899,7 @@ export function newWorkerBody(
     role: sent.role,
     ...(!elsewhere && sent.department ? { department: sent.department } : {}),
     ...(!elsewhere && sent.shift_id ? { shift_id: sent.shift_id } : {}),
+    ...(sent.machine_kind ? { machine_kind: sent.machine_kind } : {}),
     ...(phone ? { phone } : {}),
     // the factory's operator: their sign-in is made with them (a worker is sent with none of this)
     ...(operator ? { login_role: 'operator' as const, email: operator.email.trim().toLowerCase(), password: operator.password } : {}),
@@ -1118,7 +1172,7 @@ export function phoneNote(worker: Pick<TeamWorker, 'worker_id' | 'phone'>, missi
 }
 
 /** A worker's details and mobile number as the edit sheet sends them: no number is null (it is taken away). */
-export function workerEditBody(form: DetailsForm, phone: string): { role: string; department: string | null; shift_id: string | null; phone: string | null } {
+export function workerEditBody(form: DetailsForm, phone: string): DetailsBody & { phone: string | null } {
   return { ...detailsBody(form), phone: phone.trim() || null };
 }
 

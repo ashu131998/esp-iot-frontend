@@ -103,6 +103,9 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ path: string[] 
   const res = new NextResponse(buf, { status: upstream.status });
   const ct = upstream.headers.get('content-type');
   if (ct) res.headers.set('content-type', ct);
+  // A picture may be kept by the browser as long as the API says (a list shows the same ones again and again).
+  const keep = upstream.headers.get('cache-control');
+  if (keep && ct?.startsWith('image/')) res.headers.set('cache-control', keep);
 
   if (rotated) {
     // Keep the same csrf value so concurrent client requests stay valid.

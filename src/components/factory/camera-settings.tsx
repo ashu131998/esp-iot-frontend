@@ -8,7 +8,7 @@ import { Field, Input, Select } from '@/components/ui/input';
 import { Sheet } from '@/components/ui/sheet';
 import { api } from '@/lib/api';
 import {
-  MEASURED_THINGS, PICTURE_EVERY, cameraTitle, camerasQueryKey, canCalibrate, canSetWhite, cmToMm, measureOf, measuredThingWord, mmToCm,
+  MEASURED_THINGS, PICTURE_EVERY, cameraTitle, camerasQueryKey, canCalibrate, canSetWhite, inToMm, measureOf, measuredThingWord, mmToIn,
   pictureEveryWord, sizeWord, whiteFixed, whiteOf, whiteWords, type Camera, type MeasuredThing,
 } from '@/lib/cameras';
 import { useFactoryRefs } from '@/lib/factory-refs-context';
@@ -42,14 +42,14 @@ export function CameraSettingsForm({ factoryId, camera, onClose }: { factoryId: 
   const [every, setEvery] = useState(camera.settings.pic_every_s);
   const [measuring, setMeasuring] = useState(stored.on);
   const [thing, setThing] = useState<MeasuredThing>(stored.thing);
-  const [distance, setDistance] = useState(mmToCm(stored.distance_mm));
-  const [mount, setMount] = useState(mmToCm(stored.mount_mm));
+  const [distance, setDistance] = useState(mmToIn(stored.distance_mm));
+  const [mount, setMount] = useState(mmToIn(stored.mount_mm));
   const save = useMutation({
     mutationFn: () => api.saveCameraSettings(factoryId, camera.board_id, {
       cam: { flip, mirror, pic_every_s: every, exposure: camera.settings.exposure, gain: camera.settings.gain },
       machine_id: machineId || null,
       view_alert: viewAlert,
-      measure: { on: measuring, thing, distance_mm: cmToMm(distance), mount_mm: cmToMm(mount) },
+      measure: { on: measuring, thing, distance_mm: inToMm(distance, stored.distance_mm), mount_mm: inToMm(mount, stored.mount_mm) },
     }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: camerasQueryKey(factoryId) });
@@ -111,12 +111,12 @@ export function CameraSettingsForm({ factoryId, camera, onClose }: { factoryId: 
                 {MEASURED_THINGS.map((v) => <option key={v} value={v}>{measuredThingWord(v, t)}</option>)}
               </Select>
             </Field>
-            <Field label={t('Distance from the camera to the top of the thing (cm)')}>
-              <Input type="number" inputMode="decimal" min={5} max={3000} step="0.1" value={distance} onChange={(e) => setDistance(e.target.value)} />
+            <Field label={t('Distance from the camera to the top of the thing (inches)')}>
+              <Input type="number" inputMode="decimal" min={2} max={1181} step="0.1" value={distance} onChange={(e) => setDistance(e.target.value)} />
             </Field>
             <p className="-mt-2 text-xs text-muted">{t('By tape, from the lens. A camera with a laser reads it itself.')}</p>
-            <Field label={t('Height of the camera above what the thing stands on (cm)')}>
-              <Input type="number" inputMode="decimal" min={5} max={3000} step="0.1" value={mount} onChange={(e) => setMount(e.target.value)} />
+            <Field label={t('Height of the camera above what the thing stands on (inches)')}>
+              <Input type="number" inputMode="decimal" min={2} max={1181} step="0.1" value={mount} onChange={(e) => setMount(e.target.value)} />
             </Field>
             <p className="-mt-2 text-xs text-muted">{t('Optional: with it, the height of the thing is given too.')}</p>
           </>
@@ -191,23 +191,23 @@ export function ScaleForm({ factoryId, camera }: { factoryId: string; camera: Ca
   const measure = measureOf(camera);
   const [known, setKnown] = useState('');
   const ready = canCalibrate(camera);
-  const lengthMm = cmToMm(known);
+  const lengthMm = inToMm(known);
   const set = useMutation({
     mutationFn: () => api.calibrateCamera(factoryId, camera.board_id, lengthMm ?? 0),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: camerasQueryKey(factoryId) }),
   });
   const now = set.data?.last_measurement ?? null;
-  const [length, width] = [sizeWord(now?.length_mm), sizeWord(now?.width_mm)];
+  const [length, width] = [sizeWord(now?.length_mm, t), sizeWord(now?.width_mm, t)];
   return (
     <div className="space-y-3 border-t border-gray-200 pt-4">
       <p className="font-medium">{t('The scale')}</p>
       <p className="text-xs text-muted">
         {measure.calibrated_at
           ? t('Set on {time}. Set it again if the camera or its lens is changed.', { time: formatDateTime(measure.calibrated_at, locale) })
-          : t('Not set yet: sizes show in centimetres once it is. It is set once.')}
+          : t('Not set yet: sizes show in inches once it is. It is set once.')}
       </p>
-      <Field label={t('Longer side of what lies under it now (cm)')}>
-        <Input type="number" inputMode="decimal" min={2} max={2000} step="0.1" value={known} onChange={(e) => setKnown(e.target.value)} disabled={!ready} />
+      <Field label={t('Longer side of what lies under it now (inches)')}>
+        <Input type="number" inputMode="decimal" min={0.8} max={787} step="0.1" value={known} onChange={(e) => setKnown(e.target.value)} disabled={!ready} />
       </Field>
       {!ready && (
         <p className="-mt-2 text-xs text-amber-700">

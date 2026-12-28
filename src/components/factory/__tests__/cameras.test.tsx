@@ -165,9 +165,9 @@ describe('a camera that measures what lies under it', () => {
     expect(html).toContain('viewBox="0 0 640 480"');
     expect(html).toContain('<polygon points="28,54.5 571.1,27.2 571,412.6 56.5,432.7"');
     expect(html).toContain('aria-label="The outline of what was measured"');
-    expect(html).toContain('18.6 cm × 13.4 cm');
-    expect(html).toContain('Length × width · Distance 15.0 cm, as typed in Settings');
-    expect(html).toMatch(/class="text-xl font-semibold text-foreground">18\.6 cm × 13\.4 cm</);
+    expect(html).toContain('7.3 × 5.3 in');
+    expect(html).toContain('Length × width · Distance 5.9 in, as typed in Settings');
+    expect(html).toMatch(/class="text-xl font-semibold text-foreground">7\.3 × 5\.3 in</);
   });
 
   it('a camera that does not measure: no outline, no cross, no size line', () => {
@@ -189,7 +189,7 @@ describe('a camera that measures what lies under it', () => {
     const html = render(<CamerasOverview factoryId={F} />, seed([{ ...measuring, last_picture: { ...picture, id: 681 } }]));
     expect(html).not.toContain('<polygon');
     expect(html).toContain('This picture has not been measured yet.');
-    expect(html).not.toContain('18.6 cm');
+    expect(html).not.toContain('7.3 × 5.3');
   });
 
   it('a small copy sent ahead (a camera with large pictures): shown at once, said to be one, the older outline not drawn on it', () => {
@@ -199,7 +199,7 @@ describe('a camera that measures what lies under it', () => {
     expect(html).toContain('Small copy: the full-size picture is on its way');
     expect(html).toContain('It is measured when the full-size picture arrives, in a few seconds.');
     expect(html).not.toContain('<polygon');
-    expect(html).not.toContain('18.6 cm');
+    expect(html).not.toContain('7.3 × 5.3');
   });
 
   it('an outline with no scale yet: drawn, and what is still to set', () => {
@@ -212,7 +212,7 @@ describe('a camera that measures what lies under it', () => {
     auth.canWriteFactory = false;
     try {
       const html = render(<CamerasOverview factoryId={F} />, seed([measuring]));
-      expect(html).toContain('18.6 cm × 13.4 cm');
+      expect(html).toContain('7.3 × 5.3 in');
       expect(html).toContain('<polygon');
     } finally {
       auth.canWriteFactory = true;
@@ -221,12 +221,12 @@ describe('a camera that measures what lies under it', () => {
 
   it('in Hindi: the words under the picture', () => {
     const html = render(<CamerasOverview factoryId={F} />, seed([measuring]), hi);
-    expect(html).toContain('18.6 cm × 13.4 cm');
+    expect(html).toContain('7.3 × 5.3 इंच');
     expect(html).toContain(hi['Length × width']);
-    expect(html).toContain(hi['Distance {distance}, as typed in Settings'].replace('{distance}', '15.0 cm'));
+    expect(html).toContain(hi['Distance {distance}, as typed in Settings'].replace('{distance}', '5.9 इंच'));
   });
 
-  it('its settings: measuring off by default, with nothing more to fill; on: what it measures, the two distances in centimetres', () => {
+  it('its settings: measuring off by default, with nothing more to fill; on: what it measures, the two distances in inches', () => {
     const off = render(<CameraSettingsForm factoryId={F} camera={camera} onClose={() => {}} />);
     expect(off).toContain('Measure what lies under it');
     expect(off).not.toContain('What it measures');
@@ -235,9 +235,9 @@ describe('a camera that measures what lies under it', () => {
     expect(on).toContain('What it measures');
     expect(on).toMatch(/<option value="stone" selected="">Stone: a block or slab of one material<\/option>/);
     expect(on).toContain('Anything: a box, a thing of several colours');
-    expect(on).toContain('Distance from the camera to the top of the thing (cm)');
-    expect(on).toMatch(/<input[^>]*value="341\.2"/);
-    expect(on).toMatch(/<input[^>]*value="500"/);
+    expect(on).toContain('Distance from the camera to the top of the thing (inches)');
+    expect(on).toMatch(/<input[^>]*value="134\.3"/);
+    expect(on).toMatch(/<input[^>]*value="196\.9"/);
     expect(on).toContain('Optional: with it, the height of the thing is given too.');
   });
 
@@ -245,10 +245,10 @@ describe('a camera that measures what lies under it', () => {
     const ready = render(<ScaleForm factoryId={F} camera={measuring} />);
     expect(ready).toContain('The scale');
     expect(ready).toMatch(/Set on .*24 Dec.* Set it again if the camera or its lens is changed\./);
-    expect(ready).toContain('Longer side of what lies under it now (cm)');
+    expect(ready).toContain('Longer side of what lies under it now (inches)');
     expect(ready).not.toContain('First save the distance');
     const never = render(<ScaleForm factoryId={F} camera={{ ...measuring, measure: { ...measure, lens: null, calibrated_at: null } }} />);
-    expect(never).toContain('Not set yet: sizes show in centimetres once it is. It is set once.');
+    expect(never).toContain('Not set yet: sizes show in inches once it is. It is set once.');
     const notReady = render(<ScaleForm factoryId={F} camera={{ ...measuring, last_measurement: { ...box, corners: null, problem: 'no_four_sides' } }} />);
     expect(notReady).toContain('First save the distance, put a thing whose length you know under the middle, and take a picture: its outline must show on the picture.');
     expect(notReady).toMatch(/<input[^>]*disabled=""/);

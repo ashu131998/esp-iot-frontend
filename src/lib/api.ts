@@ -70,6 +70,7 @@ import type {
   WorkerDays, WorkerShiftDays,
   WorkerFinger,
 } from '@/lib/attendance';
+import type { Block, BlockState, BlocksResponse } from '@/lib/blocks';
 import type { CameraEvent, CamerasResponse, CamMeasure, CamMeasurement, CamSettings, CamSettingsBody, CamWhite } from '@/lib/cameras';
 import type { PeriodBody, SubscriptionPeriod, SubscriptionResponse } from '@/lib/subscriptions';
 import type {
@@ -1307,6 +1308,18 @@ export const api = {
   cameraEvents: (factoryId: string, boardId: string, params?: { limit?: number }, options?: ApiRequestOptions) =>
     request<{ events: CameraEvent[] }>(
       `/v1/factories/${encodeURIComponent(factoryId)}/cameras/${encodeURIComponent(boardId)}/events${qs(params)}`, options,
+    ),
+
+  /** A gangsaw's blocks (lib/blocks.ts): its queue, and what it has produced, the latest first, a page at a time. */
+  machineBlocks: (factoryId: string, machineId: string, params?: { limit?: number; offset?: number }, options?: ApiRequestOptions) =>
+    request<BlocksResponse>(
+      `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/blocks${qs(params)}`, options,
+    ),
+  /** What became of a block: produced, no block and out of the table, or back in the queue. */
+  setBlockState: (factoryId: string, machineId: string, block: Pick<Block, 'camera_id' | 'number'>, state: BlockState) =>
+    request<{ block: Block }>(
+      `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/blocks/${encodeURIComponent(block.camera_id)}/${block.number}`,
+      { method: 'PUT', body: JSON.stringify({ state }) },
     ),
 
   /** Real boards with their state (staff); see AdminBoard. */

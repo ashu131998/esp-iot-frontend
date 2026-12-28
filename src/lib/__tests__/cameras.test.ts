@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  EVENT_TONE, MEASURED_THINGS, PICTURE_EVERY, cameraTitle, canCalibrate, cmToMm, eventWords, measureOf, measureProblemWord, measuredThingWord,
-  measurementWords, mmToCm, outlinePoints, pictureEveryWord, pictureKindWord, pictureUrl, sizeWord, summaryWords,
+  EVENT_TONE, MEASURED_THINGS, PICTURE_EVERY, cameraTitle, canCalibrate, eventWords, inToMm, inches, measureOf, measureProblemWord, measuredThingWord,
+  measurementWords, mmToIn, outlinePoints, pictureEveryWord, pictureKindWord, pictureUrl, sizeWord, sizesWord, summaryWords,
   canSetWhite, whiteFixed, whiteOf, whiteProblemWord, whiteWords,
   type CamMeasure, type CamMeasurement, type Camera,
 } from '@/lib/cameras';
-import { englishTranslator } from '@/lib/i18n/translate';
+import { gu } from '@/lib/i18n/messages/gu';
+import { hi } from '@/lib/i18n/messages/hi';
+import { englishTranslator, makeTranslator } from '@/lib/i18n/translate';
 
 const { t, tn } = englishTranslator;
 const cam = (extra: Partial<Camera> = {}): Camera => ({
@@ -20,6 +22,7 @@ describe('the Cameras page words', () => {
     expect(cameraTitle(cam({ machine_name: 'Loom 3' }), t)).toBe('Camera at Loom 3');
     expect(cameraTitle(cam(), t)).toBe('Camera cam-a1');
     expect(pictureUrl('mill 1', 'cam-a1', 42)).toBe('/api/v1/factories/mill%201/cameras/cam-a1/pictures/42');
+    expect(pictureUrl('mill 1', 'cam-a1', 42, { small: true })).toBe('/api/v1/factories/mill%201/cameras/cam-a1/pictures/42?small=1');
     expect(['alert', 'snap', 'periodic', 'motion'].map((kind) => pictureKindWord({ kind: kind as never, state: null }, t)))
       .toEqual(['Something in front of it', 'Picture on request', 'Routine picture', 'Movement']);
     expect([eventWords({ state: 'blocked' }, t), eventWords({ state: 'ok' }, t)]).toEqual(['Something in front of the camera', 'The view is clear again']);
@@ -61,15 +64,32 @@ describe('measuring: the size of what lies under a camera', () => {
   };
   const measuring = (extra: Partial<Camera> = {}) => cam({ measure: MEASURE, last_picture: PICTURE, last_measurement: BOX, ...extra });
 
-  it('a length as people say it: centimetres, to a millimetre under a metre, whole from a metre up; unknown stays unknown, never 0', () => {
-    expect([sizeWord(186), sizeWord(134), sizeWord(999), sizeWord(1000), sizeWord(3024), sizeWord(50)]).toEqual(['18.6 cm', '13.4 cm', '99.9 cm', '100 cm', '302 cm', '5.0 cm']);
-    expect([sizeWord(null), sizeWord(undefined), sizeWord(0), sizeWord(-4), sizeWord(Number.NaN)]).toEqual([null, null, null, null, null]);
+  it('a length in inches, to a tenth; unknown stays unknown, never 0', () => {
+    expect([inches(186), inches(254), inches(3024), inches(50)]).toEqual(['7.3', '10.0', '119.1', '2.0']);
+    expect([null, undefined, 0, -4, 1, Number.NaN].map((mm) => inches(mm))).toEqual([null, null, null, null, null, null]);
+    expect([sizeWord(355, t), sizeWord(null, t)]).toEqual(['14.0 in', null]);
+    // the owner's box, by tape 35.5 x 25.8 x 30 cm
+    expect(sizesWord({ length_mm: 355, width_mm: 258, height_mm: 300 }, t)).toBe('14.0 × 10.2 × 11.8 in');
+    expect(sizesWord({ length_mm: 355, width_mm: 258, height_mm: null }, t)).toBe('14.0 × 10.2 in');
+    expect([sizesWord({ length_mm: 355, width_mm: null, height_mm: 300 }, t), sizesWord({ length_mm: null, width_mm: null, height_mm: null }, t)]).toEqual([null, null]);
   });
 
-  it('centimetres typed in a form are whole millimetres; nothing typed, or no number: none', () => {
-    expect([cmToMm('15'), cmToMm('18.6'), cmToMm(' 340 '), cmToMm('18,6'), cmToMm('0.26')]).toEqual([150, 186, 3400, 186, 3]);
-    expect([cmToMm(''), cmToMm('   '), cmToMm('far'), cmToMm('0'), cmToMm('-3')]).toEqual([null, null, null, null, null]);
-    expect([mmToCm(150), mmToCm(186), mmToCm(3412), mmToCm(null), mmToCm(undefined)]).toEqual(['15', '18.6', '341.2', '', '']);
+  it('the unit in Hindi and Gujarati', () => {
+    expect(sizeWord(355, makeTranslator(hi, 'hi').t)).toBe('14.0 इंच');
+    expect(sizeWord(355, makeTranslator(gu, 'gu').t)).toBe('14.0 ઇંચ');
+  });
+
+  it('inches typed in a form are kept as whole millimetres; nothing typed, or no number: none', () => {
+    expect([inToMm('6'), inToMm('7.3'), inToMm(' 134 '), inToMm('7,3'), inToMm('0.1')]).toEqual([152, 185, 3404, 185, 3]);
+    expect([inToMm(''), inToMm('   '), inToMm('far'), inToMm('0'), inToMm('-3')]).toEqual([null, null, null, null, null]);
+    expect([mmToIn(152), mmToIn(186), mmToIn(3412), mmToIn(null), mmToIn(undefined)]).toEqual(['6', '7.3', '134.3', '', '']);
+  });
+
+  it('a box left as it was keeps its millimetres, whatever its rounded inches come to; one that was changed does not', () => {
+    expect(inToMm(mmToIn(3412), 3412)).toBe(3412);
+    expect(inToMm('134.3')).toBe(3411);             // what the rounded inches would have made of it
+    expect(inToMm('134.4', 3412)).toBe(3414);
+    expect(inToMm('', 3412)).toBe(null);            // emptied on purpose
   });
 
   it('a camera the server says nothing of measuring for: not measuring', () => {
@@ -86,10 +106,10 @@ describe('measuring: the size of what lies under a camera', () => {
   });
 
   it('its size under the picture: length x width, with where the distance came from; the height too when it is known', () => {
-    expect(measurementWords(measuring(), t)).toEqual({ tone: 'good', title: '18.6 cm × 13.4 cm', subtitle: 'Length × width · Distance 15.0 cm, as typed in Settings' });
+    expect(measurementWords(measuring(), t)).toEqual({ tone: 'good', title: '7.3 × 5.3 in', subtitle: 'Length × width · Distance 5.9 in, as typed in Settings' });
     const block = { ...BOX, length_mm: 3024, width_mm: 1708, height_mm: 1500, distance_mm: 3412, distance_from: 'camera' as const };
     expect(measurementWords(measuring({ last_measurement: block }), t))
-      .toEqual({ tone: 'good', title: '302 cm × 171 cm × 150 cm', subtitle: 'Length × width × height · Distance 341 cm, read by the camera' });
+      .toEqual({ tone: 'good', title: '119.1 × 67.2 × 59.1 in', subtitle: 'Length × width × height · Distance 134.3 in, read by the camera' });
   });
 
   it('an outline but no size yet: what is still to set (the distance first, then the scale)', () => {

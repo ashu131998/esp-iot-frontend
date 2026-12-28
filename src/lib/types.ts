@@ -53,6 +53,8 @@ export interface Machine {
   line_id: string;
   name: string;
   type: string;
+  /** What kind of machine it is (query-api machine-kinds.js): cutter, gangsaw, ... or other. */
+  kind?: string;
   /** ESP32 node + sensor roles — up to 4 streams on one node (current, cycle, time, …). */
   devices: Record<string, string>;
   target_cycle_time_sec: number | null;

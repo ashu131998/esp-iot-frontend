@@ -1,15 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '@/lib/api';
-import { blockKey, gateWord, hasBlocks, noSizeWord, photoWord, producedOf, type Block, type BlocksResponse } from '@/lib/blocks';
+import {
+  atBox, blockChange, blockKey, formOf, formProblem, gateWord, hasBlocks, noSizeWord, photoWord, producedOf, sizeOf,
+  type Block, type BlockForm, type BlocksResponse,
+} from '@/lib/blocks';
 import { englishTranslator } from '@/lib/i18n/translate';
 
 const { t } = englishTranslator;
 const block = (number: number, more: Partial<Block> = {}): Block => ({
-  camera_id: 'cam-1', number, passed_at: '2026-12-28T08:59:30.000Z', photo: null, measured: true, measuring: false,
-  length_mm: 355, width_mm: 258, height_mm: 300, problem: null, state: 'produced', state_at: '2026-12-28T12:00:00.000Z', ...more,
+  camera_id: 'cam-1', number, passed_at: '2026-12-28T08:59:30.000Z', photo: null, length_mm: 355, width_mm: 258, height_mm: 300, edited: false,
+  measured: true, camera_size: { length_mm: 355, width_mm: 258, height_mm: 300 }, measuring: false, problem: null,
+  state: 'produced', produced_at: '2026-12-28T12:00:00.000Z', deleted_at: null, ...more,
 });
-const page = (produced: Block[]): BlocksResponse => ({ machine_id: 'g1', cameras: [], queue: [], produced, produced_total: 3, removed: [], removed_total: 0 });
+/** One the camera has no size of. */
+const unmeasured = (more: Partial<Block> = {}) => block(1, { length_mm: null, width_mm: null, height_mm: null, measured: false, camera_size: null, problem: 'not_whole', state: 'queue', produced_at: null, ...more });
+const page = (produced: Block[]): BlocksResponse => ({ machine_id: 'g1', cameras: [], queue: [], produced, produced_total: 3, deleted: [], deleted_total: 0 });
 
 describe("a gangsaw's blocks", () => {
   it('only a gangsaw has them; a server that does not say the kind yet: none', () => {
@@ -33,6 +39,9 @@ describe("a gangsaw's blocks", () => {
     expect(word({ measured: false, problem: 'not_whole' })).toBe('No size: none of its photos shows the whole block.');
     expect(word({ measured: false, problem: 'not_measured' })).toMatch(/^No size: the camera's scale is not set yet\./);
     for (const problem of ['no_photos', null, 'something new']) expect(word({ measured: false, problem })).toBe('No size: no photo of it was measured.');
+    // typed in by hand: said so, with what the camera measured, if it did
+    expect(word({ edited: true, length_mm: 400 })).toBe('Size typed in by hand. From this photo the camera measured 14.0 × 10.2 × 11.8 in.');
+    expect(photoWord(unmeasured({ edited: true, length_mm: 400, width_mm: 300 }), t)).toBe('Size typed in by hand: the camera has none.');
   });
 
   it('what keeps blocks from coming: no camera, or the camera is off, and since when; nothing while one is on', () => {
@@ -44,6 +53,57 @@ describe("a gangsaw's blocks", () => {
     expect(gateWord([cam(false, '2026-12-28T09:00:00Z'), cam(false, '2026-12-28T10:00:00Z'), cam(false, null)], t, when))
       .toBe('The gate camera is offline since <2026-12-28T10:00:00Z>. Blocks that pass now show here once it is back.');
     expect(gateWord([cam(false, null)], t, when)).toBe('The gate camera has not been heard from yet.');
+  });
+});
+
+describe('editing a block', () => {
+  const now = Date.parse('2026-12-28T13:00:00Z');
+  const form = (b: Block, more: Partial<BlockForm> = {}) => ({ ...formOf(b), ...more });
+  const problem = (b: Block, more: Partial<BlockForm> = {}) => formProblem(b, form(b, more), t, now);
+  const change = (b: Block, more: Partial<BlockForm> = {}) => blockChange(b, form(b, more));
+
+  it('the form opens with its size in inches and, of a produced one, when it was produced by the factory\'s clock', () => {
+    expect(formOf(block(1))).toEqual({ length: '14', width: '10.2', height: '11.8', at: '2026-12-28T17:30' });   // 12:00 UTC
+    expect(formOf(unmeasured())).toEqual({ length: '', width: '', height: '', at: '' });
+    expect([atBox('2026-12-28T18:30:00.000Z'), atBox('2026-12-28T18:29:59.000Z'), atBox(null)]).toEqual(['2026-12-29T00:00', '2026-12-28T23:59', '']);
+    expect([sizeOf(block(1)), sizeOf(unmeasured()), sizeOf({ length_mm: 5, width_mm: null, height_mm: 3 })]).toEqual([{ length_mm: 355, width_mm: 258, height_mm: 300 }, null, null]);
+  });
+
+  it('nothing changed: nothing is sent, however its rounded inches read', () => {
+    expect(change(block(1))).toBe(null);
+    expect(change(unmeasured())).toBe(null);
+    expect([problem(block(1)), problem(unmeasured())]).toEqual([null, null]);
+  });
+
+  it('one side corrected: the others keep their millimetres', () => {
+    expect(change(block(1), { length: '15' })).toEqual({ size: { length_mm: 381, width_mm: 258, height_mm: 300 } });
+    expect(change(block(1), { height: '' })).toEqual({ size: { length_mm: 355, width_mm: 258, height_mm: null } });
+    expect(change(unmeasured(), { length: '120', width: '75' })).toEqual({ size: { length_mm: 3048, width_mm: 1905, height_mm: null } });
+  });
+
+  it('the camera\'s own figures again: no longer a size typed in by hand', () => {
+    const typed = block(1, { edited: true, length_mm: 381 });
+    expect(formOf(typed).length).toBe('15');
+    expect(change(typed)).toBe(null);
+    expect(change(typed, { length: '14' })).toEqual({ size: null });
+    expect(change(typed, { length: '16' })).toEqual({ size: { length_mm: 406, width_mm: 258, height_mm: 300 } });
+  });
+
+  it('when it was produced: by the factory\'s clock, whatever the computer\'s; one in the queue has no such time', () => {
+    expect(change(block(1), { at: '2026-12-28T16:05' })).toEqual({ at: '2026-12-28T10:35:00.000Z' });
+    expect(change(block(1), { at: '2026-12-28T16:05', width: '10' })).toEqual({ at: '2026-12-28T10:35:00.000Z', size: { length_mm: 355, width_mm: 254, height_mm: 300 } });
+    expect(change(unmeasured(), { at: '2026-12-28T16:05' })).toBe(null);
+  });
+
+  it('what cannot be saved, and why', () => {
+    for (const length of ['0', '-3', 'long']) expect(problem(block(1), { length })).toBe('A size is a number of inches.');
+    expect(problem(block(1), { width: '' })).toBe('Give both its length and its width.');
+    expect(problem(block(1), { length: '', width: '', height: '' })).toBe('Give both its length and its width.');
+    expect(problem(unmeasured(), { height: '60' })).toBe('Give both its length and its width.');
+    expect(problem(block(1), { at: '' })).toBe('Give the day and time it was produced.');
+    expect(problem(block(1), { at: '2026-12-28T18:31' })).toBe('It cannot be produced in the future.');          // 13:01 UTC
+    expect(problem(block(1), { at: '2026-12-28T14:28' })).toBe('It cannot be produced before it passed the gate.'); // it passed at 14:29:30
+    expect([problem(block(1), { at: '2026-12-28T14:29' }), problem(block(1, { passed_at: null }), { at: '2026-12-01T00:00' })]).toEqual([null, null]);
   });
 });
 
@@ -61,10 +121,10 @@ describe('what is asked of the server', () => {
     expect(fetched.mock.calls[0][0]).toBe('/api/v1/factories/mill%201/machines/g1/blocks?limit=20&offset=40');
   });
 
-  it('what became of one: by its camera and its number', async () => {
+  it('a change of one: by its camera and its number, only what changed', async () => {
     const fetched = answering({ block: block(9) });
-    await api.setBlockState('mill 1', 'g1', block(9), 'produced');
+    await api.changeBlock('mill 1', 'g1', block(9), { deleted: true });
     const [url, init] = fetched.mock.calls[0];
-    expect([url, init?.method, init?.body]).toEqual(['/api/v1/factories/mill%201/machines/g1/blocks/cam-1/9', 'PUT', '{"state":"produced"}']);
+    expect([url, init?.method, init?.body]).toEqual(['/api/v1/factories/mill%201/machines/g1/blocks/cam-1/9', 'PUT', '{"deleted":true}']);
   });
 });

@@ -1,12 +1,13 @@
 'use client';
 
 import { useMutation, useQueryClient, useSuspenseInfiniteQuery } from '@tanstack/react-query';
-import { Check, CheckCircle2, ImageOff, MinusCircle } from 'lucide-react';
+import { Check, CheckCircle2, ImageOff, Pencil, Trash2, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { LoadMore, ScrollTable } from '@/components/ui/load-more';
 import { TableSkeleton } from '@/components/ui/page-skeletons';
 import { QuerySuspense } from '@/components/ui/query-suspense';
@@ -16,7 +17,8 @@ import { TBody, TD, TH, THead, TR } from '@/components/ui/table';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
-  blockKey, blocksQueryKey, gateWord, noSizeWord, photoWord, producedOf, type Block, type BlockState,
+  atBox, blockChange, blockKey, blocksQueryKey, formOf, formProblem, gateWord, noSizeWord, photoWord, producedOf, sizeBoxes, sizeOf,
+  type Block, type BlockChange, type BlockForm,
 } from '@/lib/blocks';
 import { inches, outlinePoints, pictureUrl, sizesWord } from '@/lib/cameras';
 import { formatDateTime, formatDayMonth, formatFullDate, formatTime, formatTimeWithSeconds } from '@/lib/format';
@@ -31,8 +33,9 @@ const REFRESH_MS = 30_000;
  * A gangsaw's blocks, on its machine page (the owner, 2026-12-28: "i need table, showing its production, in queue block,
  * produced block, time of picture clicked and picture used for measurement"): the blocks waiting, the first that came
  * first, then what it has produced, the latest first. Each with the photo its size was measured from, when that was
- * taken, and its size in inches. A block opens its photo, large; the factory's admin or operator says there, or in the
- * row, that it is produced.
+ * taken, and its size in inches. A block opens its photo, large. The factory's admin or operator says there, or in the
+ * row, that it is produced, edits it and deletes it ("add option to delete, edit in each row"); a deleted one can be put
+ * back from the end of the table.
  */
 export function GangsawBlocks({ factoryId, machineId }: { factoryId: string; machineId: string }) {
   return (
@@ -42,14 +45,17 @@ export function GangsawBlocks({ factoryId, machineId }: { factoryId: string; mac
   );
 }
 
-/** What a row and the pop-up need to show a block and change what is said of it. */
+/** The pop-up over the table: a block's photo, its edit form, or whether to delete it. */
+type Popup = 'photo' | 'edit' | 'delete';
+
+/** What a row and the pop-up need to show a block and change it. */
 interface Doing {
   factoryId: string;
   canWrite: boolean;
-  /** The block something is being said of right now. */
+  /** The block being changed right now. */
   busy: string | null;
-  say: (block: Block, state: BlockState) => void;
-  open: (block: Block) => void;
+  change: (block: Block, change: BlockChange) => void;
+  open: (block: Block, popup: Popup) => void;
 }
 
 export function BlocksCard({ factoryId, machineId }: { factoryId: string; machineId: string }) {
@@ -57,8 +63,8 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
   const { canWriteFactory } = useAuth();
   const queryClient = useQueryClient();
   const refetchInterval = useRefetchInterval(REFRESH_MS);
-  const [openKey, setOpenKey] = useState<string | null>(null);
-  const [showRemoved, setShowRemoved] = useState(false);
+  const [popup, setPopup] = useState<{ key: string; is: Popup } | null>(null);
+  const [showDeleted, setShowDeleted] = useState(false);
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery({
     queryKey: blocksQueryKey(factoryId, machineId),
     queryFn: ({ pageParam, signal }) => api.machineBlocks(factoryId, machineId, { limit: SCROLL_STEP, offset: pageParam }, { signal }),
@@ -68,27 +74,29 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
     staleTime: 0,
   });
   const save = useMutation({
-    mutationFn: ({ block, state }: { block: Block; state: BlockState }) => api.setBlockState(factoryId, machineId, block, state),
+    mutationFn: ({ block, change }: { block: Block; change: BlockChange }) => api.changeBlock(factoryId, machineId, block, change),
     // waits for the table as it is now, so the row never shows the old state again; its pop-up closes (not another
     // block's, opened meanwhile)
     onSuccess: async (_, { block }) => {
       await queryClient.invalidateQueries({ queryKey: blocksQueryKey(factoryId, machineId) });
-      setOpenKey((open) => (open === blockKey(block) ? null : open));
+      setPopup((open) => (open?.key === blockKey(block) ? null : open));
     },
   });
 
-  const { queue, cameras, removed, removed_total: removedTotal } = data.pages[0];
+  const { queue, cameras, deleted = [], deleted_total: deletedTotal = 0 } = data.pages[0];
   const produced = producedOf(data.pages);
   const producedTotal = data.pages.at(-1)?.produced_total ?? 0;
-  const opened = openKey === null ? undefined : [...queue, ...produced, ...removed].find((b) => blockKey(b) === openKey);
+  const opened = popup === null ? undefined : [...queue, ...produced, ...deleted].find((b) => blockKey(b) === popup.key);
+  const close = () => setPopup(null);
   const gate = gateWord(cameras, t, (iso) => formatDateTime(iso, locale));
   const doing: Doing = {
     factoryId,
     canWrite: canWriteFactory,
     busy: save.isPending ? blockKey(save.variables.block) : null,
-    say: (block, state) => save.mutate({ block, state }),
-    open: (block) => { save.reset(); setOpenKey(blockKey(block)); },
+    change: (block, change) => save.mutate({ block, change }),
+    open: (block, is) => { save.reset(); setPopup({ key: blockKey(block), is }); },
   };
+  const error = save.isError ? (save.error as Error).message : null;
 
   return (
     <Card>
@@ -97,7 +105,7 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
         description={`${tn(queue.length, '{count} block in the queue', '{count} blocks in the queue', { count: queue.length })} · ${t('{count} produced', { count: producedTotal })}`}
       />
       {gate && <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{gate}</p>}
-      {save.isError && !opened && <p className="mb-3 text-sm text-red-600">{(save.error as Error).message}</p>}
+      {error && !opened && <p className="mb-3 text-sm text-red-600">{error}</p>}
 
       <ScrollTable rowCount={queue.length + produced.length} className="hidden sm:block">
         <THead>
@@ -133,18 +141,18 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
         onMore={() => { if (!isFetchingNextPage) void fetchNextPage(); }}
       />
 
-      {canWriteFactory && removedTotal > 0 && (
+      {canWriteFactory && deletedTotal > 0 && (
         <div className="mt-3 border-t border-gray-100 pt-3 text-sm">
-          <button type="button" className="text-muted hover:underline" aria-expanded={showRemoved} onClick={() => setShowRemoved((v) => !v)}>
-            {t('{count} taken out', { count: removedTotal })} · {showRemoved ? t('Hide') : t('Show')}
+          <button type="button" className="text-muted hover:underline" aria-expanded={showDeleted} onClick={() => setShowDeleted((v) => !v)}>
+            {t('{count} deleted', { count: deletedTotal })} · {showDeleted ? t('Hide') : t('Show')}
           </button>
-          {showRemoved && (
+          {showDeleted && (
             <ul className="mt-2 divide-y divide-gray-100">
-              {removed.map((b) => (
+              {deleted.map((b) => (
                 <li key={blockKey(b)} className="flex items-center gap-3 py-2">
                   <PhotoButton block={b} doing={doing} />
                   <BlockWords block={b} />
-                  <Button size="sm" variant="secondary" disabled={doing.busy !== null} onClick={() => doing.say(b, 'queue')}>{t('Put back')}</Button>
+                  <Button size="sm" variant="secondary" disabled={doing.busy !== null} onClick={() => doing.change(b, { deleted: false })}>{t('Put back')}</Button>
                 </li>
               ))}
             </ul>
@@ -152,9 +160,19 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
         </div>
       )}
 
-      {opened && (
-        <Sheet title={t('Block')} size="lg" onClose={() => setOpenKey(null)}>
-          <BlockDetails block={opened} place={queue.indexOf(opened) + 1} doing={doing} error={save.isError ? (save.error as Error).message : null} />
+      {opened && popup?.is === 'photo' && (
+        <Sheet title={t('Block')} size="lg" onClose={close}>
+          <BlockDetails block={opened} place={queue.indexOf(opened) + 1} doing={doing} error={error} />
+        </Sheet>
+      )}
+      {opened && popup?.is === 'edit' && (
+        <Sheet title={t('Edit block')} onClose={close}>
+          <BlockEdit key={popup.key} block={opened} doing={doing} error={error} onCancel={close} />
+        </Sheet>
+      )}
+      {opened && popup?.is === 'delete' && (
+        <Sheet title={t('Delete this block?')} onClose={close}>
+          <BlockDelete block={opened} doing={doing} error={error} onCancel={close} />
         </Sheet>
       )}
     </Card>
@@ -190,31 +208,58 @@ function BlockRow({ block, place, doing }: { block: Block; place?: number; doing
     <TR data-block={blockKey(block)}>
       <TD><PhotoButton block={block} doing={doing} /></TD>
       <TD>{block.photo ? <When iso={block.photo.taken_at} /> : '—'}</TD>
-      {block.measured ? (
+      {sizeOf(block) ? (
         [block.length_mm, block.width_mm, block.height_mm].map((mm, i) => (
           <TD key={i} className="text-right font-medium tabular-nums">{inches(mm) ?? '—'}</TD>
         ))
       ) : (
         <td colSpan={3} className="px-2 py-3 text-center text-muted sm:px-3">{noSizeWord(block, t)}</td>
       )}
-      <TD><Status block={block} place={place} /></TD>
-      {doing.canWrite && (
-        <TD className="text-right">
-          {block.state === 'queue' && (
-            <Button size="sm" variant="secondary" className="whitespace-nowrap" disabled={doing.busy !== null} onClick={() => doing.say(block, 'produced')}>
-              {doing.busy === blockKey(block) ? t('Saving…') : t('Mark as produced')}
-            </Button>
-          )}
-        </TD>
-      )}
+      <TD>
+        <Status block={block} place={place} />
+        {block.edited && <span className="ml-1.5 text-xs text-muted">{t('Edited')}</span>}
+      </TD>
+      {doing.canWrite && <TD><RowButtons block={block} doing={doing} /></TD>}
     </TR>
   );
 }
 
-/** On a phone: a block in one row; a tap opens its photo, where it is said to be produced. */
+/** What can be done with a row: produced (in the queue), edit, delete. On a small laptop the first is its tick alone. */
+function RowButtons({ block, doing }: { block: Block; doing: Doing }) {
+  const { t } = useT();
+  const busy = doing.busy !== null;
+  return (
+    <div className="flex items-center justify-end gap-1">
+      {block.state === 'queue' && (
+        <Button
+          size="sm" variant="secondary" className="whitespace-nowrap px-2 xl:px-3" title={t('Mark as produced')} disabled={busy}
+          onClick={() => doing.change(block, { state: 'produced' })}
+        >
+          <Check className="h-4 w-4 xl:hidden" aria-hidden />
+          <span className="sr-only xl:not-sr-only">{doing.busy === blockKey(block) ? t('Saving…') : t('Mark as produced')}</span>
+        </Button>
+      )}
+      <IconButton icon={Pencil} label={t('Edit')} disabled={busy} onClick={() => doing.open(block, 'edit')} />
+      <IconButton icon={Trash2} label={t('Delete')} disabled={busy} onClick={() => doing.open(block, 'delete')} />
+    </div>
+  );
+}
+
+function IconButton({ icon: Icon, label, disabled, onClick }: { icon: LucideIcon; label: string; disabled: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick}
+      className="shrink-0 rounded-lg p-2 text-muted transition-colors hover:bg-slate-100 hover:text-foreground disabled:opacity-50"
+    >
+      <Icon className="h-4 w-4" />
+    </button>
+  );
+}
+
+/** On a phone: a block in one row; a tap opens its photo, and under it what can be done with the block. */
 function PhoneBlock({ block, place, doing }: { block: Block; place?: number; doing: Doing }) {
   return (
-    <button type="button" data-block={blockKey(block)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-gray-100" onClick={() => doing.open(block)}>
+    <button type="button" data-block={blockKey(block)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-gray-100" onClick={() => doing.open(block, 'photo')}>
       <BlockPhoto factoryId={doing.factoryId} block={block} small />
       <BlockWords block={block} />
       <Status block={block} place={place} brief />
@@ -222,14 +267,16 @@ function PhoneBlock({ block, place, doing }: { block: Block; place?: number; doi
   );
 }
 
-/** Its size, and when the photo was taken. */
+/** Its size, when the photo was taken, and whether its size was typed in by hand. */
 function BlockWords({ block }: { block: Block }) {
   const { t, locale } = useT();
-  const size = block.measured ? sizesWord(block, t) : null;
+  const size = sizesWord(block, t);
   return (
     <span className="min-w-0 flex-1">
       <span className={cn('block tabular-nums', size ? 'font-medium text-foreground' : 'text-muted')}>{size ?? noSizeWord(block, t)}</span>
-      <span className="block text-sm text-muted">{block.photo ? formatDateTime(block.photo.taken_at, locale) : t('No photo')}</span>
+      <span className="block text-sm text-muted">
+        {block.photo ? formatDateTime(block.photo.taken_at, locale) : t('No photo')}{block.edited && ` · ${t('Edited')}`}
+      </span>
     </span>
   );
 }
@@ -243,14 +290,10 @@ function Status({ block, place, brief = false }: { block: Block; place?: number;
   if (block.state === 'queue') {
     return <Badge className="shrink-0 whitespace-nowrap bg-amber-50 text-amber-800">{t('No. {n}', { n: place ?? 0 })}</Badge>;
   }
-  const Icon = block.state === 'produced' ? CheckCircle2 : MinusCircle;
   return (
     <span className="inline-flex shrink-0 items-center gap-1.5">
-      <Icon
-        className={cn('h-5 w-5 shrink-0', block.state === 'produced' ? 'text-emerald-600' : 'text-gray-400')} role="img"
-        aria-label={block.state === 'produced' ? t('Produced') : t('Taken out')}
-      />
-      {!brief && block.state_at && <When iso={block.state_at} />}
+      <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" role="img" aria-label={t('Produced')} />
+      {!brief && block.produced_at && <When iso={block.produced_at} />}
     </span>
   );
 }
@@ -269,7 +312,7 @@ function When({ iso }: { iso: string }) {
 function PhotoButton({ block, doing }: { block: Block; doing: Doing }) {
   const { t } = useT();
   return (
-    <button type="button" className="block shrink-0 rounded-md" aria-label={t('Open the photo')} onClick={() => doing.open(block)}>
+    <button type="button" className="block shrink-0 rounded-md" aria-label={t('Open the photo')} onClick={() => doing.open(block, 'photo')}>
       <BlockPhoto factoryId={doing.factoryId} block={block} small />
     </button>
   );
@@ -319,7 +362,7 @@ export function BlockDetails({ block, place, doing, error }: { block: Block; pla
         <figcaption className="mt-2 text-muted">{photoWord(block, t)}</figcaption>
       </figure>
       <div className="space-y-4">
-        {block.measured && (
+        {sizeOf(block) && (
           <dl className="grid grid-cols-3 gap-2">
             {([[t('Length (in)'), block.length_mm], [t('Width (in)'), block.width_mm], [t('Height (in)'), block.height_mm]] as const).map(([label, mm]) => (
               <div key={label} className="rounded-xl bg-slate-50 px-3 py-2">
@@ -334,29 +377,115 @@ export function BlockDetails({ block, place, doing, error }: { block: Block; pla
           <dd>{block.photo ? exactly(block.photo.taken_at) : '—'}</dd>
           <dt className="text-muted">{t('Passed the gate')}</dt>
           <dd>{block.passed_at ? exactly(block.passed_at) : '—'}</dd>
-          <dt className="text-muted">{block.state === 'produced' ? t('Produced') : block.state === 'removed' ? t('Taken out') : t('In queue')}</dt>
-          <dd><Status block={block} place={place} /></dd>
+          {(block.deleted_at === null || block.state === 'produced') && (
+            <>
+              <dt className="text-muted">{block.state === 'produced' ? t('Produced') : t('In queue')}</dt>
+              <dd><Status block={block} place={place} /></dd>
+            </>
+          )}
+          {block.deleted_at && (
+            <>
+              <dt className="text-muted">{t('Deleted')}</dt>
+              <dd>{formatDateTime(block.deleted_at, locale)}</dd>
+            </>
+          )}
         </dl>
         {doing.canWrite && (
           <div className="space-y-2 border-t border-gray-100 pt-4">
             {error && <p className="text-red-600">{error}</p>}
             <div className="flex flex-wrap gap-2">
-              {block.state === 'queue' ? (
-                <>
-                  <Button disabled={busy} onClick={() => doing.say(block, 'produced')}>
-                    <Check className="mr-1.5 h-4 w-4" />{busy ? t('Saving…') : t('Mark as produced')}
-                  </Button>
-                  <Button variant="ghost" disabled={busy} onClick={() => doing.say(block, 'removed')}>{t('Not a block: take it out')}</Button>
-                </>
+              {block.deleted_at ? (
+                <Button disabled={busy} onClick={() => doing.change(block, { deleted: false })}>{busy ? t('Saving…') : t('Put back')}</Button>
               ) : (
-                <Button variant="secondary" disabled={busy} onClick={() => doing.say(block, 'queue')}>{busy ? t('Saving…') : t('Back to the queue')}</Button>
+                <>
+                  {block.state === 'queue' ? (
+                    <Button disabled={busy} onClick={() => doing.change(block, { state: 'produced' })}>
+                      <Check className="mr-1.5 h-4 w-4" />{busy ? t('Saving…') : t('Mark as produced')}
+                    </Button>
+                  ) : (
+                    <Button variant="secondary" disabled={busy} onClick={() => doing.change(block, { state: 'queue' })}>{busy ? t('Saving…') : t('Back to the queue')}</Button>
+                  )}
+                  <Button variant="secondary" disabled={busy} onClick={() => doing.open(block, 'edit')}><Pencil className="mr-1.5 h-4 w-4" />{t('Edit')}</Button>
+                  <Button variant="secondary" disabled={busy} onClick={() => doing.open(block, 'delete')}><Trash2 className="mr-1.5 h-4 w-4" />{t('Delete')}</Button>
+                </>
               )}
             </div>
-            {block.state === 'queue' && (
-              <p className="text-xs text-muted">{t('Take out a person, an empty trolley, or a block that went out again. It can be put back.')}</p>
-            )}
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** Its photo, small, with its size and when it was taken: which block the pop-up is about. */
+function WhichBlock({ block, doing }: { block: Block; doing: Doing }) {
+  return (
+    <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3">
+      <BlockPhoto factoryId={doing.factoryId} block={block} small />
+      <BlockWords block={block} />
+    </div>
+  );
+}
+
+/**
+ * Editing a block: its size, typed in by hand in inches (the camera's own stays kept, and is one tap away), and of a
+ * produced one the day and time it was produced.
+ */
+export function BlockEdit({ block, doing, error, onCancel }: { block: Block; doing: Doing; error: string | null; onCancel: () => void }) {
+  const { t } = useT();
+  const [form, setForm] = useState<BlockForm>(() => formOf(block));
+  const [latest] = useState(() => atBox(new Date().toISOString()));
+  const set = (part: Partial<BlockForm>) => setForm((f) => ({ ...f, ...part }));
+  const problem = formProblem(block, form, t);
+  const change = problem ? null : blockChange(block, form);
+  const busy = doing.busy !== null;
+  const own = block.camera_size;
+  const ownBoxes = sizeBoxes(own);
+  const isOwn = form.length === ownBoxes.length && form.width === ownBoxes.width && form.height === ownBoxes.height;
+  return (
+    <form className="space-y-4 text-sm" onSubmit={(e) => { e.preventDefault(); if (change && !busy) doing.change(block, change); }}>
+      <WhichBlock block={block} doing={doing} />
+      <div className="grid grid-cols-3 gap-3">
+        {([['length', t('Length (in)')], ['width', t('Width (in)')], ['height', t('Height (in)')]] as const).map(([k, label]) => (
+          <label key={k} className="space-y-1">
+            <span className="block font-medium text-foreground">{label}</span>
+            <Input type="number" inputMode="decimal" min="0.4" max="393.7" step="any" value={form[k]} onChange={(e) => set({ [k]: e.target.value })} />
+          </label>
+        ))}
+      </div>
+      {own && (
+        <p className="text-muted">
+          {t('The camera measured {size}.', { size: sizesWord(own, t) ?? '' })}
+          {!isOwn && <button type="button" className="ml-1.5 font-medium text-primary hover:underline" onClick={() => set(ownBoxes)}>{t('Use it')}</button>}
+        </p>
+      )}
+      {block.state === 'produced' && (
+        <label className="block space-y-1">
+          <span className="block font-medium text-foreground">{t('Produced on')}</span>
+          <Input type="datetime-local" className="sm:w-64" min={atBox(block.passed_at) || undefined} max={latest} value={form.at} onChange={(e) => set({ at: e.target.value })} />
+        </label>
+      )}
+      {(problem ?? error) && <p className="text-red-600">{problem ?? error}</p>}
+      <div className="flex gap-2">
+        <Button type="submit" disabled={!change || busy}>{busy ? t('Saving…') : t('Save')}</Button>
+        <Button type="button" variant="ghost" onClick={onCancel}>{t('Cancel')}</Button>
+      </div>
+    </form>
+  );
+}
+
+/** Whether to delete a block: which one, and what that does. */
+export function BlockDelete({ block, doing, error, onCancel }: { block: Block; doing: Doing; error: string | null; onCancel: () => void }) {
+  const { t } = useT();
+  const busy = doing.busy !== null;
+  return (
+    <div className="space-y-4 text-sm">
+      <WhichBlock block={block} doing={doing} />
+      <p className="text-muted">{t('It leaves the table and is no longer counted. It can be put back from the end of the table.')}</p>
+      {error && <p className="text-red-600">{error}</p>}
+      <div className="flex gap-2">
+        <Button variant="danger" disabled={busy} onClick={() => doing.change(block, { deleted: true })}>{busy ? t('Deleting…') : t('Delete')}</Button>
+        <Button variant="ghost" onClick={onCancel}>{t('Cancel')}</Button>
       </div>
     </div>
   );

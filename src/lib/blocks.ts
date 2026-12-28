@@ -2,14 +2,19 @@
  * A gangsaw's blocks, as its machine page shows them (query-api src/blocks.js; the owner, 2026-12-28: "on the machine
  * page, for machine gangsaw ... i need table, showing its production, in queue block, produced block, time of picture
  * clicked and picture used for measurement"). A block is what passed under the gate camera's laser: from then on it is
- * in the queue, until somebody says it is produced. Sizes come in millimetres and are shown in inches (lib/cameras.ts).
+ * in the queue, until somebody says it is produced. Each row can be edited (a size typed in by hand, when it was
+ * produced) and deleted; put back, it is where it was. Sizes come in millimetres and are shown in inches (lib/cameras.ts).
  *
- * Pure, so tested: the words of the table.
+ * Pure, so tested: the words of the table, and what an edit sends.
  */
+import { inToMm, mmToIn, sizesWord } from '@/lib/cameras';
 import type { Translate } from '@/lib/i18n/translate';
+import { APP_TZ } from '@/lib/shifts';
 
-/** What is said of a block: waiting, produced, or no block at all (a person, one that went out again) and out of the table. */
-export type BlockState = 'queue' | 'produced' | 'removed';
+export type BlockState = 'queue' | 'produced';
+
+/** A size in millimetres; the height may be unknown (null). */
+export interface BlockSize { length_mm: number; width_mm: number; height_mm: number | null }
 
 export interface BlockPhoto {
   id: number;
@@ -28,19 +33,35 @@ export interface Block {
   number: number;
   /** When its end had passed the camera; null: the camera had no clock then. */
   passed_at: string | null;
-  /** The photo its size was measured from; with no size (`measured` false) one from the middle, to see what it was. */
+  /** The photo the camera's size came from; when it gave none (`measured` false) one from the middle, to see what it was. */
   photo: BlockPhoto | null;
-  measured: boolean;
-  /** No size yet: its photos are still being measured (a few minutes after it passed). */
-  measuring: boolean;
-  /** Null: not known, never 0. */
+  /** Its size: the one typed in by hand if there is one (`edited`), else the camera's. Null: not known, never 0. */
   length_mm: number | null;
   width_mm: number | null;
   height_mm: number | null;
+  edited: boolean;
+  /** The camera has a size of it (`camera_size`), whether it is the one shown or not. */
+  measured: boolean;
+  camera_size: BlockSize | null;
+  /** The camera has no size yet: its photos are still being measured (a few minutes after it passed). */
+  measuring: boolean;
+  /** Why the camera has none. */
   problem: 'no_photos' | 'not_measured' | 'not_whole' | string | null;
   state: BlockState;
-  /** Since when it is produced, or out of the table; null in the queue. */
-  state_at: string | null;
+  /** Since when it is produced; null in the queue. */
+  produced_at: string | null;
+  /** Since when it is deleted: out of the table, and what it was before is kept. */
+  deleted_at: string | null;
+}
+
+/** What is changed of a block: only what is in it. */
+export interface BlockChange {
+  state?: BlockState;
+  /** Since when it is produced (ISO). */
+  at?: string;
+  /** Typed in by hand; null: the camera's own again. */
+  size?: BlockSize | null;
+  deleted?: boolean;
 }
 
 /** A camera whose blocks come to this gangsaw. */
@@ -58,8 +79,9 @@ export interface BlocksResponse {
   /** The latest first, a page at a time. */
   produced: Block[];
   produced_total: number;
-  removed: Block[];
-  removed_total: number;
+  /** The latest first. */
+  deleted: Block[];
+  deleted_total: number;
 }
 
 export const blocksQueryKey = (factoryId: string, machineId: string) => ['machine-blocks', factoryId, machineId] as const;
@@ -78,13 +100,22 @@ export function producedOf(pages: readonly BlocksResponse[]): Block[] {
   return pages.flatMap((p) => p.produced).filter((b) => !seen.has(blockKey(b)) && seen.add(blockKey(b)));
 }
 
+/** Its size, when there is one: the one typed in by hand, or the camera's. */
+export function sizeOf(b: Pick<Block, 'length_mm' | 'width_mm' | 'height_mm'>): BlockSize | null {
+  return b.length_mm === null || b.width_mm === null ? null : { length_mm: b.length_mm, width_mm: b.width_mm, height_mm: b.height_mm };
+}
+
 /** Where a size would stand and there is none. */
 export function noSizeWord(b: Pick<Block, 'measuring'>, t: Translate): string {
   return b.measuring ? t('Measuring…') : t('Not measured');
 }
 
-/** What the photo is to the block's size, as a sentence: the one it was measured from, or why there is no size. */
-export function photoWord(b: Pick<Block, 'measured' | 'measuring' | 'problem'>, t: Translate): string {
+/** What the photo is to the block's size, as a sentence: the one it was measured from, or why the camera has no size. */
+export function photoWord(b: Pick<Block, 'measured' | 'measuring' | 'problem' | 'edited' | 'camera_size'>, t: Translate): string {
+  if (b.edited) {
+    const size = b.camera_size && sizesWord(b.camera_size, t);
+    return size ? t('Size typed in by hand. From this photo the camera measured {size}.', { size }) : t('Size typed in by hand: the camera has none.');
+  }
   if (b.measured) return t('The size was measured from this photo.');
   if (b.measuring) return t('Its photos are still being measured. This takes a few minutes.');
   switch (b.problem) {
@@ -92,6 +123,71 @@ export function photoWord(b: Pick<Block, 'measured' | 'measuring' | 'problem'>, 
     case 'not_measured': return t("No size: the camera's scale is not set yet. Set it once on the Cameras page, in the camera's Settings.");
     default: return t('No size: no photo of it was measured.');
   }
+}
+
+// --- editing -----------------------------------------------------------------------------------------------------
+
+/** The edit form's boxes, as typed: the sizes in inches, and (of a produced block) the day and time by the factory's clock. */
+export interface BlockForm { length: string; width: string; height: string; at: string }
+
+/** A time as a day-and-time box has it, by the factory's clock: "2026-12-28T17:30"; '' for none. */
+export function atBox(iso: string | null): string {
+  if (!iso) return '';
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: APP_TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(iso));
+  const of = (type: string) => parts.find((x) => x.type === type)?.value ?? '';
+  return `${of('year')}-${of('month')}-${of('day')}T${of('hour')}:${of('minute')}`;
+}
+
+/** The factory's clock is India's: always 5 hours 30 minutes ahead, no summer time. */
+const boxTime = (at: string): Date | null => {
+  const d = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(at) ? new Date(`${at}:00+05:30`) : null;
+  return d && !Number.isNaN(d.getTime()) ? d : null;
+};
+
+export function formOf(b: Block): BlockForm {
+  return { ...sizeBoxes(sizeOf(b)), at: atBox(b.produced_at) };
+}
+/** The three boxes of a size. */
+export function sizeBoxes(size: BlockSize | null): Pick<BlockForm, 'length' | 'width' | 'height'> {
+  return { length: mmToIn(size?.length_mm), width: mmToIn(size?.width_mm), height: mmToIn(size?.height_mm) };
+}
+
+/** Why the form cannot be saved, in words; null when it can. */
+export function formProblem(b: Block, form: BlockForm, t: Translate, now = Date.now()): string | null {
+  const boxes = [form.length, form.width, form.height].map((x) => x.trim());
+  if (boxes.some((x) => x !== '' && inToMm(x) === null)) return t('A size is a number of inches.');
+  if (boxes.some((x) => x !== '') && (boxes[0] === '' || boxes[1] === '')) return t('Give both its length and its width.');
+  if (boxes.every((x) => x === '') && sizeOf(b)) return t('Give both its length and its width.');
+  if (b.state !== 'produced') return null;
+  const at = boxTime(form.at);
+  if (!at) return t('Give the day and time it was produced.');
+  if (at.getTime() > now) return t('It cannot be produced in the future.');
+  if (b.passed_at && at.getTime() + 60_000 <= new Date(b.passed_at).getTime()) return t('It cannot be produced before it passed the gate.');
+  return null;
+}
+
+/**
+ * What an edit changes; null: nothing. A box left as it was keeps its millimetres; the camera's own figures typed in (or
+ * taken again) are the camera's size, no longer one typed in by hand.
+ */
+export function blockChange(b: Block, form: BlockForm): BlockChange | null {
+  const change: BlockChange = {};
+  const now = sizeOf(b), own = b.camera_size;
+  const mm = (text: string, k: keyof BlockSize) => {
+    const kept = [now?.[k] ?? null, own?.[k] ?? null].find((v) => v !== null && text.trim() === mmToIn(v));
+    return kept ?? inToMm(text);
+  };
+  const length_mm = mm(form.length, 'length_mm'), width_mm = mm(form.width, 'width_mm'), height_mm = mm(form.height, 'height_mm');
+  if (length_mm !== null && width_mm !== null) {
+    const same = (a: BlockSize | null) => a !== null && a.length_mm === length_mm && a.width_mm === width_mm && a.height_mm === height_mm;
+    if (same(own)) { if (b.edited) change.size = null; }
+    else if (!same(now)) change.size = { length_mm, width_mm, height_mm };
+  }
+  if (b.state === 'produced' && form.at !== atBox(b.produced_at)) {
+    const at = boxTime(form.at);
+    if (at) change.at = at.toISOString();
+  }
+  return Object.keys(change).length > 0 ? change : null;
 }
 
 /**

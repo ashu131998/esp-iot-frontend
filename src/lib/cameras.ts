@@ -161,9 +161,9 @@ export interface CamSettingsBody {
 export const camerasQueryKey = (factoryId: string) => ['cameras', factoryId] as const;
 export const cameraEventsQueryKey = (factoryId: string, boardId: string) => ['camera-events', factoryId, boardId] as const;
 
-/** A picture's address on this site (the proxy adds the sign-in; the API serves the JPEG). */
-export function pictureUrl(factoryId: string, boardId: string, pictureId: number): string {
-  return `/api/v1/factories/${encodeURIComponent(factoryId)}/cameras/${encodeURIComponent(boardId)}/pictures/${pictureId}`;
+/** A picture's address on this site (the proxy adds the sign-in; the API serves the JPEG). `small`: its small copy, for a list. */
+export function pictureUrl(factoryId: string, boardId: string, pictureId: number, { small = false } = {}): string {
+  return `/api/v1/factories/${encodeURIComponent(factoryId)}/cameras/${encodeURIComponent(boardId)}/pictures/${pictureId}${small ? '?small=1' : ''}`;
 }
 
 export function cameraTitle(c: Pick<Camera, 'board_id' | 'machine_name'>, t: Translate): string {
@@ -253,25 +253,42 @@ export function measureOf(c: Pick<Camera, 'measure'>): CamMeasure {
   return c.measure ?? { on: false, thing: 'any', distance_mm: null, mount_mm: null, lens: null, calibrated_at: null };
 }
 
+/** Sizes are kept in millimetres; people read and type inches (the owner, 2026-12-28: "all the reading i need them in inch, not cm"). */
+export const MM_PER_INCH = 25.4;
+
+/** A length in inches, to a tenth, without the unit ("14.0", for a column that says it). Null (unknown) stays unknown: never "0.0". */
+export function inches(mm: number | null | undefined): string | null {
+  if (mm === null || mm === undefined || !Number.isFinite(mm)) return null;
+  const n = Math.round((mm / MM_PER_INCH) * 10) / 10;
+  return n > 0 ? n.toFixed(1) : null;
+}
+
+/** A length with its unit: "14.0 in". */
+export function sizeWord(mm: number | null | undefined, t: Translate): string | null {
+  const n = inches(mm);
+  return n === null ? null : t('{n} in', { n });
+}
+
+/** The sizes of one thing: "14.0 × 10.2 × 11.8 in", without a height that is not known; null without a length or a width. */
+export function sizesWord(m: { length_mm: number | null; width_mm: number | null; height_mm: number | null }, t: Translate): string | null {
+  const [length, width, height] = [inches(m.length_mm), inches(m.width_mm), inches(m.height_mm)];
+  return length && width ? t('{n} in', { n: [length, width, height].filter(Boolean).join(' × ') }) : null;
+}
+
 /**
- * A length as people say it: centimetres, to a millimetre under a metre ("18.6 cm"), whole from a metre up
- * ("302 cm"). Null (unknown) stays unknown: never "0 cm".
+ * Inches typed into a form, as whole millimetres; empty or not a positive number: null. `kept`: the millimetres the
+ * form was opened with: a box left as it was keeps them, not what its rounded inches come to.
  */
-export function sizeWord(mm: number | null | undefined): string | null {
-  if (mm === null || mm === undefined || !Number.isFinite(mm) || mm <= 0) return null;
-  const cm = mm / 10;
-  return cm >= 100 ? `${Math.round(cm)} cm` : `${(Math.round(cm * 10) / 10).toFixed(1)} cm`;
+export function inToMm(text: string, kept: number | null = null): number | null {
+  const typed = String(text).trim().replace(',', '.');
+  if (kept !== null && typed === mmToIn(kept)) return kept;
+  const n = Number(typed);
+  return typed !== '' && Number.isFinite(n) && n > 0 ? Math.round(n * MM_PER_INCH) : null;
 }
 
-/** Centimetres typed into a form, as whole millimetres; empty or not a positive number: null. */
-export function cmToMm(text: string): number | null {
-  const n = Number(String(text).trim().replace(',', '.'));
-  return String(text).trim() !== '' && Number.isFinite(n) && n > 0 ? Math.round(n * 10) : null;
-}
-
-/** Millimetres as the centimetres a form shows ("15", "18.6"); null: empty. */
-export function mmToCm(mm: number | null | undefined): string {
-  return mm === null || mm === undefined ? '' : String(Math.round(mm) / 10);
+/** Millimetres as the inches a form shows ("6", "78.7"); null: empty. */
+export function mmToIn(mm: number | null | undefined): string {
+  return mm === null || mm === undefined ? '' : String(Math.round((mm / MM_PER_INCH) * 10) / 10);
 }
 
 /** The outline as an SVG polygon's points, in the measured picture's own pixels ("28,54.5 571.1,27.2 ..."). */
@@ -296,7 +313,7 @@ export function measureProblemWord(problem: string | null, t: Translate): string
 
 export interface MeasureWords {
   tone: Tone;
-  /** The sizes ("18.6 cm × 13.4 cm"), or the one sentence that says why there are none. */
+  /** The sizes ("7.3 × 5.3 in"), or the one sentence that says why there are none. */
   title: string;
   /** What the sizes are and how they were got; absent when the title says it all. */
   subtitle?: string;
@@ -314,8 +331,8 @@ export function measurementWords(c: Pick<Camera, 'measure' | 'last_measurement' 
   if (c.last_picture.preview) return { tone: 'idle', title: t('It is measured when the full-size picture arrives, in a few seconds.') };
   if (!m || m.picture_id !== c.last_picture.id) return { tone: 'idle', title: t('This picture has not been measured yet.') };
   if (!m.corners) return { tone: 'warn', title: measureProblemWord(m.problem, t) };
-  const [length, width, height] = [sizeWord(m.length_mm), sizeWord(m.width_mm), sizeWord(m.height_mm)];
-  if (!length || !width) {
+  const sizes = sizesWord(m, t);
+  if (!sizes) {
     return {
       tone: 'warn',
       title: m.distance_mm === null
@@ -324,11 +341,9 @@ export function measurementWords(c: Pick<Camera, 'measure' | 'last_measurement' 
     };
   }
   const from = m.distance_from === 'camera'
-    ? t('Distance {distance}, read by the camera', { distance: sizeWord(m.distance_mm) ?? '' })
-    : t('Distance {distance}, as typed in Settings', { distance: sizeWord(m.distance_mm) ?? '' });
-  return height
-    ? { tone: 'good', title: `${length} × ${width} × ${height}`, subtitle: `${t('Length × width × height')} · ${from}` }
-    : { tone: 'good', title: `${length} × ${width}`, subtitle: `${t('Length × width')} · ${from}` };
+    ? t('Distance {distance}, read by the camera', { distance: sizeWord(m.distance_mm, t) ?? '' })
+    : t('Distance {distance}, as typed in Settings', { distance: sizeWord(m.distance_mm, t) ?? '' });
+  return { tone: 'good', title: sizes, subtitle: `${inches(m.height_mm) ? t('Length × width × height') : t('Length × width')} · ${from}` };
 }
 
 /** How a camera's white balance stands; a server that says nothing of it: the camera's own. */

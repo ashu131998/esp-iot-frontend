@@ -5,6 +5,7 @@ import { alerts_app } from './alerts-app';
 import { ims_app } from './ims-app';
 import { attendance } from './attendance';
 import { auth } from './auth';
+import { blocks } from './blocks';
 import { cameras } from './cameras';
 import { calibration } from './calibration';
 import { common } from './common';
@@ -38,6 +39,7 @@ export const HI_NAMESPACES: Record<string, Messages> = {
   pages,
   results,
   cameras,
+  blocks,
   wifi,
   support,
   plants,

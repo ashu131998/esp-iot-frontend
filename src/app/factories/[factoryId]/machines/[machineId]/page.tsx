@@ -6,7 +6,9 @@ import { QuerySuspense } from '@/components/ui/query-suspense';
 import { StatGridSkeleton, TableSkeleton } from '@/components/ui/page-skeletons';
 import { MachineStatusClient } from '@/components/factory/machine-status-client';
 import { CalibrateButton } from '@/components/factory/calibrate-button';
+import { GangsawBlocks } from '@/components/factory/gangsaw-blocks';
 import { MachineConfigCard } from '@/components/factory/machine-config-card';
+import { hasBlocks } from '@/lib/blocks';
 import { getT } from '@/lib/i18n/server';
 import { NavDim } from '@/lib/navigation-context';
 import { serverApi } from '@/lib/server-api';
@@ -98,6 +100,9 @@ export default async function MachineDetailPage({
           </div>
         </div>
       )}
+
+      {/* A gangsaw: its blocks come first, all of them: the dates below are for the figures under them */}
+      {hasBlocks(machine) && <GangsawBlocks factoryId={factoryId} machineId={machineId} />}
 
       <DateRangeToolbar
         minDate={factory.created_at}

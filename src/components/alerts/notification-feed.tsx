@@ -20,6 +20,8 @@ const TYPE_LABEL: Record<string, string> = {
   machine_down: 'Machine stopped',
   owner_machine_down: 'Owner · machine stopped',
   machine_up_config: 'Machine running again',
+  whatsapp_machine_stopped: 'WhatsApp · machine stopped',
+  whatsapp_machine_running: 'WhatsApp · machine running again',
   owner_machine_up: 'Owner · machine running',
   downtime_reason_reply: 'Reason from worker',
   config_selection_reply: 'Config from worker',
@@ -89,7 +91,7 @@ export function NotificationFeed({ factoryId }: { factoryId: string }) {
           notifications.map((n) => (
             <ListRow
               key={n.notification_id}
-              tone={n.status === 'failed' ? 'bad' : n.status === 'simulated' ? 'idle' : 'good'}
+              tone={n.status === 'failed' ? 'bad' : n.status === 'simulated' || n.status === 'sending' ? 'idle' : 'good'}
               title={rowTitle(n, t)}
               detail={rowDetail(n, t, locale)}
             />

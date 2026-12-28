@@ -63,6 +63,8 @@ export const alerts: Messages = {
   'Machine stopped': 'मशीन रुकी',
   'Owner · machine stopped': 'मालिक · मशीन रुकी',
   'Machine running again': 'मशीन फिर चली',
+  'WhatsApp · machine stopped': 'WhatsApp · मशीन रुकी',
+  'WhatsApp · machine running again': 'WhatsApp · मशीन फिर चली',
   'Owner · machine running': 'मालिक · मशीन चल रही',
   'Reason from worker': 'कारीगर से कारण',
   'Config from worker': 'कारीगर से कॉन्फ़िग',

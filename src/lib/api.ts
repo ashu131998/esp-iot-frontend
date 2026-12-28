@@ -70,7 +70,7 @@ import type {
   WorkerDays, WorkerShiftDays,
   WorkerFinger,
 } from '@/lib/attendance';
-import type { Block, BlockState, BlocksResponse } from '@/lib/blocks';
+import type { Block, BlockChange, BlocksResponse } from '@/lib/blocks';
 import type { CameraEvent, CamerasResponse, CamMeasure, CamMeasurement, CamSettings, CamSettingsBody, CamWhite } from '@/lib/cameras';
 import type { PeriodBody, SubscriptionPeriod, SubscriptionResponse } from '@/lib/subscriptions';
 import type {
@@ -1315,11 +1315,11 @@ export const api = {
     request<BlocksResponse>(
       `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/blocks${qs(params)}`, options,
     ),
-  /** What became of a block: produced, no block and out of the table, or back in the queue. */
-  setBlockState: (factoryId: string, machineId: string, block: Pick<Block, 'camera_id' | 'number'>, state: BlockState) =>
+  /** Change a block: that it is produced and since when, its size typed in by hand, deleted or put back. */
+  changeBlock: (factoryId: string, machineId: string, block: Pick<Block, 'camera_id' | 'number'>, change: BlockChange) =>
     request<{ block: Block }>(
       `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/blocks/${encodeURIComponent(block.camera_id)}/${block.number}`,
-      { method: 'PUT', body: JSON.stringify({ state }) },
+      { method: 'PUT', body: JSON.stringify(change) },
     ),
 
   /** Real boards with their state (staff); see AdminBoard. */

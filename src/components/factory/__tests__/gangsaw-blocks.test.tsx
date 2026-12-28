@@ -1,7 +1,8 @@
 /**
  * A gangsaw's table of blocks rendered with sample data (server render): the queue in the order the blocks came, then
  * what was produced; each with the photo its size was measured from, when that was taken, and its size in inches; what
- * its admin can say of a block and a worker cannot; no size, no photo, no camera; a block opened; Hindi and Gujarati.
+ * its admin can do with each row and a worker cannot; no size, no photo, no camera; a block opened, edited, deleted; Hindi
+ * and Gujarati.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -16,19 +17,21 @@ import { hi } from '@/lib/i18n/messages/hi';
 const auth = { canWriteFactory: true };
 vi.mock('@/lib/auth-context', () => ({ useAuth: () => auth }));
 
-const { BlockDetails, BlocksCard } = await import('@/components/factory/gangsaw-blocks');
+const { BlockDelete, BlockDetails, BlockEdit, BlocksCard } = await import('@/components/factory/gangsaw-blocks');
 
 const F = 'mill-01', G = 'g1';
 const photo = (id: number, taken: string) => ({ id, taken_at: taken, width: 1600, height: 1200, corners: [[185, 83], [877, 129], [858, 1040], [150, 1055]] as [number, number][] });
 const block = (number: number, more: Partial<Block> = {}): Block => ({
-  camera_id: 'cam-1', number, passed_at: '2026-12-28T08:59:30.000Z', photo: photo(number * 10, '2026-12-28T08:59:27.000Z'), measured: true, measuring: false,
-  length_mm: 355, width_mm: 258, height_mm: 300, problem: null, state: 'queue', state_at: null, ...more,
+  camera_id: 'cam-1', number, passed_at: '2026-12-28T08:59:30.000Z', photo: photo(number * 10, '2026-12-28T08:59:27.000Z'),
+  length_mm: 355, width_mm: 258, height_mm: 300, edited: false, measured: true, camera_size: { length_mm: 355, width_mm: 258, height_mm: 300 }, measuring: false, problem: null,
+  state: 'queue', produced_at: null, deleted_at: null, ...more,
 });
-const made = (number: number, at: string, more: Partial<Block> = {}) => block(number, { state: 'produced', state_at: at, ...more });
+const made = (number: number, at: string, more: Partial<Block> = {}) => block(number, { state: 'produced', produced_at: at, ...more });
+const deleted = (number: number, more: Partial<Block> = {}) => block(number, { deleted_at: '2026-12-28T09:00:00.000Z', ...more });
 const ON = [{ board_id: 'cam-1', online: true, last_beat_at: '2026-12-28T09:00:00.000Z' }];
 const response = (more: Partial<BlocksResponse> = {}): BlocksResponse => ({
   machine_id: G, cameras: ON, queue: [block(11), block(12, { length_mm: 3048, width_mm: 1905, height_mm: null, photo: photo(120, '2026-12-28T10:15:00.000Z') })],
-  produced: [made(9, '2026-12-28T06:30:00.000Z'), made(8, '2026-12-27T14:00:00.000Z')], produced_total: 2, removed: [], removed_total: 0, ...more,
+  produced: [made(9, '2026-12-28T06:30:00.000Z'), made(8, '2026-12-27T14:00:00.000Z')], produced_total: 2, deleted: [], deleted_total: 0, ...more,
 });
 
 function render(node: ReactNode, data: BlocksResponse | null = null, locale: 'en' | 'hi' | 'gu' = 'en') {
@@ -69,8 +72,9 @@ describe('the table', () => {
     expect(html).not.toMatch(/\bcm\b/);
   });
 
-  it('a produced block says since when; only one in the queue can be marked as produced', () => {
+  it('a produced block says since when; every row can be edited and deleted, and one in the queue marked as produced', () => {
     const list = rows(table()).filter((r) => r.includes('data-block'));
+    for (const label of ['Edit', 'Delete']) expect(list.every((r) => r.includes(`aria-label="${label}"`))).toBe(true);
     expect(list[2]).toContain('aria-label="Produced"');
     expect(words(list[2])).toContain('28 Dec, 12:00 pm');
     expect(list.map((r) => r.includes('Mark as produced'))).toEqual([true, true, false, false]);
@@ -78,10 +82,9 @@ describe('the table', () => {
 
   it('a worker sees the same table and can change nothing', () => {
     asWorker(() => {
-      const html = table({ removed: [block(5, { state: 'removed' })], removed_total: 1 });
+      const html = table({ deleted: [deleted(5)], deleted_total: 1 });
       expect(rows(html).filter((r) => r.includes('data-block'))).toHaveLength(4);
-      expect(html).not.toContain('Mark as produced');
-      expect(html).not.toContain('taken out');
+      for (const text of ['Mark as produced', 'aria-label="Edit"', 'aria-label="Delete"', '1 deleted']) expect(html).not.toContain(text);
     });
   });
 
@@ -97,7 +100,7 @@ describe('the table', () => {
   });
 
   it('no size yet, no size at all, no photo: said so', () => {
-    const none = { measured: false, length_mm: null, width_mm: null, height_mm: null };
+    const none = { measured: false, length_mm: null, width_mm: null, height_mm: null, camera_size: null };
     const html = table({ queue: [block(11, { ...none, measuring: true }), block(12, { ...none, problem: 'not_whole', photo: { ...photo(120, '2026-12-28T10:15:00.000Z'), corners: null } }), block(13, { ...none, photo: null })] });
     const [one, two, three] = rows(html).filter((r) => r.includes('data-block'));
     expect(one).toContain('Measuring…');
@@ -117,10 +120,20 @@ describe('the table', () => {
     expect(table({ cameras: [{ ...ON[0], online: false }] })).toMatch(/The gate camera is offline since 28 Dec, 0?2:30/);
   });
 
-  it('what was taken out: how many, folded away', () => {
-    const html = table({ removed: [block(5, { state: 'removed', state_at: '2026-12-28T09:00:00.000Z' })], removed_total: 1 });
-    expect(html).toContain('1 taken out · Show');
+  it('what was deleted: how many, folded away; a server that says nothing of it yet: none', () => {
+    const html = table({ deleted: [deleted(5)], deleted_total: 1 });
+    expect(html).toContain('1 deleted · Show');
     expect(html).not.toContain('Put back');
+    expect(table({ deleted: undefined, deleted_total: undefined })).not.toContain('deleted');
+  });
+
+  it('a size typed in by hand is the one shown, and said to be so', () => {
+    const typed = block(11, { edited: true, length_mm: 3048, width_mm: 1905, height_mm: null, measured: false, camera_size: null, photo: { ...photo(110, '2026-12-28T08:59:27.000Z'), corners: null } });
+    const html = table({ queue: [typed, block(12)] });
+    const [first, second] = rows(html).filter((r) => r.includes('data-block'));
+    expect([...first.matchAll(/tabular-nums">([^<]*)</g)].map((m) => m[1])).toEqual(['120.0', '75.0', '—']);
+    expect([first.includes('Edited'), second.includes('Edited')]).toEqual([true, false]);
+    expect(words(html.slice(html.indexOf('</table>')))).toMatch(/120\.0 × 75\.0 in ?28 Dec, 0?2:29 pm · Edited/);
   });
 
   it('more was produced than the first page: how many of them show', () => {
@@ -138,8 +151,9 @@ describe('the table', () => {
   });
 });
 
+const doing = { factoryId: F, canWrite: true, busy: null as string | null, change: () => {}, open: () => {} };
+
 describe('a block opened', () => {
-  const doing = { factoryId: F, canWrite: true, busy: null, say: () => {}, open: () => {} };
   const opened = (b: Block, more: Partial<typeof doing> = {}, error: string | null = null) => render(<BlockDetails block={b} place={1} doing={{ ...doing, ...more }} error={error} />);
 
   it('the photo it was measured from, whole, its size, and when to the second the photo was taken', () => {
@@ -151,32 +165,68 @@ describe('a block opened', () => {
     expect(html).toMatch(/Passed the gate<\/dt><dd>28 Dec 2026, 0?2:29:30/);
   });
 
-  it('in the queue: produced, or no block; produced or taken out: back to the queue; a worker: nothing', () => {
-    const waiting = opened(block(11));
-    expect(waiting).toContain('Mark as produced');
-    expect(waiting).toContain('Not a block: take it out');
-    for (const state of ['produced', 'removed'] as const) {
-      const html = opened(block(11, { state, state_at: '2026-12-28T12:00:00.000Z' }));
-      expect(html).toContain('Back to the queue');
-      expect(html).not.toContain('Mark as produced');
-      expect(html).toContain(state === 'produced' ? '>Produced</dt>' : '>Taken out</dt>');
-      expect(words(html)).toMatch(/28 Dec, 0?5:30 pm/);
-    }
+  it('what can be done with it: in the queue, produced, deleted; a worker: nothing', () => {
+    const buttons = (html: string) => [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => words(m[1]));
+    expect(buttons(opened(block(11)))).toEqual(['Mark as produced', 'Edit', 'Delete']);
+    const produced = opened(made(11, '2026-12-28T12:00:00.000Z'));
+    expect(buttons(produced)).toEqual(['Back to the queue', 'Edit', 'Delete']);
+    expect(words(produced)).toMatch(/Produced ?28 Dec, 0?5:30 pm/);
+    const gone = opened(deleted(11, { state: 'produced', produced_at: '2026-12-28T12:00:00.000Z' }));
+    expect(buttons(gone)).toEqual(['Put back']);
+    expect(words(gone)).toMatch(/Produced ?28 Dec, 0?5:30 pm ?Deleted ?28 Dec, 0?2:30 pm/);
+    expect(opened(deleted(11))).not.toContain('In queue');   // it has no place there now
     expect(opened(block(11), { canWrite: false })).not.toContain('<button');
   });
 
   it('while it is being saved the buttons wait; a refusal is said', () => {
-    const busy = opened(block(11), { busy: 'cam-1/11' as never });
+    const busy = opened(block(11), { busy: 'cam-1/11' });
     expect(busy).toContain('Saving…');
-    expect(busy.match(/<button[^>]*disabled=""/g)).toHaveLength(2);
+    expect(busy.match(/<button[^>]*disabled=""/g)).toHaveLength(3);
     expect(opened(block(11), {}, 'No such block at this gangsaw')).toContain('No such block at this gangsaw');
   });
 
   it('no size: the photo is not called the measured one', () => {
-    const html = opened(block(11, { measured: false, length_mm: null, width_mm: null, height_mm: null, problem: 'not_whole', passed_at: null }));
+    const html = opened(block(11, { measured: false, length_mm: null, width_mm: null, height_mm: null, camera_size: null, problem: 'not_whole', passed_at: null }));
     expect(html).toContain('No size: none of its photos shows the whole block.');
     expect(html).not.toContain('The size was measured from this photo.');
     expect(html).not.toContain('Length (in)');
     expect(html).toMatch(/Passed the gate<\/dt><dd>—/);
+  });
+});
+
+describe('a block edited or deleted', () => {
+  const edit = (b: Block, error: string | null = null, locale: 'en' | 'hi' = 'en') => render(<BlockEdit block={b} doing={doing} error={error} onCancel={() => {}} />, null, locale);
+  const boxes = (html: string) => [...html.matchAll(/<input[^>]*type="([^"]*)"[^>]*value="([^"]*)"/g)].map((m) => [m[1], m[2]]);
+
+  it('the form: its size in inches, what the camera measured; nothing to save until something is changed', () => {
+    const html = edit(block(11));
+    expect(boxes(html)).toEqual([['number', '14'], ['number', '10.2'], ['number', '11.8']]);
+    expect(html).toContain('The camera measured 14.0 × 10.2 × 11.8 in.');
+    expect(html).not.toContain('Use it');
+    expect(html).toMatch(/<button[^>]*type="submit"[^>]*disabled=""[^>]*>Save/);
+    expect(html).not.toContain('Produced on');
+  });
+
+  it('a produced one: when, too, no earlier than it passed the gate', () => {
+    const html = edit(made(11, '2026-12-28T12:00:00.000Z'));
+    expect(boxes(html).at(-1)).toEqual(['datetime-local', '2026-12-28T17:30']);
+    expect(html).toContain('min="2026-12-28T14:29"');
+  });
+
+  it('a size typed in before: the camera\'s own is one tap away; the camera has none: nothing said of it', () => {
+    expect(edit(block(11, { edited: true, length_mm: 381 }))).toContain('Use it');
+    const none = edit(block(11, { measured: false, length_mm: null, width_mm: null, height_mm: null, camera_size: null }));
+    expect(boxes(none).map((b) => b[1])).toEqual(['', '', '']);
+    expect(none).not.toContain('The camera measured');
+    expect(edit(block(11), 'The width must be between 0.4 and 393.7 inches')).toContain('The width must be between');
+    expect(edit(made(11, '2026-12-28T12:00:00.000Z'), null, 'hi')).toContain(hi['Produced on']);
+  });
+
+  it('deleting asks first: which block, and that it can be put back', () => {
+    const html = render(<BlockDelete block={block(11)} doing={doing} error={null} onCancel={() => {}} />);
+    expect(html).toContain('14.0 × 10.2 × 11.8 in');
+    expect(html).toContain('It leaves the table and is no longer counted. It can be put back from the end of the table.');
+    expect(html).toMatch(/bg-red-600[^>]*>Delete</);
+    expect(render(<BlockDelete block={block(11)} doing={{ ...doing, busy: 'cam-1/11' }} error="No" onCancel={() => {}} />)).toContain('Deleting…');
   });
 });

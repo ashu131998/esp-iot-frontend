@@ -975,6 +975,93 @@ describe('Workers', () => {
       expect(line).toContain('aria-label="दिन की शिफ्ट"');
     });
 
+    describe('and their machine, of the list every client has (the owner, 2026-12-28: "add machine also while onboarding or manange the worker", "give a dropdown for machine", "right now department is there keep it")', () => {
+      const KINDS = [{ id: 'cutter', name: 'Cutter' }, { id: 'gangsaw', name: 'Gangsaw' }];
+      const onMachines = (over: Partial<AttendanceWorkers> = {}) => {
+        const data = team({ machine_kinds: KINDS, machine_messages: true, ...over });
+        const [first, second, third] = data.workers;
+        return { ...data, workers: [
+          { ...first, machine_kind: 'cutter', phone: '+91 98765 43210', number_ok: true },
+          { ...second, machine_kind: 'gangsaw', phone: null, number_ok: false },
+          { ...third, machine_kind: null, phone: '12345', number_ok: false },
+        ] };
+      };
+      const noteOf = (html: string) => /data-machine-note="([a-z_]+)">([^<]*)</.exec(html)?.slice(1) ?? null;
+      const edit = (w: TeamWorker, data = onMachines(), messages: Record<string, string> | null = null, locale: 'en' | 'hi' | 'gu' = messages ? 'hi' : 'en') => render(
+        <EditDetailsSheet worker={w} shifts={SHIFTS} kinds={data.machine_kinds} messages={data.machine_messages} profiles={data.profiles} departments={data.departments} onClose={noop} />,
+        () => {}, messages, locale,
+      );
+
+      it('each row says it after the department; a number that cannot be dialled says so', () => {
+        const rows = rowsOf(screen(onMachines()));
+        expect(rows.map((r) => [r.id, detailOf(r.html)])).toEqual([
+          ['ravi', ['sun', 'Machine Operator · Cutting · Cutter']],
+          ['sita', ['moon', 'Accountant · Gangsaw']],
+          ['gita', [null, 'Block Cutter · Gangsaw']],                  // her department; she has no machine
+        ]);
+        // the messages of Sita's machine have no number to go to; Gita has no machine, so hers is nobody's business here
+        expect(rows.map((r) => /data-phone-note="([a-z]+)"/.exec(r.html)?.[1] ?? null)).toEqual([null, 'none', null]);
+        expect(asViewer(() => screen(onMachines()))).not.toContain('data-phone-note');
+      });
+
+      it('on a computer a column of its own beside the department; no column from a server that has no list yet', () => {
+        const table = (data: AttendanceWorkers) => {
+          display.computer = true;
+          try { return screen(data); } finally { display.computer = false; }
+        };
+        const html = table(onMachines());
+        expect([...html.matchAll(/<th[^>]*>([^<]*)</g)].map((m) => m[1]).filter(Boolean)).toEqual(['Worker', 'Shift', 'Role', 'Department', 'Machine', 'Phone']);
+        expect([...html.matchAll(/<span data-worker-machine="true">([\s\S]*?)<\/td>/g)].map((m) => textOf(m[1]))).toEqual(['Cutter', 'Gangsaw', '—']);
+        expect(table(team())).not.toContain('data-worker-machine');
+      });
+
+      it('the Manage tab says it under the department, and when their number cannot be dialled', () => {
+        const data = onMachines();
+        const manage = (w: TeamWorker, numberNote: 'none' | 'check' | null = null, kinds: typeof data.machine_kinds = data.machine_kinds) => render(
+          <ManageWorkerSheet worker={w} shifts={SHIFTS} kinds={kinds} numberNote={numberNote} simulated={false} onEdit={noop} onRegister={noop} onClose={noop} />,
+        );
+        expect(detailRows(manage(data.workers[0]))).toEqual([['Profile', null, 'Machine Operator'], ['Department', null, 'Cutting'], ['Machine', null, 'Cutter'], ['Shift', 'sun', '']]);
+        expect(detailRows(manage(data.workers[1], 'none'))[2]).toEqual(['Machine', null, 'GangsawNo mobile number']);
+        expect(detailRows(manage(data.workers[1], 'check'))[2][2]).toContain('Check the mobile number');
+        expect(detailRows(manage(data.workers[2]))[2]).toEqual(['Machine', null, 'Not set']);
+        expect(detailRows(render(<ManageWorkerSheet worker={ravi} shifts={SHIFTS} simulated={false} onEdit={noop} onRegister={noop} onClose={noop} />)).map((r) => r[0])).toEqual(['Profile', 'Department', 'Shift']);
+      });
+
+      it('changing it: a dropdown under the department, the whole list and "No machine", theirs chosen; and what it brings, by their shift and number', () => {
+        const { workers: [first, second, third] } = onMachines();
+        const html = edit(first);
+        expect(optionsOf(html, 'Machine')).toEqual([['', 'No machine', false], ['cutter', 'Cutter', true], ['gangsaw', 'Gangsaw', false]]);
+        expect(chosenOf(html, 'Department')).toBe('Cutting');           // the department is still there, above it
+        expect(html.indexOf('aria-label="Machine"')).toBeGreaterThan(html.indexOf('aria-label="Department"'));
+        expect(html.indexOf('data-shift-choice')).toBeGreaterThan(html.indexOf('aria-label="Machine"'));
+        expect(noteOf(html)).toEqual(['shift', 'During their shift, WhatsApp tells them when this machine stops and when it runs again.']);
+        expect(noteOf(edit({ ...first, shift_id: null }))).toEqual(['always', 'With no shift set, WhatsApp tells them at any hour when this machine stops and when it runs again.']);
+        expect(noteOf(edit(second))).toEqual(['no_number', 'Add their mobile number: without it WhatsApp cannot tell them when this machine stops.']);
+        expect(chosenOf(edit(third), 'Machine')).toBe('No machine');
+        expect(noteOf(edit(third))).toBeNull();                         // no machine chosen: nothing to say
+        // where no message goes from (WhatsApp not set up, a demo plant) none is promised; a server with no list: not asked
+        expect(noteOf(edit(first, onMachines({ machine_messages: false })))).toBeNull();
+        expect(edit(first, onMachines({ machine_kinds: undefined }))).not.toContain('aria-label="Machine"');
+      });
+
+      it('adding a worker asks for it too, none chosen', () => {
+        const html = render(<AddWorkerSheet here={onMachines()} onClose={noop} />);
+        expect(optionsOf(html, 'Machine').map((o) => o[1])).toEqual(['No machine', 'Cutter', 'Gangsaw']);
+        expect(chosenOf(html, 'Machine')).toBe('No machine');
+        expect(chosenOf(html, 'Department')).toBe('No department');
+        expect(render(<AddWorkerSheet here={team()} onClose={noop} />)).not.toContain('aria-label="Machine"');
+      });
+
+      it('in Hindi and Gujarati', () => {
+        const [first] = onMachines().workers;
+        expect(optionsOf(edit(first, onMachines(), hi), 'मशीन').map((o) => o[1])).toEqual(['कोई मशीन नहीं', 'कटर', 'गैंगसॉ']);
+        expect(noteOf(edit(first, onMachines(), hi))?.[1]).toBe('यह मशीन रुकने पर और फिर चलने पर WhatsApp इन्हें शिफ्ट के दौरान बताता है।');
+        expect(optionsOf(edit(first, onMachines(), gu, 'gu'), 'મશીન').map((o) => o[1])).toEqual(['કોઈ મશીન નહીં', 'કટર', 'ગેંગસો']);
+        expect(noteOf(edit(first, onMachines(), gu, 'gu'))?.[1]).toBe('આ મશીન બંધ થાય અને ફરી ચાલુ થાય ત્યારે WhatsApp તેમને શિફ્ટ દરમિયાન જણાવે છે.');
+        expect(detailOf(rowsOf(screen(onMachines(), hi))[0].html)?.[1]).toBe('मशीन ऑपरेटर · Cutting · कटर');   // the factory's own word stays as typed
+      });
+    });
+
     it('anyone else reads the details on the rows and has no way to change them', () => {
       const viewer = asViewer(() => screen(team()));
       expect(textOf(viewer)).toContain('Machine Operator · Cutting');

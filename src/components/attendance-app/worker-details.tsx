@@ -11,10 +11,11 @@ import { Field, Input, Select } from '@/components/ui/input';
 import { Sheet } from '@/components/ui/sheet';
 import { api } from '@/lib/api';
 import {
-  LABEL_MAX, NEW_WORD, PROFILE_OPTIONS, attendanceKeys, detailsFormOf, detailsValid, shiftMark, wordChoices, wordPicked, workerEditBody,
-  type DetailsForm, type ShiftMark, type TeamShift, type TeamWorker, type WorkerDetails,
+  LABEL_MAX, NEW_WORD, PROFILE_OPTIONS, attendanceKeys, detailsFormOf, detailsValid, machineMessageNote, machineName, shiftMark, wordChoices,
+  wordPicked, workerEditBody, type DetailsForm, type ShiftMark, type TeamShift, type TeamWorker, type WorkerDetails,
 } from '@/lib/attendance';
 import { useT } from '@/lib/i18n/context';
+import type { MachineKind } from '@/lib/machine-kinds';
 import { cn } from '@/lib/utils';
 
 /**
@@ -22,7 +23,10 @@ import { cn } from '@/lib/utils';
  * worker", "which department worker is in: cutting, gangsaw", "profile of worker: operator, manager, accountant"):
  * the line that says it under a worker's name, the three fields that set it when a worker is added, and the sheet
  * that changes it later. A profile and a department are the factory's own words: chosen from the ones it uses
- * already, or typed. A shift is one of the factory's shifts.
+ * already, or typed. A shift is one of the factory's shifts. Their machine (the owner, 2026-12-28: "add machine also
+ * while onboarding or manange the worker", "give a dropdown for machine") is one of a constant list, the same for every
+ * client: when a machine of that kind stops, and when it runs again, its workers are told on WhatsApp (query-api
+ * machine-kinds.js, notify/machine-messages.js).
  *
  * A worker's shift is shown by a sun (a day shift) or a moon (a night shift), not by its name (the owner,
  * 2026-12-24: "except in the shifts above dont use the words Day shift, Night shift, only tell sun moon"): the
@@ -59,25 +63,29 @@ export function ShiftValue({ mark }: { mark: ShiftMark }) {
 }
 
 /**
- * A worker's shift, profile and department, those there are: the shift's sun or moon first (so a list can be read
- * down for who is on which shift), then the words ("Machine Operator · Cutting"); nothing when none. Never cut
- * short: on a phone a long one goes on to a second line (a row beside a button is narrow, and these are what the
- * line is there for).
+ * A worker's shift, profile, department and machine, those there are: the shift's sun or moon first (so a list can
+ * be read down for who is on which shift), then the words ("Machine Operator · Cutting · Cutter 1"); nothing when
+ * none. Never cut short: on a phone a long one goes on to a second line (a row beside a button is narrow, and these
+ * are what the line is there for).
  */
-export function DetailsLine({ worker, shifts, today = false, className }: {
-  worker: WorkerDetails;
+export function DetailsLine({ worker, shifts, kinds, today = false, className }: {
+  worker: WorkerDetails & Pick<TeamWorker, 'machine_kind'>;
   /** The factory's shifts, to find the worker's among. */
   shifts?: ReadonlyArray<Pick<TeamShift, 'shift_id' | 'name' | 'by_day'>>;
+  /** The list of machines, to name the worker's by; none given, none said. */
+  kinds?: readonly MachineKind[];
   /** On Today the profile is left out: a row there is read for the shift and the department. */
   today?: boolean;
   className?: string;
 }) {
   const { t } = useT();
   const mark = shiftMark(shifts, worker.shift_id);
+  const machine = machineName(worker, kinds);
   const words = [
     mark?.named ? t(mark.name) : null,
     !today && worker.role ? t(worker.role) : null,
     worker.department || null,
+    machine ? t(machine) : null,
   ].filter((part): part is string => Boolean(part));
   const sign = mark && mark.byDay !== null ? <ShiftSign byDay={mark.byDay} name={t(mark.name)} className={words.length > 0 ? 'mr-1.5' : undefined} /> : null;
   if (!sign && words.length === 0) return null;
@@ -131,6 +139,42 @@ function WordField({ label, value, onChange, options, none, placeholder, transla
   );
 }
 
+/** The machine a worker works on: the list every client has, in its own order, as the department's list is; "No machine" first. */
+function MachineField({ form, onChange, kinds, phone, messages }: {
+  form: DetailsForm;
+  onChange: (form: DetailsForm) => void;
+  kinds: readonly MachineKind[];
+  phone: string;
+  messages: boolean | undefined;
+}) {
+  const { t } = useT();
+  return (
+    <Field label={t('Machine')}>
+      <Select aria-label={t('Machine')} value={form.machine_kind} onChange={(e) => onChange({ ...form, machine_kind: e.target.value })}>
+        <option value="">{t('No machine')}</option>
+        {kinds.map((k) => <option key={k.id} value={k.id}>{t(k.name)}</option>)}
+      </Select>
+      <MachineNote form={form} phone={phone} messages={messages} />
+    </Field>
+  );
+}
+
+/** What choosing a machine brings the worker: the WhatsApp message, and when; or that there is no number for it to go to. */
+function MachineNote({ form, phone, messages }: { form: DetailsForm; phone: string; messages: boolean | undefined }) {
+  const { t } = useT();
+  const note = machineMessageNote(form, phone, messages);
+  if (!note) return null;
+  return (
+    <p className={cn('mt-2 text-xs', note === 'no_number' ? 'text-amber-700' : 'text-muted')} data-machine-note={note}>
+      {note === 'no_number'
+        ? t('Add their mobile number: without it WhatsApp cannot tell them when this machine stops.')
+        : note === 'shift'
+          ? t('During their shift, WhatsApp tells them when this machine stops and when it runs again.')
+          : t('With no shift set, WhatsApp tells them at any hour when this machine stops and when it runs again.')}
+    </p>
+  );
+}
+
 /**
  * The shift a worker is on, chosen with one tap: a button a shift, each with its sun or moon and its hours (no
  * name: the owner, 2026-12-24), and "No shift". The name is said to a screen reader. A server that does not say
@@ -168,11 +212,18 @@ export function ShiftPicker({ shifts, value, onChange }: { shifts: readonly Team
   );
 }
 
-/** The three fields: profile, department, shift. `saved`: what the worker has now, so the lists always hold it. */
-export function DetailsFields({ form, onChange, shifts, profiles, departments, saved = null }: {
+/**
+ * The fields: profile, department, machine, shift. `saved`: what the worker has now, so the lists always hold it.
+ * `phone`, `messages`: the number the form holds, and whether a machine's workers are told of its stops from here (what
+ * is said under the machine).
+ */
+export function DetailsFields({ form, onChange, shifts, kinds, messages, phone = '', profiles, departments, saved = null }: {
   form: DetailsForm;
   onChange: (form: DetailsForm) => void;
   shifts: readonly TeamShift[] | undefined;
+  kinds?: readonly MachineKind[];
+  messages?: boolean;
+  phone?: string;
   profiles: readonly string[] | undefined;
   departments: readonly string[] | undefined;
   saved?: WorkerDetails | null;
@@ -197,6 +248,9 @@ export function DetailsFields({ form, onChange, shifts, profiles, departments, s
         none={t('No department')}
         placeholder={t('New department')}
       />
+      {form.machine_kind !== undefined && kinds && (
+        <MachineField form={form} onChange={onChange} kinds={kinds} phone={phone} messages={messages} />
+      )}
       {shiftList.length > 0 && (
         <Field label={t('Shift')}>
           <ShiftPicker shifts={shiftList} value={form.shift_id} onChange={(shift_id) => onChange({ ...form, shift_id })} />
@@ -207,13 +261,17 @@ export function DetailsFields({ form, onChange, shifts, profiles, departments, s
 }
 
 /**
- * A worker's profile, department, shift and mobile number, changed by the factory's admins. Saved together; what
- * was not touched is sent as it is, so nothing else of the worker changes. The number is where the reminder to
- * punch goes (components/attendance-app/reminder.tsx).
+ * A worker's profile, department, machine, shift and mobile number, changed by the factory's admins. Saved together;
+ * what was not touched is sent as it is, so nothing else of the worker changes. The number is where the reminder to
+ * punch (components/attendance-app/reminder.tsx) and their machine's messages go.
  */
-export function EditDetailsSheet({ worker, shifts, profiles, departments, onClose }: {
+export function EditDetailsSheet({ worker, shifts, kinds, messages, profiles, departments, onClose }: {
   worker: TeamWorker;
   shifts: readonly TeamShift[] | undefined;
+  /** The list of machines (AttendanceWorkers.machine_kinds); none: no machine is asked about. */
+  kinds?: readonly MachineKind[];
+  /** Whether a machine's workers are told of its stops from here (AttendanceWorkers.machine_messages). */
+  messages?: boolean;
   profiles: readonly string[] | undefined;
   departments: readonly string[] | undefined;
   onClose: () => void;
@@ -221,7 +279,7 @@ export function EditDetailsSheet({ worker, shifts, profiles, departments, onClos
   const { factoryId } = useTeam();
   const { t } = useT();
   const queryClient = useQueryClient();
-  const [form, setForm] = useState<DetailsForm>(() => detailsFormOf(worker, shifts));
+  const [form, setForm] = useState<DetailsForm>(() => detailsFormOf(worker, shifts, kinds));
   const [phone, setPhone] = useState(worker.phone ?? '');
   const save = useMutation({
     mutationFn: () => api.updateWorker(factoryId, worker.worker_id, workerEditBody(form, phone)),
@@ -234,7 +292,17 @@ export function EditDetailsSheet({ worker, shifts, profiles, departments, onClos
   return (
     <Sheet title={t('Details of {name}', { name: worker.name })} onClose={onClose}>
       <div className="space-y-4">
-        <DetailsFields form={form} onChange={setForm} shifts={shifts} profiles={profiles} departments={departments} saved={worker} />
+        <DetailsFields
+          form={form}
+          onChange={setForm}
+          shifts={shifts}
+          kinds={kinds}
+          messages={messages}
+          phone={phone}
+          profiles={profiles}
+          departments={departments}
+          saved={worker}
+        />
         <Field label={t('Mobile number')}>
           <Input type="tel" inputMode="tel" autoComplete="off" aria-label={t('Mobile number')} placeholder={t('+91 …')} value={phone} onChange={(e) => setPhone(e.target.value)} />
         </Field>

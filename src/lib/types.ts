@@ -439,6 +439,8 @@ export interface Worker {
   /** What the Team app keeps of them (lib/attendance.ts): their department, and the shift they are on (one of the factory's). */
   department?: string | null;
   shift_id?: string | null;
+  /** The machine they work on, one of the list every client has (the owner, 2026-12-28): they are told of its stops on WhatsApp. */
+  machine_kind?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -451,6 +453,8 @@ export interface CreateWorkerInput {
   /** null takes it away again. */
   department?: string | null;
   shift_id?: string | null;
+  /** The machine they work on, by its id on the list every client has; null takes it away again. */
+  machine_kind?: string | null;
   skills?: string[];
   /** null takes it away again. */
   phone?: string | null;
@@ -500,12 +504,13 @@ export interface CreateScheduleInput {
 }
 
 export interface ActiveAssignment {
-  schedule_id: string;
+  /** null: the machine the worker works on (the Team app), not planned on the Scheduling page; it has no task or times. */
+  schedule_id: string | null;
   worker_id: string;
   worker_name: string | null;
   worker_role: string | null;
   worker_phone: string | null;
-  task: string;
+  task: string | null;
   start_time: string | null;
   end_time: string | null;
   status: string;

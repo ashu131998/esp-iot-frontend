@@ -11,10 +11,10 @@ import {
   LABEL_MAX, NEW_WORD, NO_ANSWER_MS, NO_FILTER, PROFILE_OPTIONS, REQUEST_POLL_MS, STATUS_ORDER, STATUS_TONE, TODAY_REFRESH_MS,
   attendanceKeys, canCancel, canRegisterFinger, choiceForMonth, clockHours, countStatuses, dayKeyAt, defaultDayIn, departmentsOf, rolesOf,
   detailsBody, detailsFormOf, detailsValid, factoryMoment, filterOn, filterWorkers, fingerCounts, fingerNumber, fingersBeingRemoved, firstStatus, presenceWindow, remindMinutes,
-  hasPenalties, hasSimulatedTerminal, hoursText, isActive, isMonthKey, monthCsvHeaders, monthCsvName, monthCsvRows, monthKeyAt, monthName, monthOfChoice, newWorkerBody,
+  hasPenalties, hasSimulatedTerminal, hoursText, isActive, isMonthKey, machineMessageNote, machineName, machinePhoneNotes, monthCsvHeaders, monthCsvName, monthCsvRows, monthKeyAt, monthName, monthOfChoice, newWorkerBody,
   notComeTone, onAnotherDay, penaltyText, phoneNote, phoneNotes, refusalOf, registrationPhase, reminderOn, reminderReach, reminderWaits, retryAttendance,
   shiftBySun, shiftMark, shiftMonth, shiftsInUse, shiftsToday, statusCountTone, subscriptionEnded, todayHeadline, totalHoursText,
-  validFilter, wordChoices, wordPicked, workerEditBody, type MonthSheet, type PunchReminder, type ShiftToday, type Terminal,
+  validFilter, wordChoices, wordPicked, workerEditBody, type MonthSheet, type PunchReminder, type ShiftToday, type TeamWorker, type Terminal,
   type TerminalRequest, type TodayStatus,
 } from '@/lib/attendance';
 import {
@@ -417,6 +417,57 @@ describe('a worker\'s profile, department and shift', () => {
     expect(detailsValid({ role: 'x'.repeat(LABEL_MAX), department: 'y'.repeat(LABEL_MAX), shift_id: '' })).toBe(true);
     expect(detailsValid({ role: 'x'.repeat(LABEL_MAX + 1), department: '', shift_id: '' })).toBe(false);
     expect(detailsValid({ role: 'Manager', department: 'y'.repeat(LABEL_MAX + 1), shift_id: '' })).toBe(false);
+  });
+});
+
+describe('a worker\'s machine, of the list every client has (the owner, 2026-12-28: "give a dropdown for machine", "machine list is constant", "global list for all the clients")', () => {
+  const KINDS = [{ id: 'cutter', name: 'Cutter' }, { id: 'gangsaw', name: 'Gangsaw' }];
+
+  it('the form starts with theirs while it is on the list; a new worker with none; with no list, no machine is asked about', () => {
+    expect(detailsFormOf({ role: 'Manager', machine_kind: 'gangsaw' }, undefined, KINDS)).toEqual({ role: 'Manager', department: '', shift_id: '', machine_kind: 'gangsaw' });
+    expect(detailsFormOf({ role: 'Manager', machine_kind: 'loom' }, undefined, KINDS).machine_kind).toBe('');
+    expect(detailsFormOf(null, undefined, KINDS).machine_kind).toBe('');
+    expect(detailsFormOf({ role: 'Manager' }, undefined, KINDS).machine_kind).toBe('');
+    for (const none of [undefined, []]) expect(detailsFormOf({ role: 'Manager', machine_kind: 'cutter' }, undefined, none)).not.toHaveProperty('machine_kind');
+  });
+
+  it('it is sent beside the department and the shift; none is null (taken away); not asked about, nothing is sent', () => {
+    const form = { role: 'Manager', department: 'Cutting', shift_id: 'B', machine_kind: 'cutter' };
+    expect(detailsBody(form)).toEqual({ role: 'Manager', department: 'Cutting', shift_id: 'B', machine_kind: 'cutter' });
+    expect(workerEditBody({ ...form, machine_kind: '' }, '')).toEqual({ role: 'Manager', department: 'Cutting', shift_id: 'B', machine_kind: null, phone: null });
+    expect(detailsBody({ role: 'Manager', department: '', shift_id: '' })).not.toHaveProperty('machine_kind');
+  });
+
+  it('a new worker is sent with the machine chosen, at another plant too: the list is every plant\'s; none chosen: without', () => {
+    const who = { name: 'Mohan Lal', employee_code: '', phone: '' };
+    const details = { role: 'Helper', department: 'Cutting', shift_id: 'A', machine_kind: 'cutter' };
+    expect(newWorkerBody(who, details, false)).toEqual({ name: 'Mohan Lal', role: 'Helper', department: 'Cutting', shift_id: 'A', machine_kind: 'cutter' });
+    expect(newWorkerBody(who, details, true)).toEqual({ name: 'Mohan Lal', role: 'Helper', machine_kind: 'cutter' });
+    expect(newWorkerBody(who, { ...details, machine_kind: '' }, true)).toEqual({ name: 'Mohan Lal', role: 'Helper' });
+  });
+
+  it('its name, as the list has it', () => {
+    expect(machineName({ machine_kind: 'gangsaw' }, KINDS)).toBe('Gangsaw');
+    for (const none of [{ machine_kind: 'loom' }, { machine_kind: null }, {}]) expect(machineName(none, KINDS)).toBeNull();
+    expect(machineName({ machine_kind: 'gangsaw' }, undefined)).toBeNull();
+  });
+
+  it('what the form says of the message: during their shift; at any hour with no shift; or that there is no number for it', () => {
+    const form = { role: 'Helper', department: '', shift_id: 'B', machine_kind: 'cutter' };
+    expect(machineMessageNote(form, '98765 43210', true)).toBe('shift');
+    expect(machineMessageNote({ ...form, shift_id: '' }, '98765 43210', true)).toBe('always');
+    expect(machineMessageNote(form, '  ', true)).toBe('no_number');
+    // no machine chosen, or nothing is sent from this server: nothing is promised
+    for (const none of ['', undefined]) expect(machineMessageNote({ ...form, machine_kind: none }, '98765 43210', true)).toBeNull();
+    for (const off of [false, undefined]) expect(machineMessageNote(form, '98765 43210', off)).toBeNull();
+  });
+
+  it('whose rows say something of their number: those with a machine whose number WhatsApp cannot dial, and only where messages go', () => {
+    const w = (worker_id: string, over: Partial<TeamWorker>) => ({ worker_id, status: 'active', machine_kind: 'cutter', number_ok: false, ...over }) as TeamWorker;
+    const workers = [w('none', {}), w('fine', { number_ok: true }), w('no machine', { machine_kind: null }), w('left', { status: 'left' }), w('old server', { number_ok: undefined }), w('unset', { machine_kind: undefined })];
+    expect([...machinePhoneNotes({ workers, machine_messages: true })]).toEqual(['none']);
+    expect([...machinePhoneNotes({ workers, machine_messages: false })]).toEqual([]);
+    expect([...machinePhoneNotes({ workers })]).toEqual([]);
   });
 });
 

@@ -25,8 +25,9 @@ import { TBody, TD, TH, THead, TR } from '@/components/ui/table';
 import { api } from '@/lib/api';
 import {
   NO_FILTER, PASSWORD_MIN, attendanceKeys, canRegisterFinger, departmentsOf, detailsFormOf, detailsValid, filterWorkers, fingerCounts,
-  fingerNumber, fingersBeingRemoved, hasSimulatedTerminal, isActive, newWorkerBody, operatorLoginValid, phoneNote, phoneNotes, retryAttendance,
-  rolesOf, shiftMark, shiftsInUse, validFilter, type AppRole, type AttendanceWorkers, type DetailsForm, type ShiftDayRange, type TeamShift,
+  fingerNumber, fingersBeingRemoved, hasSimulatedTerminal, isActive, machineName, machinePhoneNotes, newWorkerBody,
+  operatorLoginValid, phoneNote, phoneNotes, retryAttendance, rolesOf, shiftMark, shiftsInUse, validFilter, type AppRole,
+  type AttendanceWorkers, type DetailsForm, type ShiftDayRange, type TeamShift,
   type TeamWorker, type Terminal, type WorkerFilter, type WorkerFinger,
 } from '@/lib/attendance';
 import { workerHref } from '@/lib/attendance-app';
@@ -36,6 +37,7 @@ import { useT } from '@/lib/i18n/context';
 import { generatePassword } from '@/lib/onboarding';
 import { telHref } from '@/lib/plants';
 import { JUST_FETCHED_MS } from '@/lib/query-freshness';
+import type { MachineKind } from '@/lib/machine-kinds';
 import { useComputerScreen } from '@/lib/use-wide-screen';
 import { cn } from '@/lib/utils';
 
@@ -107,7 +109,7 @@ export function TeamWorkers() {
           base={base}
           filter={filter}
           onFilter={setFilter}
-          noPhone={phoneNotes(reminding)}
+          noPhone={canWriteFactory ? new Set([...phoneNotes(reminding), ...machinePhoneNotes(data)]) : NOBODY}
           onAdd={canManagePeople ? () => setOpen({ kind: 'add' }) : null}
           canManage={canWriteFactory}
         />
@@ -136,7 +138,10 @@ export function WorkerLists({ data, base, filter, onFilter, noPhone = NOBODY, on
   base: string;
   filter: WorkerFilter;
   onFilter: (filter: WorkerFilter) => void;
-  /** The workers whose rows say something of their mobile number (lib/attendance.ts phoneNotes): the reminder would be theirs but for it. */
+  /**
+   * The workers whose rows say something of their mobile number (lib/attendance.ts phoneNotes, machinePhoneNotes): the
+   * reminder to punch, or their machine's messages, would be theirs but for it.
+   */
   noPhone?: ReadonlySet<string>;
   /** null: the person only reads. */
   onAdd: (() => void) | null;
@@ -177,12 +182,13 @@ export function WorkerLists({ data, base, filter, onFilter, noPhone = NOBODY, on
           {kept.length === 0
             ? <ListEmpty>{data.workers.length === 0 ? t('No workers yet.') : t('Nobody to show yet.')}</ListEmpty>
             : computer
-              ? <WorkerTable workers={shown} shifts={data.shifts} base={base} noPhone={noPhone} listKey={listKey} canManage={canManage} />
+              ? <WorkerTable workers={shown} shifts={data.shifts} kinds={data.machine_kinds} base={base} noPhone={noPhone} listKey={listKey} canManage={canManage} />
               : shown.map((w) => (
                 <WorkerRow
                   key={w.worker_id}
                   worker={w}
                   shifts={data.shifts}
+                  kinds={data.machine_kinds}
                   href={workerHref(base, w.worker_id)}
                   noPhone={noPhone}
                 />
@@ -211,15 +217,16 @@ function FingerMark({ registered }: { registered: boolean }) {
 
 /**
  * A worker's row: their fingerprint (green: a finger registered; struck through: none), name and code; their shift
- * (its sun or moon), profile and department; of their fingers in words only what the fingerprint cannot say, that
+ * (its sun or moon), profile, department and machine; of their fingers in words only what the fingerprint cannot say, that
  * one is being removed (the owner, 2026-12-24: "no more need to show no finger registered?"; the count is in their
  * page). Tapping it opens their page, whose Manage tab manages them (no Manage button on the row; the owner,
  * 2026-12-25: "why manage button here is needed when we already have manage inside"). Beside it a button that calls
  * them.
  */
-function WorkerRow({ worker, shifts, href, noPhone = NOBODY }: {
+function WorkerRow({ worker, shifts, kinds, href, noPhone = NOBODY }: {
   worker: TeamWorker;
   shifts: readonly TeamShift[] | undefined;
+  kinds: readonly MachineKind[] | undefined;
   href: string;
   noPhone?: ReadonlySet<string>;
 }) {
@@ -239,7 +246,7 @@ function WorkerRow({ worker, shifts, href, noPhone = NOBODY }: {
             {worker.name}
             {worker.employee_code && <span className="ml-2 text-sm font-normal text-muted">{worker.employee_code}</span>}
           </p>
-          <DetailsLine worker={worker} shifts={shifts} className="text-sm" />
+          <DetailsLine worker={worker} shifts={shifts} kinds={kinds} className="text-sm" />
           {removing > 0 && <p className="text-sm text-amber-700" data-finger-note="removing">{tn(removing, '{count} being removed', '{count} being removed')}</p>}
           {phone && <p className="text-sm text-amber-700" data-phone-note={phone}>{phone === 'none' ? t('No mobile number') : t('Check the mobile number')}</p>}
         </div>
@@ -253,14 +260,16 @@ function WorkerRow({ worker, shifts, href, noPhone = NOBODY }: {
 /**
  * The workers on a computer, as the dashboard's lists are there: a table, one worker a line (the owner, 2026-12-24:
  * "make better ui similar to dashboard"). Their fingerprint and name (with, under it, a finger being removed),
- * their shift's sun or moon, profile, department, mobile number, and an arrow to their page: its Manage tab for
+ * their shift's sun or moon, profile, department, machine, mobile number, and an arrow to their page: its Manage tab for
  * those who manage them (the owner, 2026-12-25: "manage button is not needed, just provide any arrow instead, so it
  * consumes less space"). A name opens their month. Those who left the factory are greyed, their grey dot in place of
  * the fingerprint.
  */
-function WorkerTable({ workers, shifts, base, noPhone, listKey, canManage }: {
+function WorkerTable({ workers, shifts, kinds, base, noPhone, listKey, canManage }: {
   workers: readonly TeamWorker[];
   shifts: readonly TeamShift[] | undefined;
+  /** The list of machines; none (a server from before it): no such column. */
+  kinds: readonly MachineKind[] | undefined;
   base: string;
   noPhone: ReadonlySet<string>;
   /** What the list is of (its filters): the columns are measured again when it changes. */
@@ -278,6 +287,7 @@ function WorkerTable({ workers, shifts, base, noPhone, listKey, canManage }: {
           <TH>{t('Shift')}</TH>
           <TH>{t('Role')}</TH>
           <TH>{t('Department')}</TH>
+          {kinds && <TH>{t('Machine')}</TH>}
           <TH>{t('Phone')}</TH>
           <TH className="w-12 pr-4 sm:pr-5">{canManage && <span className="sr-only">{t('Manage')}</span>}</TH>
         </tr>
@@ -290,6 +300,7 @@ function WorkerTable({ workers, shifts, base, noPhone, listKey, canManage }: {
           const phone = gone ? null : phoneNote(worker, noPhone);
           const mark = shiftMark(shifts, worker.shift_id);
           const tel = telHref(worker.phone);
+          const machine = machineName(worker, kinds);
           return (
             <TR key={worker.worker_id} className={cn(gone && 'opacity-60')} data-worker={worker.worker_id} data-worker-table-row>
               <TD className="pl-4 sm:pl-5">
@@ -310,6 +321,7 @@ function WorkerTable({ workers, shifts, base, noPhone, listKey, canManage }: {
               <TD>{mark ? <ShiftValue mark={mark} /> : none}</TD>
               <TD>{worker.role ? t(worker.role) : none}</TD>
               <TD className="break-words">{worker.department || none}</TD>
+              {kinds && <TD><span data-worker-machine>{machine ? t(machine) : none}</span></TD>}
               <TD>
                 {tel ? <a href={tel} className="whitespace-nowrap tabular-nums text-foreground hover:text-primary hover:underline" data-call={tel.slice(4)}>{worker.phone}</a> : none}
                 {phone && <p className="text-xs text-amber-700" data-phone-note={phone}>{phone === 'none' ? t('No mobile number') : t('Check the mobile number')}</p>}
@@ -380,16 +392,16 @@ export function TerminalCard({ terminals }: { terminals: Terminal[] }) {
 }
 
 /**
- * Add a worker: their name, and what the factory keeps of them (code, phone, profile, department, shift). The same
- * call the dashboard's Team page makes (one list of people); a login for the alerts is given there, a worker needs
- * none to punch. `here`: this plant's shifts and the words it uses.
+ * Add a worker: their name, and what the factory keeps of them (code, phone, profile, department, machine, shift).
+ * The same call the dashboard's Team page makes (one list of people); a login for the alerts is given there, a worker
+ * needs none to punch. `here`: this plant's shifts and the words it uses, and the list of machines.
  */
 export function AddWorkerSheet({ here, onClose }: { here: AttendanceWorkers; onClose: () => void }) {
   const { factoryId } = useTeam();
   const { t } = useT();
   const queryClient = useQueryClient();
   const [form, setForm] = useState({ name: '', employee_code: '', phone: '' });
-  const [details, setDetails] = useState<DetailsForm>(() => detailsFormOf());
+  const [details, setDetails] = useState<DetailsForm>(() => detailsFormOf(null, undefined, here.machine_kinds));
   // what they are in the app: a worker, or the factory's operator (who needs a sign-in: their email and a password)
   const [appRole, setAppRole] = useState<AppRole>('employee');
   const [login, setLogin] = useState({ email: '', password: '' });
@@ -424,6 +436,9 @@ export function AddWorkerSheet({ here, onClose }: { here: AttendanceWorkers; onC
           form={details}
           onChange={setDetails}
           shifts={elsewhere ? [] : here.shifts}
+          kinds={here.machine_kinds}
+          messages={here.machine_messages}
+          phone={form.phone}
           profiles={here.profiles}
           departments={elsewhere ? undefined : here.departments}
         />
@@ -489,15 +504,19 @@ export function AppRoleFields({ role, onRole, login, onLogin }: {
 }
 
 /**
- * One worker, for the factory's admins: their profile, department and shift with the way to change them, the days
+ * One worker, for the factory's admins: their profile, department, machine and shift with the way to change them, the days
  * they are on another shift than their usual one (and the way to set one), their consent on record, each finger
  * with its removal, registering another, a touch on the simulated terminal (stage), and marking them as left.
  * Removing and leaving each ask once more before they are sent: a removed finger has to be registered again at the
  * terminal.
  */
-export function ManageWorkerSheet({ worker, shifts, shiftDays, presence = false, canLeave = true, simulated, inline = false, onEdit, onDayShift, onRegister, onClose }: {
+export function ManageWorkerSheet({ worker, shifts, kinds, numberNote = null, shiftDays, presence = false, canLeave = true, simulated, inline = false, onEdit, onDayShift, onRegister, onClose }: {
   worker: TeamWorker;
   shifts: readonly TeamShift[] | undefined;
+  /** The list of machines; none (a server from before it): nothing is said of the worker's. */
+  kinds?: readonly MachineKind[];
+  /** Why their machine's messages cannot reach them (lib/attendance.ts phoneNote): no number, or one that cannot be dialled. */
+  numberNote?: 'none' | 'check' | null;
   /** The days whose shift can be set now; none from a server that does not take a day's shift yet. */
   shiftDays?: ShiftDayRange;
   /** Whether the factory has presence punches: only then is the worker's "punch alert" there to set. */
@@ -577,6 +596,7 @@ export function ManageWorkerSheet({ worker, shifts, shiftDays, presence = false,
   // in a sheet the question takes the sheet's place; in place it opens over the page
   if (!inline && (leftSheet || removeSheet)) return leftSheet ?? removeSheet;
   const shift = shiftMark(shifts, worker.shift_id);
+  const machine = machineName(worker, kinds);
   const detail = (label: string, value: React.ReactNode | null) => (
     <div className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
       <dt className="shrink-0 text-muted">{label}</dt>
@@ -595,6 +615,12 @@ export function ManageWorkerSheet({ worker, shifts, shiftDays, presence = false,
           <dl className="divide-y divide-gray-100 overflow-hidden rounded-xl border">
             {detail(t('Profile'), worker.role ? t(worker.role) : null)}
             {detail(t('Department'), worker.department || null)}
+            {kinds && detail(t('Machine'), machine ? (
+              <span data-details-machine>
+                {t(machine)}
+                {numberNote && <span className="block text-xs font-normal text-amber-700" data-phone-note={numberNote}>{numberNote === 'none' ? t('No mobile number') : t('Check the mobile number')}</span>}
+              </span>
+            ) : null)}
             {detail(t('Shift'), shift ? <ShiftValue mark={shift} /> : null)}
             {worker.login_role === 'operator' && detail(t('Role'), t('Factory operator'))}
           </dl>
@@ -701,6 +727,8 @@ export function WorkerManagePanel({ workerId }: { workerId: string }) {
         inline
         worker={worker}
         shifts={data.shifts}
+        kinds={data.machine_kinds}
+        numberNote={phoneNote(worker, machinePhoneNotes(data))}
         shiftDays={data.shift_days}
         presence={Boolean(data.checks)}
         canLeave={canManagePeople}
@@ -711,7 +739,15 @@ export function WorkerManagePanel({ workerId }: { workerId: string }) {
         onClose={() => setOpen(null)}
       />
       {open?.kind === 'edit' && (
-        <EditDetailsSheet worker={worker} shifts={data.shifts} profiles={data.profiles} departments={data.departments} onClose={() => setOpen(null)} />
+        <EditDetailsSheet
+          worker={worker}
+          shifts={data.shifts}
+          kinds={data.machine_kinds}
+          messages={data.machine_messages}
+          profiles={data.profiles}
+          departments={data.departments}
+          onClose={() => setOpen(null)}
+        />
       )}
       {open?.kind === 'day-shift' && data.shift_days && data.shifts && (
         <DayShiftSheet worker={worker} shifts={data.shifts} range={data.shift_days} day={open.day} onClose={() => setOpen(null)} />

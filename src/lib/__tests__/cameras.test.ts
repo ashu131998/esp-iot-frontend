@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  EVENT_TONE, GATE_WALLS, MEASURED_THINGS, PICTURE_EVERY, cameraTitle, canCalibrate, eventWords, gateOf, gateWallWord, inToMm, inches, laserWord, measureOf,
+  EVENT_TONE, GATE_INWARDS, GATE_WALLS, MEASURED_THINGS, PICTURE_EVERY, cameraTitle, canCalibrate, eventWords, gateInwardsWord, gateOf, gateWallWord, inToMm,
+  inches, laserWord, measureOf,
   measureProblemWord, measuredThingWord,
   measurementWords, mmToIn, outlinePoints, pictureEveryWord, pictureKindWord, pictureUrl, sizeWord, sizesWord, summaryWords,
   canSetWhite, whiteFixed, whiteOf, whiteProblemWord, whiteWords,
@@ -178,6 +179,15 @@ describe('a monitor above a gate (2026-12-29)', () => {
   it('the wall\'s side in words: right first, as the server takes it when nothing is said', () => {
     expect(GATE_WALLS).toEqual(['right', 'left']);
     expect(GATE_WALLS.map((w) => gateWallWord(w, t))).toEqual(['On the right of the picture', 'On the left of the picture']);
+  });
+
+  it('which way a trolley rolls in, in words: towards the wall first, as the server takes it when nothing is said (2026-12-30)', () => {
+    expect(GATE_INWARDS).toEqual(['wall', 'away']);
+    expect(GATE_INWARDS.map((w) => gateInwardsWord(w, t))).toEqual(['Towards the wall, and under it', 'Out from under the wall, away from it']);
+    for (const [locale, messages] of [['hi', hi], ['gu', gu]] as const) {
+      const tr = makeTranslator(messages, locale);
+      expect(gateInwardsWord('away', tr.t)).toBe(messages['Out from under the wall, away from it']);
+    }
   });
 
   it('what the laser read with a picture, in inches; nothing read, or a server that sends none: null, never 0', () => {

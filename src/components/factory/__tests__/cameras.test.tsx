@@ -467,6 +467,22 @@ describe('a monitor above a gate, in its settings (2026-12-29)', () => {
     expect(html).not.toContain('Use the last picture');   // the last picture came with no reading
   });
 
+  it('which way a trolley rolls in (2026-12-30): asked of a monitor above a gate only; towards the wall until said otherwise, and what is kept is shown', () => {
+    const off = render(<CameraSettingsForm factoryId={F} camera={{ ...camera, measure }} onClose={() => {}} />);
+    expect(off).not.toContain('Which way a trolley rolls in');
+    // a gate set before this was asked: towards the wall
+    const usual = render(<CameraSettingsForm factoryId={F} camera={{ ...camera, measure: gate }} onClose={() => {}} />);
+    expect(usual).toContain('Which way a trolley rolls in, to the machine');
+    expect(usual).toMatch(/<option value="wall" selected="">Towards the wall, and under it<\/option>/);
+    expect(usual).toContain('Out from under the wall, away from it');
+    expect(usual).toContain('A trolley rolling the other way is rolling out: that is cut marble, and it is not put in the queue.');
+    const other = render(<CameraSettingsForm factoryId={F} camera={{ ...camera, measure: { ...gate, gate: { ...gate.gate, inwards: 'away' as const } } }} onClose={() => {}} />);
+    expect(other).toMatch(/<option value="away" selected="">Out from under the wall, away from it<\/option>/);
+    const hindi = render(<CameraSettingsForm factoryId={F} camera={{ ...camera, measure: gate }} onClose={() => {}} />, undefined, hi);
+    expect(hindi).toContain(hi['Which way a trolley rolls in, to the machine']);
+    expect(hindi).toContain(hi['Towards the wall, and under it']);
+  });
+
   it('the last picture came with a laser reading: one tap takes it; already the same: nothing to take', () => {
     const html = render(<CameraSettingsForm factoryId={F} camera={{ ...camera, measure: gate, last_picture: photo }} onClose={() => {}} />);
     expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*>Use the last picture&#x27;s reading: 192\.0 in<\/button>/);

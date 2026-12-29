@@ -31,6 +31,15 @@ export interface Block {
   /** Which it is: the camera's own number for it, on that camera. */
   camera_id: string;
   number: number;
+  /** Several on one trolley (the owner, 2026-12-29): which of them, the first under the gate 1, and of how many. A server from before leaves them out: one. */
+  n?: number;
+  of?: number;
+  /** Its trolley is still being counted. */
+  counting?: boolean;
+  /** Why somebody should look at the count (the owner: "mark it in the ui dashboard"), until something is done with the block. */
+  check?: string[];
+  /** The size is rough. */
+  about?: boolean;
   /** When its end had passed the camera; null: the camera had no clock then. */
   passed_at: string | null;
   /** The photo the camera's size came from; when it gave none (`measured` false) one from the middle, to see what it was. */
@@ -92,7 +101,7 @@ export function hasBlocks(machine: { kind?: string | null } | null | undefined):
 }
 
 /** One block, whichever list it is in. */
-export const blockKey = (b: Pick<Block, 'camera_id' | 'number'>) => `${b.camera_id}/${b.number}`;
+export const blockKey = (b: Pick<Block, 'camera_id' | 'number' | 'n'>) => `${b.camera_id}/${b.number}${(b.n ?? 1) > 1 ? `/${b.n}` : ''}`;
 
 /** The pages of what was produced as one list: a block that moved from one page to the next meanwhile is there once. */
 export function producedOf(pages: readonly BlocksResponse[]): Block[] {
@@ -106,19 +115,45 @@ export function sizeOf(b: Pick<Block, 'length_mm' | 'width_mm' | 'height_mm'>): 
 }
 
 /** Where a size would stand and there is none. */
-export function noSizeWord(b: Pick<Block, 'measuring'>, t: Translate): string {
+export function noSizeWord(b: Pick<Block, 'measuring' | 'counting'>, t: Translate): string {
+  if (b.counting) return t('Counting the blocks…');
   return b.measuring ? t('Measuring…') : t('Not measured');
 }
 
+/** "Block 2 of 3", of several on one trolley; null for one alone. */
+export function trolleyWord(b: Pick<Block, 'n' | 'of'>, t: Translate): string | null {
+  return (b.of ?? 1) > 1 ? t('Block {n} of {count}', { n: b.n ?? 1, count: b.of ?? 1 }) : null;
+}
+
+/** Why the count of its trolley should be looked at, in plain words, each once; [] for no reason. */
+export function checkWords(b: Pick<Block, 'check'>, t: Translate): string[] {
+  const word = (why: string) => {
+    switch (why) {
+      case 'not_joined': case 'joined_badly': return t('The photos could not be joined: count by eye.');
+      case 'photos_missing': return t('Some photos are missing.');
+      case 'not_placed': return t('Counted, but not found in the picture.');
+      case 'laser_saw_more': return t('The laser saw more than was counted.');
+      case 'not_high': return t('A counted block may not be one.');
+      case 'step_inside': case 'gap_inside': return t('One block may be two.');
+      case 'rolled_back': return t('The trolley rolled back.');
+      default: return t('The count is not sure.');
+    }
+  };
+  return [...new Set((b.check ?? []).map(word))];
+}
+
 /** What the photo is to the block's size, as a sentence: the one it was measured from, or why the camera has no size. */
-export function photoWord(b: Pick<Block, 'measured' | 'measuring' | 'problem' | 'edited' | 'camera_size'>, t: Translate): string {
+export function photoWord(b: Pick<Block, 'measured' | 'measuring' | 'counting' | 'about' | 'problem' | 'edited' | 'camera_size'>, t: Translate): string {
   if (b.edited) {
     const size = b.camera_size && sizesWord(b.camera_size, t);
     return size ? t('Size typed in by hand. From this photo the camera measured {size}.', { size }) : t('Size typed in by hand: the camera has none.');
   }
+  if (b.counting) return t('The blocks on this trolley are still being counted. This takes a few minutes.');
+  if (b.measured && b.about) return t('The size was measured from this photo, roughly.');
   if (b.measured) return t('The size was measured from this photo.');
   if (b.measuring) return t('Its photos are still being measured. This takes a few minutes.');
   switch (b.problem) {
+    case 'not_placed': return t('No size: the block was not found in the picture.');
     case 'not_whole': return t('No size: none of its photos shows the whole block.');
     case 'not_measured': return t("No size: the camera's scale is not set yet. Set it once on the Cameras page, in the camera's Settings.");
     default: return t('No size: no photo of it was measured.');

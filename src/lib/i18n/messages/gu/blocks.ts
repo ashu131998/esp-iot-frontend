@@ -2,6 +2,20 @@ import type { Messages } from '../../translate';
 
 /** Gujarati for a gangsaw's table of blocks on its machine page (see lib/i18n/README.md). Key = the exact English text. */
 export const blocks: Messages = {
+  'Counting the blocks…': 'બ્લોક ગણાઈ રહ્યા છે…',
+  'Block {n} of {count}': '{count} માંથી બ્લોક {n}',
+  'Please check': 'કૃપા કરી તપાસો',
+  'The photos could not be joined: count by eye.': 'ફોટા જોડાઈ શક્યા નહીં: આંખે ગણો.',
+  'Some photos are missing.': 'કેટલાક ફોટા મળ્યા નથી.',
+  'Counted, but not found in the picture.': 'ગણાયો, પણ ફોટામાં મળ્યો નહીં.',
+  'The laser saw more than was counted.': 'લેસરે ગણતરી કરતાં વધુ જોયું.',
+  'A counted block may not be one.': 'ગણાયેલો એક બ્લોક કદાચ બ્લોક નથી.',
+  'One block may be two.': 'એક બ્લોક કદાચ બે હોય.',
+  'The trolley rolled back.': 'ટ્રોલી પાછી ગબડી.',
+  'The count is not sure.': 'ગણતરી પાકી નથી.',
+  'The blocks on this trolley are still being counted. This takes a few minutes.': 'આ ટ્રોલીના બ્લોક હજી ગણાઈ રહ્યા છે. આમાં થોડી મિનિટ લાગે છે.',
+  'The size was measured from this photo, roughly.': 'માપ આ જ ફોટા પરથી લેવાયું છે, અંદાજે.',
+  'No size: the block was not found in the picture.': 'માપ મળ્યું નથી: બ્લોક ફોટામાં મળ્યો નહીં.',
   'Blocks': 'બ્લોક',
   'Block': 'બ્લોક',
   '{count} block in the queue': 'કતારમાં {count} બ્લોક',

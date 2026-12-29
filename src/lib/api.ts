@@ -1322,9 +1322,9 @@ export const api = {
       `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/blocks${qs(params)}`, options,
     ),
   /** Change a block: that it is produced and since when, its size typed in by hand, deleted or put back. */
-  changeBlock: (factoryId: string, machineId: string, block: Pick<Block, 'camera_id' | 'number'>, change: BlockChange) =>
+  changeBlock: (factoryId: string, machineId: string, block: Pick<Block, 'camera_id' | 'number' | 'n'>, change: BlockChange) =>
     request<{ block: Block }>(
-      `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/blocks/${encodeURIComponent(block.camera_id)}/${block.number}`,
+      `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/blocks/${encodeURIComponent(block.camera_id)}/${block.number}${(block.n ?? 1) > 1 ? `/${block.n}` : ''}`,
       { method: 'PUT', body: JSON.stringify(change) },
     ),
 

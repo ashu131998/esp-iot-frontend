@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQueryClient, useSuspenseInfiniteQuery } from '@tanstack/react-query';
-import { Check, CheckCircle2, ImageOff, Pencil, Trash2, type LucideIcon } from 'lucide-react';
+import { Check, CheckCircle2, ImageOff, Pencil, Trash2, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -17,8 +17,8 @@ import { TBody, TD, TH, THead, TR } from '@/components/ui/table';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
-  atBox, blockChange, blockKey, blocksQueryKey, formOf, formProblem, gateWord, noSizeWord, photoWord, producedOf, sizeBoxes, sizeOf,
-  type Block, type BlockChange, type BlockForm,
+  atBox, blockChange, blockKey, blocksQueryKey, checkWords, formOf, formProblem, gateWord, noSizeWord, photoWord, producedOf, sizeBoxes, sizeOf,
+  trolleyWord, type Block, type BlockChange, type BlockForm,
 } from '@/lib/blocks';
 import { inches, outlinePoints, pictureUrl, sizesWord } from '@/lib/cameras';
 import { formatDateTime, formatDayMonth, formatFullDate, formatTime, formatTimeWithSeconds } from '@/lib/format';
@@ -210,7 +210,7 @@ function BlockRow({ block, place, doing }: { block: Block; place?: number; doing
       <TD>{block.photo ? <When iso={block.photo.taken_at} /> : '—'}</TD>
       {sizeOf(block) ? (
         [block.length_mm, block.width_mm, block.height_mm].map((mm, i) => (
-          <TD key={i} className="text-right font-medium tabular-nums">{inches(mm) ?? '—'}</TD>
+          <TD key={i} className="text-right font-medium tabular-nums">{block.about && mm !== null && '≈ '}{inches(mm) ?? '—'}</TD>
         ))
       ) : (
         <td colSpan={3} className="px-2 py-3 text-center text-muted sm:px-3">{noSizeWord(block, t)}</td>
@@ -218,9 +218,29 @@ function BlockRow({ block, place, doing }: { block: Block; place?: number; doing
       <TD>
         <Status block={block} place={place} />
         {block.edited && <span className="ml-1.5 text-xs text-muted">{t('Edited')}</span>}
+        <TrolleyNote block={block} />
       </TD>
       {doing.canWrite && <TD><RowButtons block={block} doing={doing} /></TD>}
     </TR>
+  );
+}
+
+/** Which of several on its trolley it is; and, where the count is not sure, that somebody should look, and why. */
+function TrolleyNote({ block }: { block: Block }) {
+  const { t } = useT();
+  const which = trolleyWord(block, t);
+  const why = checkWords(block, t);
+  if (!which && why.length === 0) return null;
+  return (
+    <span className="mt-1 block text-xs text-muted" data-trolley-note>
+      {which}
+      {why.length > 0 && (
+        <span className="block text-amber-800" data-please-check>
+          <TriangleAlert className="mr-1 inline h-3.5 w-3.5 align-[-0.15em]" aria-hidden="true" />
+          <span className="font-semibold">{t('Please check')}</span>: {why.join(' ')}
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -228,6 +248,7 @@ function BlockRow({ block, place, doing }: { block: Block; place?: number; doing
 function RowButtons({ block, doing }: { block: Block; doing: Doing }) {
   const { t } = useT();
   const busy = doing.busy !== null;
+  if (block.counting) return null;   // nothing can be done with it until its trolley is counted
   return (
     <div className="flex items-center justify-end gap-1">
       {block.state === 'queue' && (
@@ -273,10 +294,11 @@ function BlockWords({ block }: { block: Block }) {
   const size = sizesWord(block, t);
   return (
     <span className="min-w-0 flex-1">
-      <span className={cn('block tabular-nums', size ? 'font-medium text-foreground' : 'text-muted')}>{size ?? noSizeWord(block, t)}</span>
+      <span className={cn('block tabular-nums', size ? 'font-medium text-foreground' : 'text-muted')}>{size && block.about && '≈ '}{size ?? noSizeWord(block, t)}</span>
       <span className="block text-sm text-muted">
         {block.photo ? formatDateTime(block.photo.taken_at, locale) : t('No photo')}{block.edited && ` · ${t('Edited')}`}
       </span>
+      <TrolleyNote block={block} />
     </span>
   );
 }
@@ -339,10 +361,10 @@ export function BlockPhoto({ factoryId, block, small = false }: { factoryId: str
         src={pictureUrl(factoryId, block.camera_id, photo.id, { small })}
         alt={small ? '' : t('The photo of the block')}
         width={w} height={h} loading="lazy"
-        className={small ? 'h-full w-full' : 'block h-auto w-full'}
+        className={small ? 'h-full w-full object-contain' : 'block h-auto w-full'}
       />
       {outline && (
-        <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
+        <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid meet" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
           <polygon points={outline} fill="none" stroke="#22c55e" strokeWidth={Math.max(w, h) / (small ? 60 : 250)} strokeLinejoin="round" />
         </svg>
       )}
@@ -359,7 +381,7 @@ export function BlockDetails({ block, place, doing, error }: { block: Block; pla
     <div className="grid gap-5 text-sm sm:grid-cols-[3fr_2fr]">
       <figure>
         <BlockPhoto factoryId={doing.factoryId} block={block} />
-        <figcaption className="mt-2 text-muted">{photoWord(block, t)}</figcaption>
+        <figcaption className="mt-2 text-muted">{photoWord(block, t)}<TrolleyNote block={block} /></figcaption>
       </figure>
       <div className="space-y-4">
         {sizeOf(block) && (
@@ -390,7 +412,7 @@ export function BlockDetails({ block, place, doing, error }: { block: Block; pla
             </>
           )}
         </dl>
-        {doing.canWrite && (
+        {doing.canWrite && !block.counting && (
           <div className="space-y-2 border-t border-gray-100 pt-4">
             {error && <p className="text-red-600">{error}</p>}
             <div className="flex flex-wrap gap-2">

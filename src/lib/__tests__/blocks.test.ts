@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '@/lib/api';
 import {
-  atBox, blockChange, blockKey, formOf, formProblem, gateWord, hasBlocks, noSizeWord, photoWord, producedOf, sizeOf,
+  atBox, blockChange, blockKey, checkWords, formOf, formProblem, gateWord, hasBlocks, noSizeWord, photoWord, producedOf, sizeOf,
   type Block, type BlockForm, type BlocksResponse,
 } from '@/lib/blocks';
 import { englishTranslator } from '@/lib/i18n/translate';
@@ -126,5 +126,18 @@ describe('what is asked of the server', () => {
     await api.changeBlock('mill 1', 'g1', block(9), { deleted: true });
     const [url, init] = fetched.mock.calls[0];
     expect([url, init?.method, init?.body]).toEqual(['/api/v1/factories/mill%201/machines/g1/blocks/cam-1/9', 'PUT', '{"deleted":true}']);
+  });
+});
+
+describe('why a trolley\'s count should be looked at', () => {
+  it('every reason the server has is in words of its own or "not sure"; the photo\'s sentence while counting, rough, not found', () => {
+    const say = (key: string) => key;
+    const all = ['not_joined', 'joined_badly', 'photos_missing', 'not_judged', 'judge_not_sure', 'not_placed', 'laser_saw_more', 'not_high', 'step_inside', 'gap_inside', 'rolled_back'];
+    expect(checkWords({ check: all }, say)).toHaveLength(8);
+    expect(checkWords({}, say)).toEqual([]);
+    const b = { measured: false, measuring: false, problem: null, edited: false, camera_size: null };
+    expect(photoWord({ ...b, counting: true }, say)).toMatch(/still being counted/);
+    expect(photoWord({ ...b, measured: true, about: true }, say)).toMatch(/roughly/);
+    expect(photoWord({ ...b, problem: 'not_placed' }, say)).toMatch(/not found in the picture/);
   });
 });

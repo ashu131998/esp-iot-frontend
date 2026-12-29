@@ -37,22 +37,22 @@ describe("a gangsaw's blocks", () => {
     expect(word({})).toBe('The size was measured from this photo.');
     expect(word({ measured: false, measuring: true, problem: 'not_whole' })).toBe('Its photos are still being measured. This takes a few minutes.');
     expect(word({ measured: false, problem: 'not_whole' })).toBe('No size: none of its photos shows the whole block.');
-    expect(word({ measured: false, problem: 'not_measured' })).toMatch(/^No size: the camera's scale is not set yet\./);
+    expect(word({ measured: false, problem: 'not_measured' })).toMatch(/^No size: the lidar monitor's scale is not set yet\./);
     for (const problem of ['no_photos', null, 'something new']) expect(word({ measured: false, problem })).toBe('No size: no photo of it was measured.');
     // typed in by hand: said so, with what the camera measured, if it did
-    expect(word({ edited: true, length_mm: 400 })).toBe('Size typed in by hand. From this photo the camera measured 14.0 × 10.2 × 11.8 in.');
-    expect(photoWord(unmeasured({ edited: true, length_mm: 400, width_mm: 300 }), t)).toBe('Size typed in by hand: the camera has none.');
+    expect(word({ edited: true, length_mm: 400 })).toBe('Size typed in by hand. From this photo the lidar monitor measured 14.0 × 10.2 × 11.8 in.');
+    expect(photoWord(unmeasured({ edited: true, length_mm: 400, width_mm: 300 }), t)).toBe('Size typed in by hand: the lidar monitor has none.');
   });
 
   it('what keeps blocks from coming: no camera, or the camera is off, and since when; nothing while one is on', () => {
     const when = (iso: string) => `<${iso}>`;
     const cam = (online: boolean, last: string | null) => ({ board_id: 'cam-1', online, last_beat_at: last });
-    expect(gateWord([], t, when)).toMatch(/^No camera sends blocks here yet\. On the Cameras page/);
+    expect(gateWord([], t, when)).toMatch(/^No lidar monitor sends blocks here yet\. On the Lidar monitoring page/);
     expect(gateWord([cam(true, '2026-12-28T10:00:00Z')], t, when)).toBe(null);
     expect(gateWord([cam(false, '2026-12-28T10:00:00Z'), cam(true, '2026-12-28T10:00:00Z')], t, when)).toBe(null);
     expect(gateWord([cam(false, '2026-12-28T09:00:00Z'), cam(false, '2026-12-28T10:00:00Z'), cam(false, null)], t, when))
-      .toBe('The gate camera is offline since <2026-12-28T10:00:00Z>. Blocks that pass now show here once it is back.');
-    expect(gateWord([cam(false, null)], t, when)).toBe('The gate camera has not been heard from yet.');
+      .toBe('The lidar monitor is offline since <2026-12-28T10:00:00Z>. Blocks that pass now show here once it is back.');
+    expect(gateWord([cam(false, null)], t, when)).toBe('The lidar monitor has not been heard from yet.');
   });
 });
 

@@ -169,7 +169,7 @@ export function blockCut(photo: BlockPhoto | null, aspect = 4 / 3): { left: numb
 export function photoWord(b: Pick<Block, 'measured' | 'measuring' | 'counting' | 'empty' | 'about' | 'problem' | 'edited' | 'camera_size'>, t: Translate): string {
   if (b.edited) {
     const size = b.camera_size && sizesWord(b.camera_size, t);
-    return size ? t('Size typed in by hand. From this photo the camera measured {size}.', { size }) : t('Size typed in by hand: the camera has none.');
+    return size ? t('Size typed in by hand. From this photo the lidar monitor measured {size}.', { size }) : t('Size typed in by hand: the lidar monitor has none.');
   }
   if (b.counting) return t('The blocks on this trolley are still being counted. This takes a few minutes.');
   if (b.empty) return t('No block was seen on this trolley. If it was empty, delete this row.');
@@ -179,7 +179,7 @@ export function photoWord(b: Pick<Block, 'measured' | 'measuring' | 'counting' |
   switch (b.problem) {
     case 'not_placed': return t('No size: the block was not found in the picture.');
     case 'not_whole': return t('No size: none of its photos shows the whole block.');
-    case 'not_measured': return t("No size: the camera's scale is not set yet. Set it once on the Cameras page, in the camera's Settings.");
+    case 'not_measured': return t("No size: the lidar monitor's scale is not set yet. Set it once on the Lidar monitoring page, in its Settings.");
     default: return t('No size: no photo of it was measured.');
   }
 }
@@ -255,11 +255,11 @@ export function blockChange(b: Block, form: BlockForm): BlockChange | null {
  */
 export function gateWord(cameras: readonly BlockCamera[], t: Translate, when: (iso: string) => string): string | null {
   if (cameras.length === 0) {
-    return t("No camera sends blocks here yet. On the Cameras page, open the gate camera's Settings and choose this machine at Machine it is at.");
+    return t("No lidar monitor sends blocks here yet. On the Lidar monitoring page, open its Settings and choose this machine at Machine it is at.");
   }
   if (cameras.some((c) => c.online)) return null;
   const last = cameras.map((c) => c.last_beat_at).filter((v): v is string => v !== null).sort().at(-1);
   return last
-    ? t('The gate camera is offline since {time}. Blocks that pass now show here once it is back.', { time: when(last) })
-    : t('The gate camera has not been heard from yet.');
+    ? t('The lidar monitor is offline since {time}. Blocks that pass now show here once it is back.', { time: when(last) })
+    : t('The lidar monitor has not been heard from yet.');
 }

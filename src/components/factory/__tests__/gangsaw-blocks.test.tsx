@@ -116,8 +116,8 @@ describe('the table', () => {
     expect(empty).toContain('No block is waiting.');
     expect(empty).toContain('Nothing produced yet.');
     expect(empty).not.toContain('bg-amber-50 px-3');
-    expect(table({ cameras: [] })).toContain('No camera sends blocks here yet.');
-    expect(table({ cameras: [{ ...ON[0], online: false }] })).toMatch(/The gate camera is offline since 28 Dec, 0?2:30/);
+    expect(table({ cameras: [] })).toContain('No lidar monitor sends blocks here yet.');
+    expect(table({ cameras: [{ ...ON[0], online: false }] })).toMatch(/The lidar monitor is offline since 28 Dec, 0?2:30/);
   });
 
   it('what was deleted: how many, folded away; a server that says nothing of it yet: none', () => {
@@ -201,7 +201,7 @@ describe('a block edited or deleted', () => {
   it('the form: its size in inches, what the camera measured; nothing to save until something is changed', () => {
     const html = edit(block(11));
     expect(boxes(html)).toEqual([['number', '14'], ['number', '10.2'], ['number', '11.8']]);
-    expect(html).toContain('The camera measured 14.0 × 10.2 × 11.8 in.');
+    expect(html).toContain('The lidar monitor measured 14.0 × 10.2 × 11.8 in.');
     expect(html).not.toContain('Use it');
     expect(html).toMatch(/<button[^>]*type="submit"[^>]*disabled=""[^>]*>Save/);
     expect(html).not.toContain('Produced on');
@@ -217,7 +217,7 @@ describe('a block edited or deleted', () => {
     expect(edit(block(11, { edited: true, length_mm: 381 }))).toContain('Use it');
     const none = edit(block(11, { measured: false, length_mm: null, width_mm: null, height_mm: null, camera_size: null }));
     expect(boxes(none).map((b) => b[1])).toEqual(['', '', '']);
-    expect(none).not.toContain('The camera measured');
+    expect(none).not.toContain('The lidar monitor measured');
     expect(edit(block(11), 'The width must be between 0.4 and 393.7 inches')).toContain('The width must be between');
     expect(edit(made(11, '2026-12-28T12:00:00.000Z'), null, 'hi')).toContain(hi['Produced on']);
   });

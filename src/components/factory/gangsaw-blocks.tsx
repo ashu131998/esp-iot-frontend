@@ -499,7 +499,7 @@ export function BlockEdit({ block, doing, error, onCancel }: { block: Block; doi
       </div>
       {own && (
         <p className="text-muted">
-          {t('The camera measured {size}.', { size: sizesWord(own, t) ?? '' })}
+          {t('The lidar monitor measured {size}.', { size: sizesWord(own, t) ?? '' })}
           {!isOwn && <button type="button" className="ml-1.5 font-medium text-primary hover:underline" onClick={() => set(ownBoxes)}>{t('Use it')}</button>}
         </p>
       )}

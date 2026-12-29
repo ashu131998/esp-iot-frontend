@@ -38,6 +38,8 @@ export interface Block {
   of?: number;
   /** Its trolley is still being counted. */
   counting?: boolean;
+  /** Counted, and nothing was seen on it; the count is one to look at. */
+  empty?: boolean;
   /** Why somebody should look at the count (the owner: "mark it in the ui dashboard"), until something is done with the block. */
   check?: string[];
   /** The size is rough. */
@@ -117,8 +119,9 @@ export function sizeOf(b: Pick<Block, 'length_mm' | 'width_mm' | 'height_mm'>): 
 }
 
 /** Where a size would stand and there is none. */
-export function noSizeWord(b: Pick<Block, 'measuring' | 'counting'>, t: Translate): string {
+export function noSizeWord(b: Pick<Block, 'measuring' | 'counting' | 'empty'>, t: Translate): string {
   if (b.counting) return t('Counting the blocks…');
+  if (b.empty) return t('No block seen');
   return b.measuring ? t('Measuring…') : t('Not measured');
 }
 
@@ -163,12 +166,13 @@ export function blockCut(photo: BlockPhoto | null, aspect = 4 / 3): { left: numb
 }
 
 /** What the photo is to the block's size, as a sentence: the one it was measured from, or why the camera has no size. */
-export function photoWord(b: Pick<Block, 'measured' | 'measuring' | 'counting' | 'about' | 'problem' | 'edited' | 'camera_size'>, t: Translate): string {
+export function photoWord(b: Pick<Block, 'measured' | 'measuring' | 'counting' | 'empty' | 'about' | 'problem' | 'edited' | 'camera_size'>, t: Translate): string {
   if (b.edited) {
     const size = b.camera_size && sizesWord(b.camera_size, t);
     return size ? t('Size typed in by hand. From this photo the camera measured {size}.', { size }) : t('Size typed in by hand: the camera has none.');
   }
   if (b.counting) return t('The blocks on this trolley are still being counted. This takes a few minutes.');
+  if (b.empty) return t('No block was seen on this trolley. If it was empty, delete this row.');
   if (b.measured && b.about) return t('The size was measured from this photo, roughly.');
   if (b.measured) return t('The size was measured from this photo.');
   if (b.measuring) return t('Its photos are still being measured. This takes a few minutes.');

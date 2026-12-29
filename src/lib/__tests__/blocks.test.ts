@@ -138,6 +138,8 @@ describe('why a trolley\'s count should be looked at', () => {
     const b = { measured: false, measuring: false, problem: null, edited: false, camera_size: null };
     expect(photoWord({ ...b, counting: true }, say)).toMatch(/still being counted/);
     expect(photoWord({ ...b, measured: true, about: true }, say)).toMatch(/roughly/);
+    expect(photoWord({ ...b, empty: true }, say)).toMatch(/If it was empty, delete this row/);
+    expect(noSizeWord({ measuring: false, empty: true }, say)).toBe('No block seen');
     expect(photoWord({ ...b, problem: 'not_placed' }, say)).toMatch(/not found in the picture/);
   });
 });

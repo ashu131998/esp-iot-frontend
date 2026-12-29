@@ -260,6 +260,13 @@ describe('several blocks on one trolley (the owner, 2026-12-29: "mark it in the 
     expect(render(<BlockDetails block={block(21)} place={1} doing={doing} error={null} />).match(/<img/g)).toHaveLength(1);
   });
 
+  it('nothing seen on a trolley, and nobody sure of it: a row that says so, to be looked at', () => {
+    const [row] = list(table({ queue: [block(20, { length_mm: null, width_mm: null, height_mm: null, measured: false, camera_size: null, empty: true, check: ['not_judged'] })] }));
+    expect(words(row)).toContain('No block seen');
+    expect(words(row)).toContain('Please check: The count is not sure.');
+    expect(row).toContain('aria-label="Delete"');
+  });
+
   it('while it is counted it says so, and nothing can be done with it yet; a rough size is marked', () => {
     const none = { length_mm: null, width_mm: null, height_mm: null, measured: false, camera_size: null };
     const [row] = list(table({ queue: [block(20, { ...none, counting: true })] }));

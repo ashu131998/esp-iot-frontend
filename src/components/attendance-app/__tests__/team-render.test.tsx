@@ -44,6 +44,7 @@ const { TeamToday, TodayWorkers } = await import('@/components/attendance-app/to
 const { AddWorkerSheet, AppRoleFields, ManageWorkerSheet, TeamWorkers, TerminalCard, WorkerLists } = await import('@/components/attendance-app/workers');
 const { DetailsFields, DetailsLine, EditDetailsSheet } = await import('@/components/attendance-app/worker-details');
 const { ReminderLine, ReminderSheet } = await import('@/components/attendance-app/reminder');
+const { WorkHoursSheet } = await import('@/components/attendance-app/work-hours');
 const { DayShiftBlock, DayShiftSheet } = await import('@/components/attendance-app/day-shift');
 const { PresenceList, PresenceMarks, PunchAlertField } = await import('@/components/attendance-app/presence');
 const { AddLeaveSheet, LeaveSheet, TeamLeaves } = await import('@/components/attendance-app/leaves');
@@ -986,6 +987,61 @@ describe('Workers', () => {
       expect(line).toContain('aria-label="दिन की शिफ्ट"');
     });
 
+    describe('and their working hours (the owner, 2026-12-29: "from and to also", "in dropdown show from and to", "simple andi informative")', () => {
+      const T = ['08:00-16:00', '09:00-17:00'];
+      const nine = { ...ravi, work_times: T[1] };
+      const edit = (w: TeamWorker, times: string[] | undefined = T, messages: Record<string, string> | null = null, locale: 'en' | 'hi' | 'gu' = messages ? 'hi' : 'en') => render(
+        <EditDetailsSheet worker={w} shifts={SHIFTS} hours={times} profiles={[]} departments={[]} onClose={noop} />, () => {}, messages, locale,
+      );
+      const options = (html: string, label = 'Working hours') => optionsOf(html, label).map((o) => [o[0], String(o[1]).toLowerCase(), o[2]]);
+
+      it('a dropdown under the shift: the whole shift, then those the factory defined, each with from, to and how long', () => {
+        const html = edit(nine);
+        expect(options(html)).toEqual([
+          ['', 'whole shift: 08:00 am – 08:00 pm (12 hours)', false], [T[0], '08:00 am – 04:00 pm (8 hours)', false], [T[1], '09:00 am – 05:00 pm (8 hours)', true],
+        ]);
+        expect(html.indexOf('aria-label="Working hours"')).toBeGreaterThan(html.lastIndexOf('data-shift-choice'));
+        expect(html).not.toContain('data-no-work-times');
+        expect(options(edit({ ...ravi, shift_id: null }))[0]).toEqual(['', 'whole shift', true]);
+        // none defined yet: says where to
+        expect(textOf(edit(ravi, []))).toContain('To choose other times, define them first: Workers, then Working hours.');
+      });
+
+      it('adding a worker asks for it too; a server from before it is not asked about it', () => {
+        expect(options(render(<AddWorkerSheet here={team({ work_times_choices: T })} onClose={noop} />))).toHaveLength(3);
+        expect(render(<AddWorkerSheet here={team()} onClose={noop} />)).not.toContain('Working hours');
+      });
+
+      it('the Manage tab says from when until when they work', () => {
+        const manage = (w: TeamWorker) => detailRows(render(<ManageWorkerSheet worker={w} shifts={SHIFTS} simulated={false} onEdit={noop} onRegister={noop} onClose={noop} />)).slice(3).map((r) => String(r[2]).toLowerCase());
+        expect(manage(nine)).toEqual(['09:00 am – 05:00 pm (8 hours)']);
+        expect(manage({ ...ravi, work_times: null })).toEqual(['08:00 am – 08:00 pm (12 hours)']);
+        expect(manage({ ...ravi, shift_id: null, work_times: null })).toEqual(['whole shift']);
+        expect(manage(ravi)).toEqual([]);                                            // a server from before it
+      });
+
+      it('defined in one place, a line on Workers and its sheet; those in use stay', () => {
+        const data = team({ work_times_choices: T, workers: [nine, { ...ravi, worker_id: 'w2' }] });
+        const lineOf = (html: string) => textOf(/data-work-hours-line[^>]*>([\s\S]*?)<\/button>/.exec(html)?.[1] ?? '').toLowerCase();
+        expect(lineOf(screen(data))).toBe('working hours08:00 am – 04:00 pm, 09:00 am – 05:00 pm');
+        expect(lineOf(screen({ ...data, work_times_choices: [] }))).toBe('working hoursnot set');
+        expect(asOperator(() => screen(data))).toContain('data-work-hours-line');
+        expect(asViewer(() => screen(data))).not.toContain('data-work-hours-line');
+        expect(screen(team())).not.toContain('data-work-hours-line');
+        const sheet = render(<WorkHoursSheet data={data} onClose={noop} />);
+        expect([...sheet.matchAll(/data-defined-times="([^"]+)"[^>]*>([\s\S]*?)<\/li>/g)].map((m) => textOf(m[2]).toLowerCase())).toEqual(['08:00 am – 04:00 pm (8 hours)remove', '09:00 am – 05:00 pm (8 hours)1 worker']);
+        expect([String(chosenOf(sheet, 'From')).toLowerCase(), String(chosenOf(sheet, 'To')).toLowerCase()]).toEqual(['09:00 am', '05:00 pm']);
+        expect(textOf(sheet)).toContain('Already in the list');
+        expect(textOf(render(<WorkHoursSheet data={{ ...data, work_times_choices: [] }} onClose={noop} />)).toLowerCase()).toContain('add 09:00 am – 05:00 pm (8 hours)');
+        expect(render(<WorkHoursSheet data={team()} onClose={noop} />)).not.toContain('data-defined-times');
+      });
+
+      it('in Hindi and Gujarati', () => {
+        expect(options(edit(nine, T, hi), 'काम के घंटे')[0][1]).toMatch(/^पूरी शिफ्ट: .*\(12 घंटे\)$/);
+        expect(options(edit(nine, T, gu, 'gu'), 'કામના કલાક')[0][1]).toMatch(/^આખી શિફ્ટ: .*\(12 કલાક\)$/);
+      });
+    });
+
     describe('and their machine, of the list every client has (the owner, 2026-12-28: "add machine also while onboarding or manange the worker", "give a dropdown for machine", "right now department is there keep it")', () => {
       const KINDS = [{ id: 'cutter', name: 'Cutter' }, { id: 'gangsaw', name: 'Gangsaw' }];
       const onMachines = (over: Partial<AttendanceWorkers> = {}) => {
@@ -1776,9 +1832,9 @@ describe('presence punches (the owner, 2026-12-24: "multiple punces within shift
       const html = field(worker({ check_times: 5, check_choices: OLDER }));
       expect(chosenOf(html, LABEL)).toBe('5 times');
       expect(lower(html)).toContain('at 10:00 am, 12:00 pm, 02:00 pm, 04:00 pm, 06:00 pm');
-      expect(lower(html)).toContain('this starts once the terminal is updated to 2.11.3. until then: thrice, at 11:00 am, 02:00 pm, 05:00 pm.');
+      expect(lower(html)).toContain('this starts once the terminal is updated to 2.11.5. until then: thrice, at 11:00 am, 02:00 pm, 05:00 pm.');
       const none = field(worker({ check_times: 1, check_choices: { times: [{ times: 1, at: ['11:30'], ready: false }], now: { times: 0, at: [] } } }));
-      expect(textOf(none)).toContain('This starts once the terminal is updated to 2.11.3. Until then none is asked.');
+      expect(textOf(none)).toContain('This starts once the terminal is updated to 2.11.5. Until then none is asked.');
       const noShift = field(worker({ check_times: 2, check_choices: { times: [{ times: 1, at: [], ready: true }, { times: 2, at: [], ready: false }], now: { times: 1, at: [] } } }));
       expect(textOf(noShift)).toContain('Until then: Once.');
     });
@@ -1801,7 +1857,7 @@ describe('presence punches (the owner, 2026-12-24: "multiple punces within shift
       const w = worker({ check_times: 5, check_choices: OLDER });
       const inHindi = field(w, hi);
       expect(optionsOf(inHindi, 'एक शिफ्ट में हाज़िरी के पंच').map((o) => o[1])).toEqual(['एक बार', 'दो बार', 'तीन बार', '4 बार', '5 बार', '6 बार', '7 बार', '8 बार']);
-      expect(textOf(inHindi)).toContain('यह टर्मिनल के 2.11.3 पर अपडेट होने के बाद शुरू होगा। तब तक: तीन बार,');
+      expect(textOf(inHindi)).toContain('यह टर्मिनल के 2.11.5 पर अपडेट होने के बाद शुरू होगा। तब तक: तीन बार,');
       const inGujarati = field(w, gu, 'gu');
       expect(optionsOf(inGujarati, 'એક શિફ્ટમાં હાજરીના પંચ').map((o) => o[1])).toEqual(['એક વાર', 'બે વાર', 'ત્રણ વાર', '4 વાર', '5 વાર', '6 વાર', '7 વાર', '8 વાર']);
       expect(textOf(inGujarati)).toContain('ત્યાં સુધી: ત્રણ વાર,');

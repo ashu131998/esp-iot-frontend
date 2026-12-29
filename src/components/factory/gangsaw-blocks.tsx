@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQueryClient, useSuspenseInfiniteQuery } from '@tanstack/react-query';
-import { Check, CheckCircle2, ImageOff, Pencil, Trash2, type LucideIcon } from 'lucide-react';
+import { Check, CheckCircle2, ImageOff, Pencil, Trash2, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -17,8 +17,8 @@ import { TBody, TD, TH, THead, TR } from '@/components/ui/table';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
-  atBox, blockChange, blockKey, blocksQueryKey, formOf, formProblem, gateWord, noSizeWord, photoWord, producedOf, sizeBoxes, sizeOf,
-  type Block, type BlockChange, type BlockForm,
+  atBox, blockChange, blockCut, blockKey, blocksQueryKey, checkWords, formOf, formProblem, gateWord, noSizeWord, photoWord, producedOf, sizeBoxes, sizeOf,
+  trolleyWord, type Block, type BlockChange, type BlockForm,
 } from '@/lib/blocks';
 import { inches, outlinePoints, pictureUrl, sizesWord } from '@/lib/cameras';
 import { formatDateTime, formatDayMonth, formatFullDate, formatTime, formatTimeWithSeconds } from '@/lib/format';
@@ -121,7 +121,7 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
         </THead>
         <TBody>
           <GroupRow title={t('In queue')} count={queue.length} empty={t('No block is waiting.')} columns={canWriteFactory ? 7 : 6} />
-          {queue.map((b, i) => <BlockRow key={blockKey(b)} block={b} place={i + 1} doing={doing} />)}
+          {queue.map((b, i) => <BlockRow key={blockKey(b)} block={b} place={i + 1} why={firstOfTrolley(queue, i)} doing={doing} />)}
         </TBody>
         <TBody>
           <GroupRow title={t('Produced')} count={producedTotal} empty={t('Nothing produced yet.')} columns={canWriteFactory ? 7 : 6} />
@@ -131,7 +131,7 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
 
       <PhoneRows>
         <PhoneGroup title={t('In queue')} count={queue.length} empty={t('No block is waiting.')} />
-        {queue.map((b, i) => <PhoneBlock key={blockKey(b)} block={b} place={i + 1} doing={doing} />)}
+        {queue.map((b, i) => <PhoneBlock key={blockKey(b)} block={b} place={i + 1} why={firstOfTrolley(queue, i)} doing={doing} />)}
         <PhoneGroup title={t('Produced')} count={producedTotal} empty={t('Nothing produced yet.')} />
         {produced.map((b) => <PhoneBlock key={blockKey(b)} block={b} doing={doing} />)}
       </PhoneRows>
@@ -161,7 +161,7 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
       )}
 
       {opened && popup?.is === 'photo' && (
-        <Sheet title={t('Block')} size="lg" onClose={close}>
+        <Sheet title={trolleyWord(opened, t) ?? t('Block')} size="lg" onClose={close}>
           <BlockDetails block={opened} place={queue.indexOf(opened) + 1} doing={doing} error={error} />
         </Sheet>
       )}
@@ -202,7 +202,7 @@ function PhoneGroup({ title, count, empty }: { title: string; count: number; emp
   );
 }
 
-function BlockRow({ block, place, doing }: { block: Block; place?: number; doing: Doing }) {
+function BlockRow({ block, place, why, doing }: { block: Block; place?: number; why?: boolean; doing: Doing }) {
   const { t } = useT();
   return (
     <TR data-block={blockKey(block)}>
@@ -210,7 +210,7 @@ function BlockRow({ block, place, doing }: { block: Block; place?: number; doing
       <TD>{block.photo ? <When iso={block.photo.taken_at} /> : '—'}</TD>
       {sizeOf(block) ? (
         [block.length_mm, block.width_mm, block.height_mm].map((mm, i) => (
-          <TD key={i} className="text-right font-medium tabular-nums">{inches(mm) ?? '—'}</TD>
+          <TD key={i} className="text-right font-medium tabular-nums">{block.about && mm !== null && '≈ '}{inches(mm) ?? '—'}</TD>
         ))
       ) : (
         <td colSpan={3} className="px-2 py-3 text-center text-muted sm:px-3">{noSizeWord(block, t)}</td>
@@ -218,9 +218,32 @@ function BlockRow({ block, place, doing }: { block: Block; place?: number; doing
       <TD>
         <Status block={block} place={place} />
         {block.edited && <span className="ml-1.5 text-xs text-muted">{t('Edited')}</span>}
+        <TrolleyNote block={block} why={why} />
       </TD>
       {doing.canWrite && <TD><RowButtons block={block} doing={doing} /></TD>}
     </TR>
+  );
+}
+
+/** Is this row the first of its trolley in the list? The reason to check stands there once; the others only say that they are to be checked. */
+const firstOfTrolley = (list: readonly Block[], i: number) => i === 0 || list[i - 1].number !== list[i].number || list[i - 1].camera_id !== list[i].camera_id;
+
+/** Which of several on its trolley it is (`which`); and, where the count is not sure, that somebody should look, and why (`why`). */
+function TrolleyNote({ block, which: sayWhich = true, why: sayWhy = true }: { block: Block; which?: boolean; why?: boolean }) {
+  const { t } = useT();
+  const which = sayWhich ? trolleyWord(block, t) : null;
+  const why = checkWords(block, t);
+  if (!which && why.length === 0) return null;
+  return (
+    <span className="mt-1 block max-w-64 text-xs text-muted" data-trolley-note>
+      {which}
+      {why.length > 0 && (
+        <span className="block text-amber-800" data-please-check>
+          <TriangleAlert className="mr-1 inline h-3.5 w-3.5 align-[-0.15em]" aria-hidden="true" />
+          <span className="font-semibold">{t('Please check')}</span>{sayWhy && `: ${why.join(' ')}`}
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -228,6 +251,7 @@ function BlockRow({ block, place, doing }: { block: Block; place?: number; doing
 function RowButtons({ block, doing }: { block: Block; doing: Doing }) {
   const { t } = useT();
   const busy = doing.busy !== null;
+  if (block.counting) return null;   // nothing can be done with it until its trolley is counted
   return (
     <div className="flex items-center justify-end gap-1">
       {block.state === 'queue' && (
@@ -236,7 +260,7 @@ function RowButtons({ block, doing }: { block: Block; doing: Doing }) {
           onClick={() => doing.change(block, { state: 'produced' })}
         >
           <Check className="h-4 w-4 xl:hidden" aria-hidden />
-          <span className="sr-only xl:not-sr-only">{doing.busy === blockKey(block) ? t('Saving…') : t('Mark as produced')}</span>
+          <span className="sr-only xl:not-sr-only xl:whitespace-nowrap">{doing.busy === blockKey(block) ? t('Saving…') : t('Mark as produced')}</span>
         </Button>
       )}
       <IconButton icon={Pencil} label={t('Edit')} disabled={busy} onClick={() => doing.open(block, 'edit')} />
@@ -257,26 +281,27 @@ function IconButton({ icon: Icon, label, disabled, onClick }: { icon: LucideIcon
 }
 
 /** On a phone: a block in one row; a tap opens its photo, and under it what can be done with the block. */
-function PhoneBlock({ block, place, doing }: { block: Block; place?: number; doing: Doing }) {
+function PhoneBlock({ block, place, why, doing }: { block: Block; place?: number; why?: boolean; doing: Doing }) {
   return (
     <button type="button" data-block={blockKey(block)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-gray-100" onClick={() => doing.open(block, 'photo')}>
       <BlockPhoto factoryId={doing.factoryId} block={block} small />
-      <BlockWords block={block} />
+      <BlockWords block={block} why={why} />
       <Status block={block} place={place} brief />
     </button>
   );
 }
 
 /** Its size, when the photo was taken, and whether its size was typed in by hand. */
-function BlockWords({ block }: { block: Block }) {
+function BlockWords({ block, why }: { block: Block; why?: boolean }) {
   const { t, locale } = useT();
   const size = sizesWord(block, t);
   return (
     <span className="min-w-0 flex-1">
-      <span className={cn('block tabular-nums', size ? 'font-medium text-foreground' : 'text-muted')}>{size ?? noSizeWord(block, t)}</span>
+      <span className={cn('block tabular-nums', size ? 'font-medium text-foreground' : 'text-muted')}>{size && block.about && '≈ '}{size ?? noSizeWord(block, t)}</span>
       <span className="block text-sm text-muted">
         {block.photo ? formatDateTime(block.photo.taken_at, locale) : t('No photo')}{block.edited && ` · ${t('Edited')}`}
       </span>
+      <TrolleyNote block={block} why={why} />
     </span>
   );
 }
@@ -318,8 +343,11 @@ function PhotoButton({ block, doing }: { block: Block; doing: Doing }) {
   );
 }
 
-/** A block's photo, with the outline its size was measured by drawn on it. `small`: in a row, its small copy. */
-export function BlockPhoto({ factoryId, block, small = false }: { factoryId: string; block: Block; small?: boolean }) {
+/**
+ * A block's photo, with the outline its size was measured by drawn on it. `small`: in a row, its small copy. On its
+ * trolley's joined picture the block is cut out, so each row shows its own; `whole`: the whole trolley all the same.
+ */
+export function BlockPhoto({ factoryId, block, small = false, whole = false }: { factoryId: string; block: Block; small?: boolean; whole?: boolean }) {
   const { t } = useT();
   const { photo } = block;
   if (!photo) {
@@ -331,21 +359,30 @@ export function BlockPhoto({ factoryId, block, small = false }: { factoryId: str
   }
   const outline = outlinePoints(photo);
   const [w, h] = [photo.width ?? 1600, photo.height ?? 1200];
-  return (
-    <span className={cn('relative block shrink-0 overflow-hidden bg-slate-900', small ? 'h-12 w-16 rounded-md' : 'w-full rounded-xl')}>
+  const cut = whole ? null : blockCut(photo);
+  const share = (v: number) => `${(v * 100).toFixed(2)}%`;
+  // the line is as thick on the screen whichever part of the picture is shown
+  const line = (cut ? Math.max(w / cut.width, h / cut.height) : Math.max(w, h)) / (small ? 60 : 250);
+  const picture = (
+    <>
       {/* The JPEG is behind the sign-in on our own API: next/image's optimizer could not fetch it. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={pictureUrl(factoryId, block.camera_id, photo.id, { small })}
-        alt={small ? '' : t('The photo of the block')}
+        alt={small ? '' : whole ? t('The whole trolley') : t('The photo of the block')}
         width={w} height={h} loading="lazy"
-        className={small ? 'h-full w-full' : 'block h-auto w-full'}
+        className={cut ? 'h-full w-full max-w-none' : small ? 'h-full w-full object-contain' : 'block h-auto w-full'}
       />
       {outline && (
-        <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
-          <polygon points={outline} fill="none" stroke="#22c55e" strokeWidth={Math.max(w, h) / (small ? 60 : 250)} strokeLinejoin="round" />
+        <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid meet" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
+          <polygon points={outline} fill="none" stroke="#22c55e" strokeWidth={line} strokeLinejoin="round" />
         </svg>
       )}
+    </>
+  );
+  return (
+    <span className={cn('relative block shrink-0 overflow-hidden bg-slate-900', small ? 'h-12 w-16 rounded-md' : 'w-full rounded-xl', cut && !small && 'aspect-[4/3]')}>
+      {cut ? <span className="absolute block" data-block-cut style={{ left: share(cut.left), top: share(cut.top), width: share(cut.width), height: share(cut.height) }}>{picture}</span> : picture}
     </span>
   );
 }
@@ -359,15 +396,22 @@ export function BlockDetails({ block, place, doing, error }: { block: Block; pla
     <div className="grid gap-5 text-sm sm:grid-cols-[3fr_2fr]">
       <figure>
         <BlockPhoto factoryId={doing.factoryId} block={block} />
+        {blockCut(block.photo) && (
+          <div className="mt-2">
+            <BlockPhoto factoryId={doing.factoryId} block={block} whole />
+            <p className="mt-1 text-xs text-muted">{t('The whole trolley')}</p>
+          </div>
+        )}
         <figcaption className="mt-2 text-muted">{photoWord(block, t)}</figcaption>
       </figure>
       <div className="space-y-4">
+        <TrolleyNote block={block} which={false} />
         {sizeOf(block) && (
           <dl className="grid grid-cols-3 gap-2">
             {([[t('Length (in)'), block.length_mm], [t('Width (in)'), block.width_mm], [t('Height (in)'), block.height_mm]] as const).map(([label, mm]) => (
               <div key={label} className="rounded-xl bg-slate-50 px-3 py-2">
                 <dt className="text-xs text-muted">{label}</dt>
-                <dd className="text-xl font-semibold tabular-nums text-foreground">{inches(mm) ?? '—'}</dd>
+                <dd className="text-xl font-semibold tabular-nums text-foreground">{block.about && mm !== null && '≈ '}{inches(mm) ?? '—'}</dd>
               </div>
             ))}
           </dl>
@@ -390,7 +434,7 @@ export function BlockDetails({ block, place, doing, error }: { block: Block; pla
             </>
           )}
         </dl>
-        {doing.canWrite && (
+        {doing.canWrite && !block.counting && (
           <div className="space-y-2 border-t border-gray-100 pt-4">
             {error && <p className="text-red-600">{error}</p>}
             <div className="flex flex-wrap gap-2">
@@ -455,7 +499,7 @@ export function BlockEdit({ block, doing, error, onCancel }: { block: Block; doi
       </div>
       {own && (
         <p className="text-muted">
-          {t('The camera measured {size}.', { size: sizesWord(own, t) ?? '' })}
+          {t('The lidar monitor measured {size}.', { size: sizesWord(own, t) ?? '' })}
           {!isOwn && <button type="button" className="ml-1.5 font-medium text-primary hover:underline" onClick={() => set(ownBoxes)}>{t('Use it')}</button>}
         </p>
       )}

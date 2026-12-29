@@ -154,7 +154,8 @@ export function PresenceList({ checks, day, minutes, onPresent }: {
  * On a worker's Manage tab, for the factory's admins and its operator: how many presence punches a shift the worker is
  * asked for, once to eight times, and when that is (the owner, 2026-12-29: "time of it should be calculated by us, like
  * in 12 hour shift, if once is selected then after 6 hour, if twice is selected then every 4 hour"). The choice means
- * the same for everybody; the times follow from the length of the worker's own shift. A pick is saved at once.
+ * the same for everybody; the times follow from the length of the worker's own shift, or of their own working hours in
+ * it. A pick is saved at once.
  */
 export function PunchAlertField({ worker }: { worker: TeamWorker }) {
   const { factoryId } = useTeam();
@@ -208,7 +209,7 @@ export function PunchAlertField({ worker }: { worker: TeamWorker }) {
       </p>
       {!chosen.ready && (
         <p className="mt-1 text-xs text-amber-800" data-punch-waiting>
-          {t('This starts once the terminal is updated to 2.11.3.')}
+          {t('This starts once the terminal is updated to 2.11.5.')}
           {now && ` ${now.times === 0
             ? t('Until then none is asked.')
             : now.at.length > 0

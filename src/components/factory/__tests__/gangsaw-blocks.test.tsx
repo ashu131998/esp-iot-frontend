@@ -116,8 +116,8 @@ describe('the table', () => {
     expect(empty).toContain('No block is waiting.');
     expect(empty).toContain('Nothing produced yet.');
     expect(empty).not.toContain('bg-amber-50 px-3');
-    expect(table({ cameras: [] })).toContain('No camera sends blocks here yet.');
-    expect(table({ cameras: [{ ...ON[0], online: false }] })).toMatch(/The gate camera is offline since 28 Dec, 0?2:30/);
+    expect(table({ cameras: [] })).toContain('No lidar monitor sends blocks here yet.');
+    expect(table({ cameras: [{ ...ON[0], online: false }] })).toMatch(/The lidar monitor is offline since 28 Dec, 0?2:30/);
   });
 
   it('what was deleted: how many, folded away; a server that says nothing of it yet: none', () => {
@@ -201,7 +201,7 @@ describe('a block edited or deleted', () => {
   it('the form: its size in inches, what the camera measured; nothing to save until something is changed', () => {
     const html = edit(block(11));
     expect(boxes(html)).toEqual([['number', '14'], ['number', '10.2'], ['number', '11.8']]);
-    expect(html).toContain('The camera measured 14.0 × 10.2 × 11.8 in.');
+    expect(html).toContain('The lidar monitor measured 14.0 × 10.2 × 11.8 in.');
     expect(html).not.toContain('Use it');
     expect(html).toMatch(/<button[^>]*type="submit"[^>]*disabled=""[^>]*>Save/);
     expect(html).not.toContain('Produced on');
@@ -217,7 +217,7 @@ describe('a block edited or deleted', () => {
     expect(edit(block(11, { edited: true, length_mm: 381 }))).toContain('Use it');
     const none = edit(block(11, { measured: false, length_mm: null, width_mm: null, height_mm: null, camera_size: null }));
     expect(boxes(none).map((b) => b[1])).toEqual(['', '', '']);
-    expect(none).not.toContain('The camera measured');
+    expect(none).not.toContain('The lidar monitor measured');
     expect(edit(block(11), 'The width must be between 0.4 and 393.7 inches')).toContain('The width must be between');
     expect(edit(made(11, '2026-12-28T12:00:00.000Z'), null, 'hi')).toContain(hi['Produced on']);
   });
@@ -228,5 +228,51 @@ describe('a block edited or deleted', () => {
     expect(html).toContain('It leaves the table and is no longer counted. It can be put back from the end of the table.');
     expect(html).toMatch(/bg-red-600[^>]*>Delete</);
     expect(render(<BlockDelete block={block(11)} doing={{ ...doing, busy: 'cam-1/11' }} error="No" onCancel={() => {}} />)).toContain('Deleting…');
+  });
+});
+
+describe('several blocks on one trolley (the owner, 2026-12-29: "mark it in the ui dashboard")', () => {
+  const list = (html: string) => rows(html).filter((r) => r.includes('data-block'));
+
+  it('a row a block, each says which it is; a count that is not sure is marked, with why', () => {
+    const html = table({ queue: [1, 2].map((n) => block(20, { n, of: 2, check: ['joined_badly', 'not_joined', 'gap_inside'] })), produced: [], produced_total: 0 });
+    expect(list(html).map((r) => /data-block="([^"]+)"/.exec(r)?.[1])).toEqual(['cam-1/20', 'cam-1/20/2']);
+    expect(words(list(html)[1])).toContain('Block 2 of 2');
+    // every row is marked, the reason stands once a trolley
+    expect(words(list(html)[0])).toContain('Please check: The photos could not be joined: count by eye. One block may be two.');
+    expect(words(list(html)[1])).toMatch(/Please check(?!:)/);
+    expect(words(list(table())[0])).not.toMatch(/Please check|Block 1 of/);
+    expect(words(table({ queue: [block(20, { check: ['judge_not_sure'] })] }, 'hi'))).toContain('कृपया जाँचें: गिनती पक्की नहीं है।');
+    expect(words(table({ queue: [block(20, { n: 1, of: 3 })] }, 'gu'))).toContain('3 માંથી બ્લોક 1');
+  });
+
+  it('each row shows its own block, cut out of the trolley\'s picture; opened, the whole trolley is under it', () => {
+    const joined = { ...photo(1, '2026-12-28T08:59:27.000Z'), width: 1800, height: 600, joined: true, corners: [[700, 100], [1100, 100], [1100, 400], [700, 400]] as [number, number][] };
+    const one = block(20, { n: 2, of: 3, photo: joined, about: true, check: ['judge_not_sure'] });
+    expect(list(table({ queue: [one] }))[0]).toContain('data-block-cut');
+    expect(list(table())[0]).not.toContain('data-block-cut');
+    const doing = { factoryId: F, canWrite: true, busy: null, change: () => {}, open: () => {} };
+    const html = render(<BlockDetails block={one} place={1} doing={doing} error={null} />);
+    expect(html.match(/<img/g)).toHaveLength(2);
+    expect(words(html)).toContain('The whole trolley');
+    expect(words(html)).toContain('Please check: The count is not sure.');
+    expect(words(html)).toContain('≈ 14.0');
+    expect(render(<BlockDetails block={block(21)} place={1} doing={doing} error={null} />).match(/<img/g)).toHaveLength(1);
+  });
+
+  it('nothing seen on a trolley, and nobody sure of it: a row that says so, to be looked at', () => {
+    const [row] = list(table({ queue: [block(20, { length_mm: null, width_mm: null, height_mm: null, measured: false, camera_size: null, empty: true, check: ['not_judged'] })] }));
+    expect(words(row)).toContain('No block seen');
+    expect(words(row)).toContain('Please check: The count is not sure.');
+    expect(row).toContain('aria-label="Delete"');
+  });
+
+  it('while it is counted it says so, and nothing can be done with it yet; a rough size is marked', () => {
+    const none = { length_mm: null, width_mm: null, height_mm: null, measured: false, camera_size: null };
+    const [row] = list(table({ queue: [block(20, { ...none, counting: true })] }));
+    expect(words(row)).toContain('Counting the blocks…');
+    expect(row).not.toContain('Mark as produced');
+    expect(row).not.toContain('aria-label="Delete"');
+    expect(words(list(table({ queue: [block(20, { about: true })] }))[0])).toContain('≈ 14.0');
   });
 });

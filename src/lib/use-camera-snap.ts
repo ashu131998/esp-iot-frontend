@@ -29,7 +29,8 @@ export function useCameraSnap(factoryId: string, camera: Pick<Camera, 'board_id'
   // measuring camera's picture is measured a moment after it arrives: the page looks until its sizes are there too.
   const arrived = since !== null && currentId !== since.pictureId;
   const whole = !camera.last_picture?.preview;
-  const measured = !camera.measure?.on || (camera.last_measurement?.picture_id ?? null) === currentId;
+  // (above a gate no single picture is measured: there is nothing more to wait for)
+  const measured = !camera.measure?.on || Boolean(camera.measure.gate) || (camera.last_measurement?.picture_id ?? null) === currentId;
   const waiting = since !== null && !arrived;
   const looking = since !== null && (!arrived || !whole || !measured);
 

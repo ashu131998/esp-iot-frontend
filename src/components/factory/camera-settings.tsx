@@ -8,8 +8,8 @@ import { Field, Input, Select } from '@/components/ui/input';
 import { Sheet } from '@/components/ui/sheet';
 import { api } from '@/lib/api';
 import {
-  MEASURED_THINGS, PICTURE_EVERY, cameraTitle, camerasQueryKey, canCalibrate, canSetWhite, inToMm, measureOf, measuredThingWord, mmToIn,
-  pictureEveryWord, sizeWord, whiteFixed, whiteOf, whiteWords, type Camera, type MeasuredThing,
+  GATE_WALLS, MEASURED_THINGS, PICTURE_EVERY, cameraTitle, camerasQueryKey, canCalibrate, canSetWhite, gateWallWord, inToMm, measureOf,
+  measuredThingWord, mmToIn, pictureEveryWord, sizeWord, whiteFixed, whiteOf, whiteWords, type Camera, type GateWall, type MeasuredThing,
 } from '@/lib/cameras';
 import { useFactoryRefs } from '@/lib/factory-refs-context';
 import { formatDateTime } from '@/lib/format';
@@ -20,6 +20,11 @@ import { useT } from '@/lib/i18n/context';
  * an alert, how it is mounted, how often it sends a picture; and measuring: whether it measures what lies under it,
  * what that is, the distance to it, and the scale (set once from a thing of known length). Saved in one go, but for
  * the scale and the white (its colours, set once from a white sheet), each set on its own.
+ *
+ * Above a gate (the owner, 2026-12-29: "this should on the dashboard"): a monitor on the wall above a gate, looking
+ * straight down, is said to be one here, with the side of the picture the wall is on and its laser's reading of the
+ * empty trolley bed (the heights of the blocks come from it). The server then counts and measures each trolley that
+ * rolls under it; the line under its lens is kept by the server, never changed from here.
  */
 export function CameraSettingsSheet({ factoryId, camera, onClose }: { factoryId: string; camera: Camera; onClose: () => void }) {
   const { t } = useT();
@@ -44,12 +49,20 @@ export function CameraSettingsForm({ factoryId, camera, onClose }: { factoryId: 
   const [thing, setThing] = useState<MeasuredThing>(stored.thing);
   const [distance, setDistance] = useState(mmToIn(stored.distance_mm));
   const [mount, setMount] = useState(mmToIn(stored.mount_mm));
+  const [gate, setGate] = useState(Boolean(stored.gate));
+  const [wall, setWall] = useState<GateWall>(stored.gate?.wall ?? GATE_WALLS[0]);
+  // what its laser read with its newest picture: with the empty trolley under it, that is the reading asked for
+  const laserMm = camera.last_picture?.distance_mm ?? null;
+  const laserIn = mmToIn(laserMm);
   const save = useMutation({
     mutationFn: () => api.saveCameraSettings(factoryId, camera.board_id, {
       cam: { flip, mirror, pic_every_s: every, exposure: camera.settings.exposure, gain: camera.settings.gain },
       machine_id: machineId || null,
       view_alert: viewAlert,
-      measure: { on: measuring, thing, distance_mm: inToMm(distance, stored.distance_mm), mount_mm: inToMm(mount, stored.mount_mm) },
+      measure: {
+        on: measuring, thing, distance_mm: inToMm(distance, stored.distance_mm), mount_mm: inToMm(mount, stored.mount_mm),
+        gate: gate ? { wall } : null,
+      },
     }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: camerasQueryKey(factoryId) });
@@ -115,10 +128,39 @@ export function CameraSettingsForm({ factoryId, camera, onClose }: { factoryId: 
               <Input type="number" inputMode="decimal" min={2} max={1181} step="0.1" value={distance} onChange={(e) => setDistance(e.target.value)} />
             </Field>
             <p className="-mt-2 text-xs text-muted">{t('By tape, from the lens. A camera with a laser reads it itself.')}</p>
-            <Field label={t('Height of the camera above what the thing stands on (inches)')}>
+            <label className="flex items-start gap-3">
+              <input type="checkbox" className="mt-1" checked={gate} onChange={(e) => setGate(e.target.checked)} />
+              <span>
+                <span className="font-medium">{t('It hangs above a gate')}</span>
+                <span className="block text-xs text-muted">
+                  {t('On the wall above a gate, looking straight down, with the trolley rolling under it. The wall hides half of each picture, so the pictures of one trolley are joined into one long picture, and its blocks are counted and measured on that. They show on the page of the machine it is at.')}
+                </span>
+              </span>
+            </label>
+            {gate && (
+              <Field label={t('Where the wall is')}>
+                <Select value={wall} onChange={(e) => setWall(e.target.value as GateWall)}>
+                  {GATE_WALLS.map((v) => <option key={v} value={v}>{gateWallWord(v, t)}</option>)}
+                </Select>
+              </Field>
+            )}
+            <Field label={gate ? t('The laser\'s reading of the empty trolley bed (inches)') : t('Height of the camera above what the thing stands on (inches)')}>
               <Input type="number" inputMode="decimal" min={2} max={1181} step="0.1" value={mount} onChange={(e) => setMount(e.target.value)} />
             </Field>
-            <p className="-mt-2 text-xs text-muted">{t('Optional: with it, the height of the thing is given too.')}</p>
+            {gate ? (
+              <div className="-mt-2 space-y-2">
+                <p className="text-xs text-muted">
+                  {t('Roll an empty trolley under it, take a picture, and use what the laser read. The height of each block comes from it.')}
+                </p>
+                {laserIn && (
+                  <Button size="sm" variant="secondary" disabled={mount === laserIn} onClick={() => setMount(laserIn)}>
+                    {t('Use the last picture\'s reading: {distance}', { distance: sizeWord(laserMm, t) ?? '' })}
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <p className="-mt-2 text-xs text-muted">{t('Optional: with it, the height of the thing is given too.')}</p>
+            )}
           </>
         )}
       </div>
@@ -198,6 +240,24 @@ export function ScaleForm({ factoryId, camera }: { factoryId: string; camera: Ca
   });
   const now = set.data?.last_measurement ?? null;
   const [length, width] = [sizeWord(now?.length_mm, t), sizeWord(now?.width_mm, t)];
+  if (measure.gate) {
+    // above a gate no single picture is outlined, so the scale cannot be set from one: said, with the way to do it
+    return (
+      <div className="space-y-2 border-t border-gray-200 pt-4">
+        <p className="font-medium">{t('The scale')}</p>
+        {measure.calibrated_at ? (
+          <p className="text-xs text-muted">
+            {t('Set on {time}. Set it again if the camera or its lens is changed.', { time: formatDateTime(measure.calibrated_at, locale) })}
+          </p>
+        ) : (
+          <p className="text-xs text-amber-700">{t('Not set yet: no trolley can be measured until it is.')}</p>
+        )}
+        <p className="text-xs text-muted">
+          {t('To set it: switch "It hangs above a gate" off and save, set the scale from one thing whose length you know, then switch it on again.')}
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="space-y-3 border-t border-gray-200 pt-4">
       <p className="font-medium">{t('The scale')}</p>

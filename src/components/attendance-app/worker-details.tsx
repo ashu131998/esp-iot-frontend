@@ -12,7 +12,7 @@ import { Sheet } from '@/components/ui/sheet';
 import { api } from '@/lib/api';
 import {
   LABEL_MAX, NEW_WORD, PROFILE_OPTIONS, attendanceKeys, detailsFormOf, detailsValid, machineMessageNote, machineName, shiftMark, wordChoices,
-  wordPicked, workerEditBody, type DetailsForm, type ShiftMark, type TeamShift, type TeamWorker, type WorkerDetails,
+  wordPicked, workerEditBody, shiftTimes, timesText, type DetailsForm, type ShiftMark, type TeamShift, type TeamWorker, type WorkerDetails,
 } from '@/lib/attendance';
 import { useT } from '@/lib/i18n/context';
 import type { MachineKind } from '@/lib/machine-kinds';
@@ -26,7 +26,9 @@ import { cn } from '@/lib/utils';
  * already, or typed. A shift is one of the factory's shifts. Their machine (the owner, 2026-12-28: "add machine also
  * while onboarding or manange the worker", "give a dropdown for machine") is one of a constant list, the same for every
  * client: when a machine of that kind stops, and when it runs again, its workers are told on WhatsApp (query-api
- * machine-kinds.js, notify/machine-messages.js).
+ * machine-kinds.js, notify/machine-messages.js). Their working hours (the owner, 2026-12-29: "one employe having 8 hour,
+ * other 12 hours", "shift belongs to factory, work hour belong to worker") are from one time to another, chosen from
+ * those the factory defined; the shift itself stays the factory's.
  *
  * A worker's shift is shown by a sun (a day shift) or a moon (a night shift), not by its name (the owner,
  * 2026-12-24: "except in the shifts above dont use the words Day shift, Night shift, only tell sun moon"): the
@@ -212,16 +214,39 @@ export function ShiftPicker({ shifts, value, onChange }: { shifts: readonly Team
   );
 }
 
+/** From when until when a worker works: their whole shift, or one of the working hours the factory defined (work-hours.tsx), each with its times. */
+function WorkTimesField({ form, onChange, shifts, choices }: {
+  form: DetailsForm;
+  onChange: (form: DetailsForm) => void;
+  shifts: readonly TeamShift[];
+  choices: readonly string[] | undefined;
+}) {
+  const { t, locale } = useT();
+  if (form.work_times === undefined || !choices) return null;
+  const whole = shiftTimes(shifts, form.shift_id);
+  return (
+    <Field label={t('Working hours')}>
+      <Select aria-label={t('Working hours')} value={form.work_times} onChange={(e) => onChange({ ...form, work_times: e.target.value })}>
+        <option value="">{whole ? t('Whole shift: {times}', { times: timesText(whole, t, locale) }) : t('Whole shift')}</option>
+        {choices.map((one) => <option key={one} value={one}>{timesText(one, t, locale)}</option>)}
+      </Select>
+      {choices.length === 0 && <p className="mt-2 text-xs text-muted" data-no-work-times>{t('To choose other times, define them first: Workers, then Working hours.')}</p>}
+    </Field>
+  );
+}
+
 /**
- * The fields: profile, department, machine, shift. `saved`: what the worker has now, so the lists always hold it.
+ * The fields: profile, department, machine, shift, working hours. `saved`: what the worker has now, so the lists always hold it.
  * `phone`, `messages`: the number the form holds, and whether a machine's workers are told of its stops from here (what
  * is said under the machine).
  */
-export function DetailsFields({ form, onChange, shifts, kinds, messages, phone = '', profiles, departments, saved = null }: {
+export function DetailsFields({ form, onChange, shifts, kinds, hours, messages, phone = '', profiles, departments, saved = null }: {
   form: DetailsForm;
   onChange: (form: DetailsForm) => void;
   shifts: readonly TeamShift[] | undefined;
   kinds?: readonly MachineKind[];
+  /** The working hours that can be given (AttendanceWorkers.work_times_choices); none: they are not asked about. */
+  hours?: readonly string[];
   messages?: boolean;
   phone?: string;
   profiles: readonly string[] | undefined;
@@ -256,20 +281,23 @@ export function DetailsFields({ form, onChange, shifts, kinds, messages, phone =
           <ShiftPicker shifts={shiftList} value={form.shift_id} onChange={(shift_id) => onChange({ ...form, shift_id })} />
         </Field>
       )}
+      <WorkTimesField form={form} onChange={onChange} shifts={shiftList} choices={hours} />
     </>
   );
 }
 
 /**
- * A worker's profile, department, machine, shift and mobile number, changed by the factory's admins. Saved together;
+ * A worker's profile, department, machine, shift, working hours and mobile number, changed by the factory's admins. Saved together;
  * what was not touched is sent as it is, so nothing else of the worker changes. The number is where the reminder to
  * punch (components/attendance-app/reminder.tsx) and their machine's messages go.
  */
-export function EditDetailsSheet({ worker, shifts, kinds, messages, profiles, departments, onClose }: {
+export function EditDetailsSheet({ worker, shifts, kinds, hours, messages, profiles, departments, onClose }: {
   worker: TeamWorker;
   shifts: readonly TeamShift[] | undefined;
   /** The list of machines (AttendanceWorkers.machine_kinds); none: no machine is asked about. */
   kinds?: readonly MachineKind[];
+  /** The working hours that can be given (AttendanceWorkers.work_times_choices). */
+  hours?: readonly string[];
   /** Whether a machine's workers are told of its stops from here (AttendanceWorkers.machine_messages). */
   messages?: boolean;
   profiles: readonly string[] | undefined;
@@ -279,7 +307,7 @@ export function EditDetailsSheet({ worker, shifts, kinds, messages, profiles, de
   const { factoryId } = useTeam();
   const { t } = useT();
   const queryClient = useQueryClient();
-  const [form, setForm] = useState<DetailsForm>(() => detailsFormOf(worker, shifts, kinds));
+  const [form, setForm] = useState<DetailsForm>(() => detailsFormOf(worker, shifts, kinds, hours));
   const [phone, setPhone] = useState(worker.phone ?? '');
   const save = useMutation({
     mutationFn: () => api.updateWorker(factoryId, worker.worker_id, workerEditBody(form, phone)),
@@ -297,6 +325,7 @@ export function EditDetailsSheet({ worker, shifts, kinds, messages, profiles, de
           onChange={setForm}
           shifts={shifts}
           kinds={kinds}
+          hours={hours}
           messages={messages}
           phone={phone}
           profiles={profiles}

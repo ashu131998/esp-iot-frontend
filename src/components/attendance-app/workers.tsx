@@ -10,6 +10,7 @@ import { LoadProblem, failureWords } from '@/components/attendance-app/parts';
 import { PunchAlertField } from '@/components/attendance-app/presence';
 import { RegisterFingerSheet } from '@/components/attendance-app/register-finger';
 import { ReminderLine, ReminderSheet } from '@/components/attendance-app/reminder';
+import { WorkHoursLine, WorkHoursSheet } from '@/components/attendance-app/work-hours';
 import { ListSkeleton } from '@/components/attendance-app/skeletons';
 import { useTeam } from '@/components/attendance-app/team-context';
 import { DetailsFields, DetailsLine, EditDetailsSheet, ShiftValue } from '@/components/attendance-app/worker-details';
@@ -26,7 +27,7 @@ import { api } from '@/lib/api';
 import {
   NO_FILTER, PASSWORD_MIN, attendanceKeys, canRegisterFinger, departmentsOf, detailsFormOf, detailsValid, filterWorkers, fingerCounts,
   fingerNumber, fingersBeingRemoved, hasSimulatedTerminal, isActive, machineName, machinePhoneNotes, newWorkerBody,
-  operatorLoginValid, phoneNote, phoneNotes, retryAttendance, rolesOf, shiftMark, shiftsInUse, validFilter, type AppRole,
+  operatorLoginValid, phoneNote, phoneNotes, retryAttendance, rolesOf, shiftMark, shiftTimes, shiftsInUse, timesText, validFilter, type AppRole,
   type AttendanceWorkers, type DetailsForm, type ShiftDayRange, type TeamShift,
   type TeamWorker, type Terminal, type WorkerFilter, type WorkerFinger,
 } from '@/lib/attendance';
@@ -47,6 +48,7 @@ const NOBODY: ReadonlySet<string> = new Set();
 type Open =
   | { kind: 'add' }
   | { kind: 'reminder' }
+  | { kind: 'hours' }
   | null;
 
 /**
@@ -116,13 +118,15 @@ export function TeamWorkers() {
       </div>
 
       {/* last on a phone; on a computer beside the terminal, level with its card (below the card's title) */}
-      {reminding && (
-        <div className="order-3 min-w-0 lg:order-2 lg:pt-7">
-          <ReminderLine reminder={reminding} onOpen={() => setOpen({ kind: 'reminder' })} />
+      {canWriteFactory && (reminding || data.work_times_choices) && (
+        <div className="order-3 min-w-0 space-y-3 lg:order-2 lg:pt-7">
+          <WorkHoursLine data={data} onOpen={() => setOpen({ kind: 'hours' })} />
+          {reminding && <ReminderLine reminder={reminding} onOpen={() => setOpen({ kind: 'reminder' })} />}
         </div>
       )}
 
       {open?.kind === 'add' && <AddWorkerSheet here={data} onClose={() => setOpen(null)} />}
+      {open?.kind === 'hours' && <WorkHoursSheet data={data} onClose={() => setOpen(null)} />}
       {open?.kind === 'reminder' && reminding && <ReminderSheet reminder={reminding} onClose={() => setOpen(null)} />}
     </div>
   );
@@ -392,7 +396,7 @@ export function TerminalCard({ terminals }: { terminals: Terminal[] }) {
 }
 
 /**
- * Add a worker: their name, and what the factory keeps of them (code, phone, profile, department, machine, shift).
+ * Add a worker: their name, and what the factory keeps of them (code, phone, profile, department, machine, shift, working hours).
  * The same call the dashboard's Team page makes (one list of people); a login for the alerts is given there, a worker
  * needs none to punch. `here`: this plant's shifts and the words it uses, and the list of machines.
  */
@@ -401,7 +405,7 @@ export function AddWorkerSheet({ here, onClose }: { here: AttendanceWorkers; onC
   const { t } = useT();
   const queryClient = useQueryClient();
   const [form, setForm] = useState({ name: '', employee_code: '', phone: '' });
-  const [details, setDetails] = useState<DetailsForm>(() => detailsFormOf(null, undefined, here.machine_kinds));
+  const [details, setDetails] = useState<DetailsForm>(() => detailsFormOf(null, undefined, here.machine_kinds, here.work_times_choices));
   // what they are in the app: a worker, or the factory's operator (who needs a sign-in: their email and a password)
   const [appRole, setAppRole] = useState<AppRole>('employee');
   const [login, setLogin] = useState({ email: '', password: '' });
@@ -437,6 +441,7 @@ export function AddWorkerSheet({ here, onClose }: { here: AttendanceWorkers; onC
           onChange={setDetails}
           shifts={elsewhere ? [] : here.shifts}
           kinds={here.machine_kinds}
+          hours={elsewhere ? undefined : here.work_times_choices}
           messages={here.machine_messages}
           phone={form.phone}
           profiles={here.profiles}
@@ -504,7 +509,7 @@ export function AppRoleFields({ role, onRole, login, onLogin }: {
 }
 
 /**
- * One worker, for the factory's admins: their profile, department, machine and shift with the way to change them, the days
+ * One worker, for the factory's admins: their profile, department, machine, shift and working hours with the way to change them, the days
  * they are on another shift than their usual one (and the way to set one), their consent on record, each finger
  * with its removal, registering another, a touch on the simulated terminal (stage), and marking them as left.
  * Removing and leaving each ask once more before they are sent: a removed finger has to be registered again at the
@@ -597,6 +602,7 @@ export function ManageWorkerSheet({ worker, shifts, kinds, numberNote = null, sh
   if (!inline && (leftSheet || removeSheet)) return leftSheet ?? removeSheet;
   const shift = shiftMark(shifts, worker.shift_id);
   const machine = machineName(worker, kinds);
+  const hours = worker.work_times ?? shiftTimes(shifts, worker.shift_id);
   const detail = (label: string, value: React.ReactNode | null) => (
     <div className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
       <dt className="shrink-0 text-muted">{label}</dt>
@@ -622,6 +628,7 @@ export function ManageWorkerSheet({ worker, shifts, kinds, numberNote = null, sh
               </span>
             ) : null)}
             {detail(t('Shift'), shift ? <ShiftValue mark={shift} /> : null)}
+            {worker.work_times !== undefined && detail(t('Working hours'), hours === null ? t('Whole shift') : timesText(hours, t, locale))}
             {worker.login_role === 'operator' && detail(t('Role'), t('Factory operator'))}
           </dl>
         </div>
@@ -743,6 +750,7 @@ export function WorkerManagePanel({ workerId }: { workerId: string }) {
           worker={worker}
           shifts={data.shifts}
           kinds={data.machine_kinds}
+          hours={data.work_times_choices}
           messages={data.machine_messages}
           profiles={data.profiles}
           departments={data.departments}

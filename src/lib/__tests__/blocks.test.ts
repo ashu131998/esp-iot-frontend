@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '@/lib/api';
 import {
-  atBox, blockChange, blockKey, formOf, formProblem, gateWord, hasBlocks, noSizeWord, photoWord, producedOf, sizeOf,
+  atBox, blockChange, blockCut, blockKey, checkWords, formOf, formProblem, gateWord, hasBlocks, noSizeWord, photoWord, producedOf, sizeOf,
   type Block, type BlockForm, type BlocksResponse,
 } from '@/lib/blocks';
 import { englishTranslator } from '@/lib/i18n/translate';
@@ -37,22 +37,22 @@ describe("a gangsaw's blocks", () => {
     expect(word({})).toBe('The size was measured from this photo.');
     expect(word({ measured: false, measuring: true, problem: 'not_whole' })).toBe('Its photos are still being measured. This takes a few minutes.');
     expect(word({ measured: false, problem: 'not_whole' })).toBe('No size: none of its photos shows the whole block.');
-    expect(word({ measured: false, problem: 'not_measured' })).toMatch(/^No size: the camera's scale is not set yet\./);
+    expect(word({ measured: false, problem: 'not_measured' })).toMatch(/^No size: the lidar monitor's scale is not set yet\./);
     for (const problem of ['no_photos', null, 'something new']) expect(word({ measured: false, problem })).toBe('No size: no photo of it was measured.');
     // typed in by hand: said so, with what the camera measured, if it did
-    expect(word({ edited: true, length_mm: 400 })).toBe('Size typed in by hand. From this photo the camera measured 14.0 × 10.2 × 11.8 in.');
-    expect(photoWord(unmeasured({ edited: true, length_mm: 400, width_mm: 300 }), t)).toBe('Size typed in by hand: the camera has none.');
+    expect(word({ edited: true, length_mm: 400 })).toBe('Size typed in by hand. From this photo the lidar monitor measured 14.0 × 10.2 × 11.8 in.');
+    expect(photoWord(unmeasured({ edited: true, length_mm: 400, width_mm: 300 }), t)).toBe('Size typed in by hand: the lidar monitor has none.');
   });
 
   it('what keeps blocks from coming: no camera, or the camera is off, and since when; nothing while one is on', () => {
     const when = (iso: string) => `<${iso}>`;
     const cam = (online: boolean, last: string | null) => ({ board_id: 'cam-1', online, last_beat_at: last });
-    expect(gateWord([], t, when)).toMatch(/^No camera sends blocks here yet\. On the Cameras page/);
+    expect(gateWord([], t, when)).toMatch(/^No lidar monitor sends blocks here yet\. On the Lidar monitoring page/);
     expect(gateWord([cam(true, '2026-12-28T10:00:00Z')], t, when)).toBe(null);
     expect(gateWord([cam(false, '2026-12-28T10:00:00Z'), cam(true, '2026-12-28T10:00:00Z')], t, when)).toBe(null);
     expect(gateWord([cam(false, '2026-12-28T09:00:00Z'), cam(false, '2026-12-28T10:00:00Z'), cam(false, null)], t, when))
-      .toBe('The gate camera is offline since <2026-12-28T10:00:00Z>. Blocks that pass now show here once it is back.');
-    expect(gateWord([cam(false, null)], t, when)).toBe('The gate camera has not been heard from yet.');
+      .toBe('The lidar monitor is offline since <2026-12-28T10:00:00Z>. Blocks that pass now show here once it is back.');
+    expect(gateWord([cam(false, null)], t, when)).toBe('The lidar monitor has not been heard from yet.');
   });
 });
 
@@ -126,5 +126,42 @@ describe('what is asked of the server', () => {
     await api.changeBlock('mill 1', 'g1', block(9), { deleted: true });
     const [url, init] = fetched.mock.calls[0];
     expect([url, init?.method, init?.body]).toEqual(['/api/v1/factories/mill%201/machines/g1/blocks/cam-1/9', 'PUT', '{"deleted":true}']);
+  });
+});
+
+describe('why a trolley\'s count should be looked at', () => {
+  it('every reason the server has is in words of its own or "not sure"; the photo\'s sentence while counting, rough, not found', () => {
+    const say = (key: string) => key;
+    const all = ['not_joined', 'joined_badly', 'photos_missing', 'not_judged', 'judge_not_sure', 'not_placed', 'laser_saw_more', 'not_high', 'step_inside', 'gap_inside', 'rolled_back'];
+    expect(checkWords({ check: all }, say)).toHaveLength(8);
+    expect(checkWords({}, say)).toEqual([]);
+    const b = { measured: false, measuring: false, problem: null, edited: false, camera_size: null };
+    expect(photoWord({ ...b, counting: true }, say)).toMatch(/still being counted/);
+    expect(photoWord({ ...b, measured: true, about: true }, say)).toMatch(/roughly/);
+    expect(photoWord({ ...b, empty: true }, say)).toMatch(/If it was empty, delete this row/);
+    expect(noSizeWord({ measuring: false, empty: true }, say)).toBe('No block seen');
+    expect(photoWord({ ...b, problem: 'not_placed' }, say)).toMatch(/not found in the picture/);
+  });
+});
+
+describe('a block cut out of its trolley\'s picture', () => {
+  const photo = (x0: number, y0: number, x1: number, y1: number, more = {}) => ({ id: 1, taken_at: '', width: 1800, height: 600, joined: true, corners: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] as [number, number][], ...more });
+  /** The part shown, in the picture's pixels. */
+  const part = (p: Parameters<typeof blockCut>[0]) => { const c = blockCut(p)!; const w = 1800 / c.width, h = 600 / c.height; return [-c.left * w, -c.top * h, w, h].map(Math.round); };
+
+  it('the block with room round it, in the shape of the frame', () => {
+    expect(part(photo(700, 150, 1100, 450))).toEqual([660, 120, 480, 360]);
+    expect(part(photo(700, 100, 1300, 400))).toEqual([640, 0, 720, 540]);          // a long one: as wide as it needs, not past the edge
+  });
+
+  it('at the end of the trolley: never past the picture; one that fills it: in the middle', () => {
+    expect(part(photo(0, 150, 400, 450))).toEqual([0, 120, 480, 360]);
+    expect(part(photo(1400, 300, 1800, 600))).toEqual([1320, 240, 480, 360]);
+    const [x, y, w, h] = part(photo(0, 0, 900, 600));
+    expect([x, w, h > 600, y]).toEqual([0, 1080, true, Math.round((600 - h) / 2)]);
+  });
+
+  it('a photo of its own, or no corners: nothing to cut', () => {
+    for (const p of [null, photo(1, 1, 2, 2, { joined: false }), photo(1, 1, 2, 2, { corners: null }), photo(1, 1, 2, 2, { width: null }), photo(5, 5, 5, 5)]) expect(blockCut(p)).toBeNull();
   });
 });

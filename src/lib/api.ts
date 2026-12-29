@@ -918,6 +918,12 @@ export const api = {
       method: 'PUT', body: JSON.stringify(body), ...options,
     }),
 
+  /** The working hours the factory defines, for its workers to be given: the whole list. For its admins and its operator. */
+  attendanceSetWorkTimes: (factoryId: string, times: readonly string[], options?: ApiRequestOptions) =>
+    request<{ factory_id: string; work_times_choices: string[] }>(`/v1/factories/${factoryId}/attendance/work-times`, {
+      method: 'PUT', body: JSON.stringify({ times }), ...options,
+    }),
+
   /**
    * How many presence punches a shift a worker is asked for, 1 to 8. For the factory's admins and its operator; the
    * terminal is told within a few seconds.
@@ -1316,9 +1322,9 @@ export const api = {
       `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/blocks${qs(params)}`, options,
     ),
   /** Change a block: that it is produced and since when, its size typed in by hand, deleted or put back. */
-  changeBlock: (factoryId: string, machineId: string, block: Pick<Block, 'camera_id' | 'number'>, change: BlockChange) =>
+  changeBlock: (factoryId: string, machineId: string, block: Pick<Block, 'camera_id' | 'number' | 'n'>, change: BlockChange) =>
     request<{ block: Block }>(
-      `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/blocks/${encodeURIComponent(block.camera_id)}/${block.number}`,
+      `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/blocks/${encodeURIComponent(block.camera_id)}/${block.number}${(block.n ?? 1) > 1 ? `/${block.n}` : ''}`,
       { method: 'PUT', body: JSON.stringify(change) },
     ),
 

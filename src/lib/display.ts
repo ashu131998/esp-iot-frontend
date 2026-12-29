@@ -70,7 +70,7 @@ export const FACTORY_PAGES: ReadonlyArray<{ slug: string; label: string }> = [
   { slug: 'alerts', label: 'Alerts' },
   { slug: 'energy', label: 'Energy' },
   { slug: 'maintenance', label: 'Maintenance' },
-  { slug: 'cameras', label: 'Cameras' },
+  { slug: 'cameras', label: 'Lidar monitoring' },   // called Cameras until 2026-12-29: its address and its switch keep the old word
   { slug: 'performance', label: 'Performance' },
   { slug: 'production', label: 'Production' },
   { slug: 'quality', label: 'Quality' },

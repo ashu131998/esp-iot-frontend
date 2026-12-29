@@ -13,7 +13,7 @@ import {
   detailsBody, detailsFormOf, detailsValid, factoryMoment, filterOn, filterWorkers, fingerCounts, fingerNumber, fingersBeingRemoved, firstStatus, presenceWindow, remindMinutes,
   hasPenalties, hasSimulatedTerminal, hoursText, isActive, isMonthKey, machineMessageNote, machineName, machinePhoneNotes, monthCsvHeaders, monthCsvName, monthCsvRows, monthKeyAt, monthName, monthOfChoice, newWorkerBody,
   notComeTone, onAnotherDay, penaltyText, phoneNote, phoneNotes, refusalOf, registrationPhase, reminderOn, reminderReach, reminderWaits, retryAttendance,
-  shiftBySun, shiftMark, shiftMonth, shiftsInUse, shiftsToday, statusCountTone, subscriptionEnded, todayHeadline, totalHoursText,
+  shiftBySun, shiftMark, shiftMonth, shiftsInUse, shiftsToday, HALF_HOURS, definedTimesList, shiftTimes, splitTimes, timesProblem, timesText, statusCountTone, subscriptionEnded, todayHeadline, totalHoursText,
   validFilter, wordChoices, wordPicked, workerEditBody, type MonthSheet, type PunchReminder, type ShiftToday, type TeamWorker, type Terminal,
   type TerminalRequest, type TodayStatus,
 } from '@/lib/attendance';
@@ -468,6 +468,47 @@ describe('a worker\'s machine, of the list every client has (the owner, 2026-12-
     expect([...machinePhoneNotes({ workers, machine_messages: true })]).toEqual(['none']);
     expect([...machinePhoneNotes({ workers, machine_messages: false })]).toEqual([]);
     expect([...machinePhoneNotes({ workers })]).toEqual([]);
+  });
+});
+
+describe('a worker\'s own working hours, from and to (the owner, 2026-12-29)', () => {
+  const T = ['08:00-16:00', '09:00-17:30'];
+  const INANI = [{ shift_id: 'A', start_hour: 8, duration_hours: 12 }, { shift_id: 'B', start_hour: 20, duration_hours: 12 }];
+  const { t } = makeTranslator({}, 'en');
+
+  it('as people read them: from, to and how many hours, over midnight too', () => {
+    expect(splitTimes('09:00-17:30')).toEqual({ from: '09:00', to: '17:30', hours: 8.5 });
+    expect(splitTimes('22:00-06:00').hours).toBe(8);
+    expect(timesText('09:00-17:30', t, 'en').toLowerCase()).toBe('09:00 am – 05:30 pm (8.5 hours)');
+  });
+
+  it('a shift as working hours; none, or one with no times, is not known', () => {
+    expect([shiftTimes(INANI, 'A'), shiftTimes(INANI, 'B'), shiftTimes(INANI, null), shiftTimes([{ shift_id: 'A' }], 'A'), shiftTimes(undefined, 'A')]).toEqual(['08:00-20:00', '20:00-08:00', null, null, null]);
+  });
+
+  it('the list to define: how many who work here are on each; what cannot be added', () => {
+    const w = (work_times: string | null, status = 'active') => ({ worker_id: `${work_times}${status}`, status, work_times }) as TeamWorker;
+    expect(definedTimesList({ workers: [w(T[0]), w(T[0]), w(null), w(T[1], 'left')], work_times_choices: T })).toEqual([{ times: T[0], workers: 2 }, { times: T[1], workers: 0 }]);
+    expect(definedTimesList({ workers: [] })).toBeNull();
+    expect(['09:00-17:00', '09:00-09:30', '09:00-09:00', '06:00-23:00', T[0]].map((x) => timesProblem(x, T))).toEqual([null, 'length', 'length', 'length', 'there']);
+    expect([HALF_HOURS.length, HALF_HOURS[0], HALF_HOURS[19], HALF_HOURS[47]]).toEqual([48, '00:00', '09:30', '23:30']);
+  });
+
+  it('the form starts with theirs; the whole shift is sent as null; not asked about, nothing is sent', () => {
+    expect(detailsFormOf({ role: 'Manager', work_times: T[0] }, undefined, undefined, T)).toEqual({ role: 'Manager', department: '', shift_id: '', work_times: T[0] });
+    expect(detailsFormOf(null, undefined, undefined, []).work_times).toBe('');
+    expect(detailsFormOf({ role: 'Manager', work_times: T[0] })).not.toHaveProperty('work_times');
+    const form = { role: 'Manager', department: '', shift_id: 'A', work_times: T[0] };
+    expect(detailsBody(form).work_times).toBe(T[0]);
+    expect(detailsBody({ ...form, work_times: '' }).work_times).toBeNull();
+    expect(detailsBody({ role: 'Manager', department: '', shift_id: 'A' })).not.toHaveProperty('work_times');
+  });
+
+  it('a new worker is sent with them at the plant the form is open in; at another plant they are given there', () => {
+    const who = { name: 'Mohan Lal', employee_code: '', phone: '' };
+    const details = { role: 'Helper', department: '', shift_id: 'A', work_times: T[0] };
+    expect(newWorkerBody(who, details, false)).toEqual({ name: 'Mohan Lal', role: 'Helper', shift_id: 'A', work_times: T[0] });
+    expect(newWorkerBody(who, details, true)).toEqual({ name: 'Mohan Lal', role: 'Helper' });
   });
 });
 

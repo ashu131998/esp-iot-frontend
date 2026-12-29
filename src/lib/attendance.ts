@@ -193,6 +193,12 @@ export interface TeamWorker extends WorkerDetails {
    * id on the list every client has; null for none. A server from before this leaves it out.
    */
   machine_kind?: string | null;
+  /**
+   * From when until when they work, "09:00-17:00" (the owner, 2026-12-29: "shift belongs to factory, work hour belong to
+   * worker", "along with that from and to also"): their presence punches are spread over those, and they are late from
+   * their start. null: the whole shift. A server from before this leaves it out.
+   */
+  work_times?: string | null;
   /** Whether WhatsApp can dial their number: without one nothing reaches them. A server from before this leaves it out. */
   number_ok?: boolean;
 }
@@ -216,6 +222,12 @@ export interface AttendanceWorkers {
    * notify/machine-messages.js): not where WhatsApp is not set up, nor at a demo plant.
    */
   machine_messages?: boolean;
+  /**
+   * The working hours the factory defined (the owner, 2026-12-29: "one place on admin dasbhoad in teams app where i can
+   * define working hours", "from and to also"), "09:00-17:00", in the order of the day: a worker is given one of them. A
+   * server from before this leaves it out: none are asked about then.
+   */
+  work_times_choices?: string[];
   /** The days whose shift can be set now. A server from before this leaves it out: no day's shift can be set there. */
   shift_days?: ShiftDayRange;
   /** The factory's presence punches; null (or left out) where it has none: nobody's "punch alert" is asked about then. */
@@ -360,6 +372,8 @@ export interface PresenceChecks {
   late_ready?: boolean;
   /** Every terminal asks for any number of them in a shift (firmware 2.11.3); a server from before the counts leaves it out. */
   counts_ready?: boolean;
+  /** Every terminal goes by a worker's own working hours (firmware 2.11.4), an older one by the whole shift; a server from before those leaves it out. */
+  hours_ready?: boolean;
   /** How long before it is due a presence punch opens at the terminals, in seconds. */
   early_s?: number;
   /** Whether a WhatsApp message asks for each (what a server said before the reminder had minutes). */
@@ -820,21 +834,26 @@ export function wordChoices(first: readonly string[], inUse: readonly string[] |
   return out;
 }
 
-/** What a form holds of a worker's details: '' is "none". `machine_kind` is there only where a machine can be chosen. */
-export interface DetailsForm { role: string; department: string; shift_id: string; machine_kind?: string }
+/**
+ * What a form holds of a worker's details: '' is "none" (of `work_times`: the whole shift). `machine_kind` and
+ * `work_times` are there only where they can be chosen.
+ */
+export interface DetailsForm { role: string; department: string; shift_id: string; machine_kind?: string; work_times?: string }
 
 /** The details as the API takes them. */
-export interface DetailsBody { role: string; department: string | null; shift_id: string | null; machine_kind?: string | null }
+export interface DetailsBody { role: string; department: string | null; shift_id: string | null; machine_kind?: string | null; work_times?: string | null }
 
 /**
  * A worker's details as a form starts with them; a new worker starts with the first of the usual profiles. A shift
  * that is not among `shifts` (the factory's, when they are known) is no shift, and a machine that is not on the list
- * (`kinds`) is no machine: neither could be saved again. Without the list no machine is asked about.
+ * (`kinds`) is no machine: neither could be saved again. Without the list no machine is asked about, and without
+ * `times` (AttendanceWorkers.work_times_choices) no working hours.
  */
 export function detailsFormOf(
-  worker?: (WorkerDetails & Pick<TeamWorker, 'machine_kind'>) | null,
+  worker?: (WorkerDetails & Pick<TeamWorker, 'machine_kind' | 'work_times'>) | null,
   shifts?: ReadonlyArray<Pick<TeamShift, 'shift_id'>>,
   kinds?: readonly MachineKind[],
+  times?: readonly string[],
 ): DetailsForm {
   const shift = worker?.shift_id ?? '';
   return {
@@ -842,15 +861,53 @@ export function detailsFormOf(
     department: worker?.department?.trim() ?? '',
     shift_id: shifts && !shifts.some((s) => s.shift_id === shift) ? '' : shift,
     ...(kinds && kinds.length > 0 ? { machine_kind: kinds.find((k) => k.id === worker?.machine_kind)?.id ?? '' } : {}),
+    ...(times ? { work_times: worker?.work_times ?? '' } : {}),
   };
 }
 
-/** The details as they are sent: no department, shift or machine is null (it is taken away), the profile is always there. */
+/** The details as they are sent: no department, shift or machine is null (it is taken away), and so are working hours that are the whole shift; the profile is always there. */
 export function detailsBody(form: DetailsForm): DetailsBody {
   return {
     role: form.role.trim(), department: form.department.trim() || null, shift_id: form.shift_id || null,
     ...(form.machine_kind === undefined ? {} : { machine_kind: form.machine_kind || null }),
+    ...(form.work_times === undefined ? {} : { work_times: form.work_times || null }),
   };
+}
+
+/** Working hours, "09:00-17:00", taken apart: from, to, and how many hours that is (8.5 with a half; over midnight too). */
+export function splitTimes(times: string): { from: string; to: string; hours: number } {
+  const [from, to] = times.split('-');
+  const minutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
+  return { from, to, hours: ((minutes(to) - minutes(from) + 1440) % 1440) / 60 };
+}
+
+/** ...and as people read them: "09:00 am – 05:00 pm (8 hours)". */
+export function timesText(times: string, t: Translate, locale: Locale): string {
+  const { from, to, hours } = splitTimes(times);
+  return `${clockList([from], locale)} – ${clockList([to], locale)} (${t('{n} hours', { n: String(Math.round(hours * 100) / 100) })})`;
+}
+
+/** A shift as working hours, "08:00-20:00"; null when it is none of the factory's, or its times are not known. */
+export function shiftTimes(shifts: ReadonlyArray<Pick<TeamShift, 'shift_id' | 'start_hour' | 'duration_hours'>> | undefined, shiftId: string | null | undefined): string | null {
+  const shift = shifts?.find((s) => s.shift_id === shiftId);
+  if (shift?.start_hour === undefined || !shift.duration_hours) return null;
+  const clock = (hour: number) => `${String(hour % 24).padStart(2, '0')}:00`;
+  return `${clock(shift.start_hour)}-${clock(shift.start_hour + shift.duration_hours)}`;
+}
+
+/** The working hours a factory defined, each with how many who work here are on them (those in use stay); null from a server from before them. */
+export function definedTimesList(data: Pick<AttendanceWorkers, 'workers' | 'work_times_choices'>): { times: string; workers: number }[] | null {
+  return data.work_times_choices?.map((times) => ({ times, workers: data.workers.filter((w) => isActive(w) && w.work_times === times).length })) ?? null;
+}
+
+/** The half hours of a day, to pick a time from. */
+export const HALF_HOURS: readonly string[] = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
+
+/** Why these times cannot be defined: 'length' (under an hour or over sixteen: the server's rule), 'there' (defined already); null: they can. */
+export function timesProblem(times: string, defined: readonly string[]): 'length' | 'there' | null {
+  const { hours } = splitTimes(times);
+  if (hours < 1 || hours > 16) return 'length';
+  return defined.includes(times) ? 'there' : null;
 }
 
 /** The name of a worker's machine on the list; null for none (or one that is not on it). */
@@ -885,8 +942,9 @@ export function wordPicked(picked: string): { typing: boolean; value: string } {
 
 /**
  * A new worker as they are sent: their name and profile always; their code, phone and machine when given; their
- * department and shift only when they are added at the plant the form is open in (`elsewhere` false). A department and a
- * shift are a plant's own, so a worker added at another plant is given them there; the list of machines is every plant's.
+ * department, shift and working hours only when they are added at the plant the form is open in (`elsewhere` false). A
+ * department and a shift are a plant's own (and working hours are of a shift), so a worker added at another plant is given
+ * them there; the list of machines is every plant's.
  */
 export function newWorkerBody(
   form: { name: string; employee_code: string; phone: string },
@@ -894,7 +952,7 @@ export function newWorkerBody(
   elsewhere: boolean,
   operator: OperatorLogin | null = null,
 ): {
-  name: string; role: string; employee_code?: string; phone?: string; department?: string; shift_id?: string; machine_kind?: string;
+  name: string; role: string; employee_code?: string; phone?: string; department?: string; shift_id?: string; machine_kind?: string; work_times?: string;
   login_role?: 'operator'; email?: string; password?: string;
 } {
   const sent = detailsBody(details);
@@ -906,6 +964,7 @@ export function newWorkerBody(
     role: sent.role,
     ...(!elsewhere && sent.department ? { department: sent.department } : {}),
     ...(!elsewhere && sent.shift_id ? { shift_id: sent.shift_id } : {}),
+    ...(!elsewhere && sent.work_times ? { work_times: sent.work_times } : {}),
     ...(sent.machine_kind ? { machine_kind: sent.machine_kind } : {}),
     ...(phone ? { phone } : {}),
     // the factory's operator: their sign-in is made with them (a worker is sent with none of this)

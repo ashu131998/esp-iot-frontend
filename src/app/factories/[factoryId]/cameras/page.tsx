@@ -5,9 +5,10 @@ import { factoryPage } from '@/lib/server/factory-page';
 export const dynamic = 'force-dynamic';
 
 /**
- * Cameras: the factory's cameras — each one's last picture and live view, what it saw (a truck; before 2026-12-24
- * a hand too) with the pictures, and for a camera that measures, the size of what lies under it. Admins ask for a
- * picture and set each camera up here. No dates: it is about now.
+ * Lidar monitoring (called Cameras until 2026-12-29; the address keeps the old word): the factory's lidar monitors, a
+ * row each. A row opens its monitor in a pop-up: its live view and last picture, and for one that measures, the size
+ * of what lies under it. Then what each saw (a truck; before 2026-12-24 a hand too) with the pictures. Admins ask for
+ * a picture and set each monitor up here. No dates: it is about now.
  */
 async function CamerasPage({ params }: { params: Promise<{ factoryId: string }> }) {
   const { factoryId } = await params;

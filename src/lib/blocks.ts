@@ -25,12 +25,25 @@ export interface BlockPhoto {
   height: number | null;
   /** The four corners its size was measured by; null when it gave none. */
   corners: [number, number][] | null;
+  /** It is the whole trolley, joined from the photos of its pass (a server from before leaves it out). */
+  joined?: boolean;
 }
 
 export interface Block {
   /** Which it is: the camera's own number for it, on that camera. */
   camera_id: string;
   number: number;
+  /** Several on one trolley (the owner, 2026-12-29): which of them, the first under the gate 1, and of how many. A server from before leaves them out: one. */
+  n?: number;
+  of?: number;
+  /** Its trolley is still being counted. */
+  counting?: boolean;
+  /** Counted, and nothing was seen on it; the count is one to look at. */
+  empty?: boolean;
+  /** Why somebody should look at the count (the owner: "mark it in the ui dashboard"), until something is done with the block. */
+  check?: string[];
+  /** The size is rough. */
+  about?: boolean;
   /** When its end had passed the camera; null: the camera had no clock then. */
   passed_at: string | null;
   /** The photo the camera's size came from; when it gave none (`measured` false) one from the middle, to see what it was. */
@@ -92,7 +105,7 @@ export function hasBlocks(machine: { kind?: string | null } | null | undefined):
 }
 
 /** One block, whichever list it is in. */
-export const blockKey = (b: Pick<Block, 'camera_id' | 'number'>) => `${b.camera_id}/${b.number}`;
+export const blockKey = (b: Pick<Block, 'camera_id' | 'number' | 'n'>) => `${b.camera_id}/${b.number}${(b.n ?? 1) > 1 ? `/${b.n}` : ''}`;
 
 /** The pages of what was produced as one list: a block that moved from one page to the next meanwhile is there once. */
 export function producedOf(pages: readonly BlocksResponse[]): Block[] {
@@ -106,21 +119,67 @@ export function sizeOf(b: Pick<Block, 'length_mm' | 'width_mm' | 'height_mm'>): 
 }
 
 /** Where a size would stand and there is none. */
-export function noSizeWord(b: Pick<Block, 'measuring'>, t: Translate): string {
+export function noSizeWord(b: Pick<Block, 'measuring' | 'counting' | 'empty'>, t: Translate): string {
+  if (b.counting) return t('Counting the blocks…');
+  if (b.empty) return t('No block seen');
   return b.measuring ? t('Measuring…') : t('Not measured');
 }
 
+/** "Block 2 of 3", of several on one trolley; null for one alone. */
+export function trolleyWord(b: Pick<Block, 'n' | 'of'>, t: Translate): string | null {
+  return (b.of ?? 1) > 1 ? t('Block {n} of {count}', { n: b.n ?? 1, count: b.of ?? 1 }) : null;
+}
+
+/** Why the count of its trolley should be looked at, in plain words, each once; [] for no reason. */
+export function checkWords(b: Pick<Block, 'check'>, t: Translate): string[] {
+  const word = (why: string) => {
+    switch (why) {
+      case 'not_joined': case 'joined_badly': return t('The photos could not be joined: count by eye.');
+      case 'photos_missing': return t('Some photos are missing.');
+      case 'not_placed': return t('Counted, but not found in the picture.');
+      case 'laser_saw_more': return t('The laser saw more than was counted.');
+      case 'not_high': return t('A counted block may not be one.');
+      case 'step_inside': case 'gap_inside': return t('One block may be two.');
+      case 'rolled_back': return t('The trolley rolled back.');
+      default: return t('The count is not sure.');
+    }
+  };
+  return [...new Set((b.check ?? []).map(word))];
+}
+
+/**
+ * Where a block is on its trolley's joined picture, as the part of it to show: the block with some room round it, in the
+ * shape of the frame it is shown in (`aspect`: width over height), as shares of that part: where the whole picture's left
+ * and top edge lie, and how wide and high the whole picture is. null: nothing to cut out (a photo of its own, no corners).
+ */
+export function blockCut(photo: BlockPhoto | null, aspect = 4 / 3): { left: number; top: number; width: number; height: number } | null {
+  if (!photo?.joined || !photo.corners || photo.corners.length !== 4 || !photo.width || !photo.height) return null;
+  const [xs, ys] = [photo.corners.map((c) => c[0]), photo.corners.map((c) => c[1])];
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const room = 1.2;
+  const w = Math.max((x1 - x0) * room, (y1 - y0) * room * aspect);
+  if (!(w > 0)) return null;
+  const h = w / aspect;
+  // not past the picture's edge while the part fits into it
+  const from = (middle: number, part: number, whole: number) => (part >= whole ? (whole - part) / 2 : Math.min(Math.max(middle - part / 2, 0), whole - part));
+  return { left: -from((x0 + x1) / 2, w, photo.width) / w, top: -from((y0 + y1) / 2, h, photo.height) / h, width: photo.width / w, height: photo.height / h };
+}
+
 /** What the photo is to the block's size, as a sentence: the one it was measured from, or why the camera has no size. */
-export function photoWord(b: Pick<Block, 'measured' | 'measuring' | 'problem' | 'edited' | 'camera_size'>, t: Translate): string {
+export function photoWord(b: Pick<Block, 'measured' | 'measuring' | 'counting' | 'empty' | 'about' | 'problem' | 'edited' | 'camera_size'>, t: Translate): string {
   if (b.edited) {
     const size = b.camera_size && sizesWord(b.camera_size, t);
-    return size ? t('Size typed in by hand. From this photo the camera measured {size}.', { size }) : t('Size typed in by hand: the camera has none.');
+    return size ? t('Size typed in by hand. From this photo the lidar monitor measured {size}.', { size }) : t('Size typed in by hand: the lidar monitor has none.');
   }
+  if (b.counting) return t('The blocks on this trolley are still being counted. This takes a few minutes.');
+  if (b.empty) return t('No block was seen on this trolley. If it was empty, delete this row.');
+  if (b.measured && b.about) return t('The size was measured from this photo, roughly.');
   if (b.measured) return t('The size was measured from this photo.');
   if (b.measuring) return t('Its photos are still being measured. This takes a few minutes.');
   switch (b.problem) {
+    case 'not_placed': return t('No size: the block was not found in the picture.');
     case 'not_whole': return t('No size: none of its photos shows the whole block.');
-    case 'not_measured': return t("No size: the camera's scale is not set yet. Set it once on the Cameras page, in the camera's Settings.");
+    case 'not_measured': return t("No size: the lidar monitor's scale is not set yet. Set it once on the Lidar monitoring page, in its Settings.");
     default: return t('No size: no photo of it was measured.');
   }
 }
@@ -196,11 +255,11 @@ export function blockChange(b: Block, form: BlockForm): BlockChange | null {
  */
 export function gateWord(cameras: readonly BlockCamera[], t: Translate, when: (iso: string) => string): string | null {
   if (cameras.length === 0) {
-    return t("No camera sends blocks here yet. On the Cameras page, open the gate camera's Settings and choose this machine at Machine it is at.");
+    return t("No lidar monitor sends blocks here yet. On the Lidar monitoring page, open its Settings and choose this machine at Machine it is at.");
   }
   if (cameras.some((c) => c.online)) return null;
   const last = cameras.map((c) => c.last_beat_at).filter((v): v is string => v !== null).sort().at(-1);
   return last
-    ? t('The gate camera is offline since {time}. Blocks that pass now show here once it is back.', { time: when(last) })
-    : t('The gate camera has not been heard from yet.');
+    ? t('The lidar monitor is offline since {time}. Blocks that pass now show here once it is back.', { time: when(last) })
+    : t('The lidar monitor has not been heard from yet.');
 }

@@ -116,6 +116,10 @@ describe('shortLabel', () => {
     expect(shortLabel({ slug: 'alerts', label: 'Alerts' })).toBe('Alerts');
   });
 
+  it('Lidar monitoring is "Lidar" on the bar (2026-12-29: the page was Cameras)', () => {
+    expect(shortLabel({ slug: 'cameras', label: 'Lidar monitoring' })).toBe('Lidar');
+  });
+
   it('keeps every bar label within about 12 characters', () => {
     for (const p of FACTORY_PAGES) expect(shortLabel(p).length).toBeLessThanOrEqual(12);
   });

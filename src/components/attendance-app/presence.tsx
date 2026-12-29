@@ -10,8 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/input';
 import { api } from '@/lib/api';
 import {
-  HALF_SHIFT, attendanceKeys, checkEveryHours, checkEveryPicked, checkEveryValue, onAnotherDay, presenceCloses, presenceSummary,
-  type PresencePunch, type TeamWorker,
+  attendanceKeys, checkTimesValue, clockList, onAnotherDay, presenceCloses, presenceSummary, timesWord, type PresencePunch, type TeamWorker,
 } from '@/lib/attendance';
 import { formatDateTime, formatInt, formatTime } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
@@ -20,9 +19,9 @@ import { cn } from '@/lib/utils';
 
 /**
  * Presence punches in the Team app (the owner, 2026-12-24: "owner wants multiple punces within shifts to determine
- * if employees are present"). A worker who is in is asked every few hours of their shift to touch the terminal,
- * and stays in. Here: what a list shows of them (made, missed, due now), and the one thing a factory sets, per
- * worker: how often ("punch alert in: every 1 hour, every 2 hour, ... every (shift duration/2) hour").
+ * if employees are present"). A worker who is in is asked a few times in their shift to touch the terminal, and stays
+ * in. Here: what a list shows of them (made, missed, due now), and the one thing a factory sets, per worker: how many
+ * in a shift (the owner, 2026-12-29: "once", "twice", "thrice", etc "till 8").
  *
  * A missed one is shown, never counted ("only shown that employee was not present at that time"): no hours and no
  * count on these screens changes with it. One made late or missed has a penalty (the owner, 2026-12-28), written
@@ -152,52 +151,73 @@ export function PresenceList({ checks, day, minutes, onPresent }: {
 }
 
 /**
- * In a worker's sheet, for the factory's admins and its operator: how often the worker is asked. Every whole hour
- * their shift allows, then half their shift, which is what everybody starts on. A pick is saved at once.
+ * On a worker's Manage tab, for the factory's admins and its operator: how many presence punches a shift the worker is
+ * asked for, once to eight times, and when that is (the owner, 2026-12-29: "time of it should be calculated by us, like
+ * in 12 hour shift, if once is selected then after 6 hour, if twice is selected then every 4 hour"). The choice means
+ * the same for everybody; the times follow from the length of the worker's own shift. A pick is saved at once.
  */
 export function PunchAlertField({ worker }: { worker: TeamWorker }) {
   const { factoryId } = useTeam();
-  const { t, tn } = useT();
+  const { t, tn, locale } = useT();
   const queryClient = useQueryClient();
-  const [value, setValue] = useState(() => checkEveryValue(worker));
+  const [picked, setPicked] = useState<number | null>(null);   // until the list says it too
   const save = useMutation({
-    mutationFn: (picked: string) => api.attendanceSetCheckEvery(factoryId, worker.worker_id, checkEveryPicked(picked)),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: attendanceKeys.workers(factoryId) }),
+    mutationFn: (times: number) => api.attendanceSetCheckTimes(factoryId, worker.worker_id, times),
+    // the list says it from then on, also when somebody else changes it later
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: attendanceKeys.workers(factoryId) });
+      setPicked(null);
+    },
     // what was not saved is not shown as chosen
-    onError: () => setValue(checkEveryValue(worker)),
+    onError: () => setPicked(null),
   });
-  const every = (hours: number) => tn(hours, 'Every {count} hour', 'Every {count} hours');
-  // a shift under six hours: half of it is under three hours, so none is asked there (the owner: "punch will be minimum 3 hour")
-  if (worker.check_choices?.asked === false) {
+  const choices = worker.check_choices?.times;
+  if (!choices) return null;   // a server from before the counts
+  const title = <p className="mb-2 text-sm font-semibold text-foreground">{t('Presence punches in a shift')}</p>;
+  const kept = checkTimesValue(worker);
+  if (kept === null) {
     return (
       <div data-punch-alert="none">
-        <p className="mb-2 text-sm font-semibold text-foreground">{t('Punch alert')}</p>
-        <p className="text-sm text-muted">{t('None on a shift under 6 hours: punch alerts are at least 3 hours apart.')}</p>
+        {title}
+        <p className="text-sm text-muted">{t('This shift is too short for a presence punch.')}</p>
       </div>
     );
   }
-  const half = worker.check_choices?.half_minutes ?? null;
-  const halfWords = half === null
-    ? t('Every half shift')
-    : t('{every} (half the shift)', { every: half % 60 === 0 ? every(half / 60) : t('Every {time}', { time: humanMinutes(half, t) }) });
+  const value = picked ?? kept;
+  const chosen = choices.find((c) => c.times === value) ?? choices[choices.length - 1];
+  // what the terminals ask of them until they are updated: by the count that is saved, so not while another is on its way
+  const now = value === kept ? worker.check_choices?.now : undefined;
   return (
-    <div data-punch-alert>
-      <p className="mb-2 text-sm font-semibold text-foreground">{t('Punch alert')}</p>
+    <div data-punch-alert={value}>
+      {title}
       <Select
-        aria-label={t('Punch alert')}
+        aria-label={t('Presence punches in a shift')}
         className="h-11"
-        value={value}
+        value={String(value)}
         disabled={save.isPending}
         onChange={(e) => {
-          setValue(e.target.value);
-          save.mutate(e.target.value);
+          const times = Number(e.target.value);
+          setPicked(times);
+          save.mutate(times);
         }}
       >
-        {checkEveryHours(worker.check_choices).map((hours) => <option key={hours} value={String(hours)}>{every(hours)}</option>)}
-        <option value={HALF_SHIFT}>{halfWords}</option>
+        {choices.map((c) => <option key={c.times} value={String(c.times)}>{timesWord(c.times, t, tn)}</option>)}
       </Select>
+      <p className="mt-2 text-sm font-medium text-foreground" data-punch-times>
+        {chosen.at.length > 0 ? t('At {times}', { times: clockList(chosen.at, locale) }) : t('The times follow the shift they come in on.')}
+      </p>
+      {!chosen.ready && (
+        <p className="mt-1 text-xs text-amber-800" data-punch-waiting>
+          {t('This starts once the terminal is updated to 2.11.3.')}
+          {now && ` ${now.times === 0
+            ? t('Until then none is asked.')
+            : now.at.length > 0
+              ? t('Until then: {count}, at {times}.', { count: timesWord(now.times, t, tn), times: clockList(now.at, locale) })
+              : t('Until then: {count}.', { count: timesWord(now.times, t, tn) })}`}
+        </p>
+      )}
       <p className="mt-2 text-xs text-muted">
-        {t('While they are in, the worker is asked this often to touch the terminal, to show they are present. One they miss or make late has a penalty, shown beside their hours; the hours do not change.')}
+        {t('While they are in, the worker is asked this many times a shift to touch the terminal, to show they are present. One they miss or make late has a penalty, shown beside their hours; the hours do not change.')}
       </p>
       {save.isSuccess && !save.isPending && <p className="mt-1 text-xs font-medium text-emerald-700" role="status" data-punch-alert-saved>{t('Saved')}</p>}
       {save.isError && <p className="mt-1 text-sm text-red-600" role="alert">{failureWords(save.error, t('Could not save it. Try again.'))}</p>}

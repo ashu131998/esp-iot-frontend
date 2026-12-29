@@ -16,8 +16,9 @@ import { cn } from '@/lib/utils';
  * easy as possible"): on for every factory by default, a quarter of an hour for each, wherever its terminals know
  * them. Here our super admin changes the minutes a worker gets, chooses a WhatsApp reminder 15, 20 or 30 minutes
  * ahead of each (the owner, 2026-12-24: "window starts at the time of 15/20/30, and you have till (punchtime + Minutes
- * a worker gets for each) to punch"), or switches the factory off; other staff read it. How often each worker is asked
- * is the factory's own to set (Team app → a worker's page → Manage → Punch alert), every 3 hours at the least.
+ * a worker gets for each) to punch"), or switches the factory off; other staff read it. How many a shift each worker is
+ * asked for is the factory's own to set (Team app → a worker's page → Manage → Presence punches in a shift), once to
+ * eight times.
  *
  * Staff only (English). Nothing is drawn for a factory whose Team app is off.
  */
@@ -65,7 +66,7 @@ function PresenceForm({ factoryId, data }: { factoryId: string; data: PresenceCh
     <Card>
       <CardHeader
         title="Presence punches"
-        description="On for every factory unless switched off here: a worker who is in is asked every few hours of their shift (half the shift, unless the factory sets their own in the Team app) to touch the attendance terminal, to show they are present. One they miss or make late is shown in the Team app with a penalty, counted from when it was due until they touch the terminal again; hours never change."
+        description="On for every factory unless switched off here: a worker who is in is asked to touch the attendance terminal, to show they are present: once, in the middle of their shift, unless the factory sets more for them in the Team app (up to eight times, spread evenly). One they miss or make late is shown in the Team app with a penalty, counted from when it was due until they touch the terminal again; hours never change."
         action={<PresenceState data={data} />}
       />
       <div className="space-y-4" data-presence-card={data.minutes}>
@@ -130,6 +131,13 @@ function PresenceForm({ factoryId, data }: { factoryId: string; data: PresenceCh
               </p>
             )}
           </div>
+        )}
+
+        {minutes > 0 && data.counts_ready === false && data.terminals.length > 0 && (
+          <p className="text-sm text-amber-700" data-presence-counts-waiting>
+            Until every terminal runs firmware 2.11.3, a worker is asked only as often as comes to whole hours, three at the least: up to thrice in a
+            12-hour shift. More, set for a worker, starts by itself with the update.
+          </p>
         )}
 
         {data.terminals.length > 0 && (

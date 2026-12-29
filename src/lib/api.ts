@@ -919,13 +919,13 @@ export const api = {
     }),
 
   /**
-   * How often a worker is asked for a presence punch: every `hours`, or (null) half their shift. For the factory's
-   * admins and its operator; the terminal is told within a few seconds.
+   * How many presence punches a shift a worker is asked for, 1 to 8. For the factory's admins and its operator; the
+   * terminal is told within a few seconds.
    */
-  attendanceSetCheckEvery: (factoryId: string, workerId: string, hours: number | null, options?: ApiRequestOptions) =>
-    request<{ worker_id: string; check_every_h: number | null; check_choices: CheckChoices }>(
+  attendanceSetCheckTimes: (factoryId: string, workerId: string, times: number, options?: ApiRequestOptions) =>
+    request<{ worker_id: string; check_times: number; check_choices: CheckChoices }>(
       `/v1/factories/${factoryId}/attendance/workers/${encodeURIComponent(workerId)}/check-every`,
-      { method: 'PUT', body: JSON.stringify({ hours }), ...options },
+      { method: 'PUT', body: JSON.stringify({ times }), ...options },
     ),
 
   /** The factory's presence punches: the setting, each terminal's part in it, the last message. */

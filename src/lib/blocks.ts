@@ -25,6 +25,8 @@ export interface BlockPhoto {
   height: number | null;
   /** The four corners its size was measured by; null when it gave none. */
   corners: [number, number][] | null;
+  /** It is the whole trolley, joined from the photos of its pass (a server from before leaves it out). */
+  joined?: boolean;
 }
 
 export interface Block {
@@ -140,6 +142,24 @@ export function checkWords(b: Pick<Block, 'check'>, t: Translate): string[] {
     }
   };
   return [...new Set((b.check ?? []).map(word))];
+}
+
+/**
+ * Where a block is on its trolley's joined picture, as the part of it to show: the block with some room round it, in the
+ * shape of the frame it is shown in (`aspect`: width over height), as shares of that part: where the whole picture's left
+ * and top edge lie, and how wide and high the whole picture is. null: nothing to cut out (a photo of its own, no corners).
+ */
+export function blockCut(photo: BlockPhoto | null, aspect = 4 / 3): { left: number; top: number; width: number; height: number } | null {
+  if (!photo?.joined || !photo.corners || photo.corners.length !== 4 || !photo.width || !photo.height) return null;
+  const [xs, ys] = [photo.corners.map((c) => c[0]), photo.corners.map((c) => c[1])];
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const room = 1.2;
+  const w = Math.max((x1 - x0) * room, (y1 - y0) * room * aspect);
+  if (!(w > 0)) return null;
+  const h = w / aspect;
+  // not past the picture's edge while the part fits into it
+  const from = (middle: number, part: number, whole: number) => (part >= whole ? (whole - part) / 2 : Math.min(Math.max(middle - part / 2, 0), whole - part));
+  return { left: -from((x0 + x1) / 2, w, photo.width) / w, top: -from((y0 + y1) / 2, h, photo.height) / h, width: photo.width / w, height: photo.height / h };
 }
 
 /** What the photo is to the block's size, as a sentence: the one it was measured from, or why the camera has no size. */

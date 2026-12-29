@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '@/lib/api';
 import {
-  atBox, blockChange, blockKey, checkWords, formOf, formProblem, gateWord, hasBlocks, noSizeWord, photoWord, producedOf, sizeOf,
+  atBox, blockChange, blockCut, blockKey, checkWords, formOf, formProblem, gateWord, hasBlocks, noSizeWord, photoWord, producedOf, sizeOf,
   type Block, type BlockForm, type BlocksResponse,
 } from '@/lib/blocks';
 import { englishTranslator } from '@/lib/i18n/translate';
@@ -139,5 +139,27 @@ describe('why a trolley\'s count should be looked at', () => {
     expect(photoWord({ ...b, counting: true }, say)).toMatch(/still being counted/);
     expect(photoWord({ ...b, measured: true, about: true }, say)).toMatch(/roughly/);
     expect(photoWord({ ...b, problem: 'not_placed' }, say)).toMatch(/not found in the picture/);
+  });
+});
+
+describe('a block cut out of its trolley\'s picture', () => {
+  const photo = (x0: number, y0: number, x1: number, y1: number, more = {}) => ({ id: 1, taken_at: '', width: 1800, height: 600, joined: true, corners: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] as [number, number][], ...more });
+  /** The part shown, in the picture's pixels. */
+  const part = (p: Parameters<typeof blockCut>[0]) => { const c = blockCut(p)!; const w = 1800 / c.width, h = 600 / c.height; return [-c.left * w, -c.top * h, w, h].map(Math.round); };
+
+  it('the block with room round it, in the shape of the frame', () => {
+    expect(part(photo(700, 150, 1100, 450))).toEqual([660, 120, 480, 360]);
+    expect(part(photo(700, 100, 1300, 400))).toEqual([640, 0, 720, 540]);          // a long one: as wide as it needs, not past the edge
+  });
+
+  it('at the end of the trolley: never past the picture; one that fills it: in the middle', () => {
+    expect(part(photo(0, 150, 400, 450))).toEqual([0, 120, 480, 360]);
+    expect(part(photo(1400, 300, 1800, 600))).toEqual([1320, 240, 480, 360]);
+    const [x, y, w, h] = part(photo(0, 0, 900, 600));
+    expect([x, w, h > 600, y]).toEqual([0, 1080, true, Math.round((600 - h) / 2)]);
+  });
+
+  it('a photo of its own, or no corners: nothing to cut', () => {
+    for (const p of [null, photo(1, 1, 2, 2, { joined: false }), photo(1, 1, 2, 2, { corners: null }), photo(1, 1, 2, 2, { width: null }), photo(5, 5, 5, 5)]) expect(blockCut(p)).toBeNull();
   });
 });

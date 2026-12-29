@@ -2,6 +2,7 @@ import type { Messages } from '../../translate';
 
 /** Gujarati for a gangsaw's table of blocks on its machine page (see lib/i18n/README.md). Key = the exact English text. */
 export const blocks: Messages = {
+  'The whole trolley': 'આખી ટ્રોલી',
   'Counting the blocks…': 'બ્લોક ગણાઈ રહ્યા છે…',
   'Block {n} of {count}': '{count} માંથી બ્લોક {n}',
   'Please check': 'કૃપા કરી તપાસો',

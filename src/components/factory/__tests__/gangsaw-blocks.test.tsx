@@ -238,10 +238,26 @@ describe('several blocks on one trolley (the owner, 2026-12-29: "mark it in the 
     const html = table({ queue: [1, 2].map((n) => block(20, { n, of: 2, check: ['joined_badly', 'not_joined', 'gap_inside'] })), produced: [], produced_total: 0 });
     expect(list(html).map((r) => /data-block="([^"]+)"/.exec(r)?.[1])).toEqual(['cam-1/20', 'cam-1/20/2']);
     expect(words(list(html)[1])).toContain('Block 2 of 2');
-    expect(words(list(html)[1])).toContain('Please check: The photos could not be joined: count by eye. One block may be two.');
+    // every row is marked, the reason stands once a trolley
+    expect(words(list(html)[0])).toContain('Please check: The photos could not be joined: count by eye. One block may be two.');
+    expect(words(list(html)[1])).toMatch(/Please check(?!:)/);
     expect(words(list(table())[0])).not.toMatch(/Please check|Block 1 of/);
     expect(words(table({ queue: [block(20, { check: ['judge_not_sure'] })] }, 'hi'))).toContain('कृपया जाँचें: गिनती पक्की नहीं है।');
     expect(words(table({ queue: [block(20, { n: 1, of: 3 })] }, 'gu'))).toContain('3 માંથી બ્લોક 1');
+  });
+
+  it('each row shows its own block, cut out of the trolley\'s picture; opened, the whole trolley is under it', () => {
+    const joined = { ...photo(1, '2026-12-28T08:59:27.000Z'), width: 1800, height: 600, joined: true, corners: [[700, 100], [1100, 100], [1100, 400], [700, 400]] as [number, number][] };
+    const one = block(20, { n: 2, of: 3, photo: joined, about: true, check: ['judge_not_sure'] });
+    expect(list(table({ queue: [one] }))[0]).toContain('data-block-cut');
+    expect(list(table())[0]).not.toContain('data-block-cut');
+    const doing = { factoryId: F, canWrite: true, busy: null, change: () => {}, open: () => {} };
+    const html = render(<BlockDetails block={one} place={1} doing={doing} error={null} />);
+    expect(html.match(/<img/g)).toHaveLength(2);
+    expect(words(html)).toContain('The whole trolley');
+    expect(words(html)).toContain('Please check: The count is not sure.');
+    expect(words(html)).toContain('≈ 14.0');
+    expect(render(<BlockDetails block={block(21)} place={1} doing={doing} error={null} />).match(/<img/g)).toHaveLength(1);
   });
 
   it('while it is counted it says so, and nothing can be done with it yet; a rough size is marked', () => {

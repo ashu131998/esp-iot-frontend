@@ -83,7 +83,7 @@ export interface BlockChange {
   /** Typed in by hand; null: the camera's own again. */
   size?: BlockSize | null;
   deleted?: boolean;
-  /** Of its whole trolley, and by itself: it is cut marble (out of the queue), or it is not. */
+  /** Of its whole trolley, and by itself: it is cut marble (out of the queue), or it is not (one that was not counted is counted then). */
   cut?: boolean;
 }
 
@@ -146,6 +146,14 @@ export function queueOf(queue: readonly Block[]): { rows: QueueRow[]; count: num
 /** The count's reason for a trolley that may be marble that is cut already: somebody at the table says which it is. */
 export const asksCut = (b: Pick<Block, 'check'>): boolean => (b.check ?? []).includes('maybe_cut');
 
+/** What the row of a trolley asks, and what each answer changes; null: nothing. A tap answers, for the whole trolley. */
+export function questionOf(b: Pick<Block, 'check' | 'empty'>, t: Translate): { word: string; change: BlockChange }[] | null {
+  if (asksCut(b)) return [{ word: t('Block'), change: { cut: false } }, { word: t('Cut marble'), change: { cut: true } }];
+  // did it go in? Then it is counted after all; else its row goes
+  if (b.empty && rolledBack(b)) return [{ word: t('Yes'), change: { cut: false } }, { word: t('No'), change: { deleted: true } }];
+  return null;
+}
+
 /** Its size, when there is one: the one typed in by hand, or the camera's. */
 export function sizeOf(b: Pick<Block, 'length_mm' | 'width_mm' | 'height_mm'>): BlockSize | null {
   return b.length_mm === null || b.width_mm === null ? null : { length_mm: b.length_mm, width_mm: b.width_mm, height_mm: b.height_mm };
@@ -172,7 +180,7 @@ export function trolleyWord(b: Pick<Block, 'n' | 'of'>, t: Translate): string | 
 }
 
 /** Why the count of its trolley should be looked at, in plain words, each once, what somebody can answer first; [] for no reason. */
-export function checkWords(b: Pick<Block, 'check'>, t: Translate): string[] {
+export function checkWords(b: Pick<Block, 'check' | 'empty'>, t: Translate): string[] {
   const word = (why: string) => {
     switch (why) {
       case 'maybe_cut': return t('Block or cut marble?');
@@ -183,7 +191,7 @@ export function checkWords(b: Pick<Block, 'check'>, t: Translate): string[] {
       case 'laser_saw_more': return t('The laser saw more than was counted.');
       case 'not_high': return t('A counted block may not be one.');
       case 'step_inside': case 'gap_inside': return t('One block may be two.');
-      case 'rolled_back': return t('The trolley rolled back.');
+      case 'rolled_back': return b.empty ? t('Did this trolley go in?') : t('The trolley rolled back.');
       default: return t('The count is not sure.');
     }
   };
@@ -217,7 +225,7 @@ export function photoWord(b: Pick<Block, 'measured' | 'measuring' | 'empty' | 'c
     const size = b.camera_size && sizesWord(b.camera_size, t);
     return size ? t('Size typed in by hand. From this photo the lidar monitor measured {size}.', { size }) : t('Size typed in by hand: the lidar monitor has none.');
   }
-  if (b.empty && rolledBack(b)) return t('This trolley came in and rolled back out, so it is not counted. If that is right, delete this row.');
+  if (b.empty && rolledBack(b)) return t('This trolley seems to have come in and rolled back out, so its blocks are not counted.');
   if (b.empty) return t('No block was seen on this trolley. If it was empty, delete this row.');
   if (b.measured && b.about) return t('The size was measured from this photo, roughly.');
   if (b.measured) return t('The size was measured from this photo.');

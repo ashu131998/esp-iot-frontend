@@ -17,7 +17,7 @@ import { TBody, TD, TH, THead, TR } from '@/components/ui/table';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
-  asksCut, atBox, blockChange, blockCut, blockKey, blocksQueryKey, checkWords, cutWord, formOf, formProblem, gateWord, noSizeWord, photoWord, producedOf, queueOf, sizeBoxes, sizeOf,
+  atBox, blockChange, blockCut, blockKey, blocksQueryKey, checkWords, cutWord, formOf, formProblem, gateWord, noSizeWord, photoWord, producedOf, questionOf, queueOf, sizeBoxes, sizeOf,
   trolleyWord, type Block, type BlockChange, type BlockForm,
 } from '@/lib/blocks';
 import { inches, outlinePoints, pictureUrl, sizesWord } from '@/lib/cameras';
@@ -242,7 +242,7 @@ function BlockRow({ block, place = null, first = true, doing }: { block: Block; 
         <Status block={block} place={place} />
         {block.edited && <span className="ml-1.5 text-xs text-muted">{t('Edited')}</span>}
         <TrolleyNote block={block} why={first} />
-        {first && <CutQuestion block={block} doing={doing} />}
+        {first && <TrolleyQuestion block={block} doing={doing} />}
       </TD>
       {doing.canWrite && <TD><RowButtons block={block} doing={doing} /></TD>}
     </TR>
@@ -268,14 +268,15 @@ function TrolleyNote({ block, which: sayWhich = true, why: sayWhy = true }: { bl
   );
 }
 
-/** Block or cut marble? One tap, and it is said of the whole trolley: cut marble leaves the queue, a block stays and is no longer asked about. */
-function CutQuestion({ block, doing }: { block: Block; doing: Doing }) {
+/** What the count could not tell of a trolley: block or cut marble? Did it go in? One tap answers, for the whole trolley. */
+function TrolleyQuestion({ block, doing }: { block: Block; doing: Doing }) {
   const { t } = useT();
-  if (!doing.canWrite || !asksCut(block)) return null;
+  const answers = doing.canWrite ? questionOf(block, t) : null;
+  if (!answers) return null;
   return (
     <span className="mt-2 flex flex-wrap gap-2" data-cut-question>
-      {([[t('Block'), false], [t('Cut marble'), true]] as const).map(([label, cut]) => (
-        <Button key={label} size="sm" variant="secondary" disabled={doing.busy !== null} onClick={() => doing.change(block, { cut })}>{label}</Button>
+      {answers.map(({ word, change }) => (
+        <Button key={word} size="sm" variant="secondary" disabled={doing.busy !== null} onClick={() => doing.change(block, change)}>{word}</Button>
       ))}
     </span>
   );
@@ -315,6 +316,7 @@ function IconButton({ icon: Icon, label, disabled, onClick }: { icon: LucideIcon
 
 /** On a phone: a block in one row; a tap opens its photo, and under it what can be done with the block. What its trolley is asked is answered under the row. */
 function PhoneBlock({ block, place = null, first = true, doing }: { block: Block; place?: number | null; first?: boolean; doing: Doing }) {
+  const { t } = useT();
   const row = (
     <button type="button" data-block={blockKey(block)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-gray-100" onClick={() => doing.open(block, 'photo')}>
       <BlockPhoto factoryId={doing.factoryId} block={block} small />
@@ -322,8 +324,8 @@ function PhoneBlock({ block, place = null, first = true, doing }: { block: Block
       <Status block={block} place={place} brief />
     </button>
   );
-  if (!first || !doing.canWrite || !asksCut(block)) return row;
-  return <div>{row}<div className="-mt-1 pb-3 pl-[5.75rem] pr-4"><CutQuestion block={block} doing={doing} /></div></div>;
+  if (!first || !doing.canWrite || !questionOf(block, t)) return row;
+  return <div>{row}<div className="-mt-1 pb-3 pl-[5.75rem] pr-4"><TrolleyQuestion block={block} doing={doing} /></div></div>;
 }
 
 /** Its size, when the photo was taken, and whether its size was typed in by hand. */
@@ -445,7 +447,7 @@ export function BlockDetails({ block, place, doing, error }: { block: Block; pla
         {(block.check ?? []).length > 0 && (
           <div>
             <TrolleyNote block={block} which={false} />
-            {!asCut && <CutQuestion block={block} doing={doing} />}
+            {!asCut && !block.deleted_at && <TrolleyQuestion block={block} doing={doing} />}
           </div>
         )}
         {sizeOf(block) && (

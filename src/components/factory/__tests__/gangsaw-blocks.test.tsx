@@ -295,6 +295,7 @@ describe('marble that is cut already (the owner, 2026-12-30: never in the queue)
     const [one, back, two] = list(html).map(words);
     expect(one).toContain('No. 1');
     expect(back).toContain('Rolled back out');
+    expect(back).toContain('Please check: Did this trolley go in?YesNo');
     expect(back).not.toContain('No. ');
     expect(two).toContain('No. 2');
     // a row to look at, though no block waits: not "No block is waiting."
@@ -318,7 +319,7 @@ describe('marble that is cut already (the owner, 2026-12-30: never in the queue)
     });
     expect(table()).not.toContain('data-cut-question');
     expect(words(table({ queue: [asked(1)] }, 'hi'))).toContain('कृपया जाँचें: ब्लॉक है या कटा हुआ मार्बल?');
-    expect(words(table({ queue: [asked(1)] }, 'gu'))).toContain('કૃપા કરી તપાસો: બ્લોક છે કે કપાયેલો માર્બલ?');
+    expect(words(table({ queue: [asked(1)] }, 'gu'))).toContain('કૃપા કરી તપાસો: બ્લોક છે કે કાપેલો માર્બલ?');
   });
 
   it('opened it asks as well; the answer is of the whole trolley; while one is saved both wait', () => {

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api';
 import {
   atBox, blockChange, blockCut, blockKey, checkWords, formOf, formProblem, gateWord, hasBlocks, noSizeWord, photoWord, producedOf, sizeOf,
-  type Block, type BlockForm, type BlocksResponse, asksCut, queueOf, cutWord
+  type Block, type BlockForm, type BlocksResponse, asksCut, queueOf, cutWord, questionOf
 } from '@/lib/blocks';
 import { englishTranslator } from '@/lib/i18n/translate';
 
@@ -142,7 +142,9 @@ describe('why a trolley\'s count should be looked at', () => {
     expect(noSizeWord({ measuring: false, empty: true }, say)).toBe('No block seen');
     // it came in and went out again the way it came: not counted, and not said to be empty
     expect(noSizeWord({ measuring: false, empty: true, check: ['rolled_back'] }, say)).toBe('Rolled back out');
-    expect(photoWord({ ...b, empty: true, check: ['rolled_back'] }, say)).toMatch(/^This trolley came in and rolled back out, so it is not counted/);
+    expect(photoWord({ ...b, empty: true, check: ['rolled_back'] }, say)).toMatch(/^This trolley seems to have come in and rolled back out/);
+    expect(checkWords({ empty: true, check: ['rolled_back'] }, say)).toEqual(['Did this trolley go in?']);
+    expect(checkWords({ check: ['rolled_back'] }, say)).toEqual(['The trolley rolled back.']);
     expect(photoWord({ ...b, problem: 'not_placed' }, say)).toMatch(/not found in the picture/);
   });
 });
@@ -165,6 +167,12 @@ describe('the queue as the page shows it (the owner, 2026-12-30: cut marble neve
     const taken = { measured: false, measuring: false, problem: null, edited: false, camera_size: null, empty: true, check: [] };
     expect(photoWord({ ...taken, cut_how: 'out' }, say)).toMatch(/^This trolley rolled out, .* put it back\.$/);
     expect(photoWord({ ...taken, cut_how: 'cut' }, say)).toMatch(/^This trolley came back in .* put it back\.$/);
+  });
+  it('what a trolley is asked, and what each answer changes', () => {
+    const say = (key: string) => key;
+    expect(questionOf({ check: ['photos_missing', 'maybe_cut'] }, say)).toEqual([{ word: 'Block', change: { cut: false } }, { word: 'Cut marble', change: { cut: true } }]);
+    expect(questionOf({ empty: true, check: ['rolled_back'] }, say)).toEqual([{ word: 'Yes', change: { cut: false } }, { word: 'No', change: { deleted: true } }]);
+    expect([questionOf({ check: ['rolled_back'] }, say), questionOf({ empty: true, check: ['not_judged'] }, say), questionOf({}, say)]).toEqual([null, null, null]);
   });
   it('asked which it is only where the count says it may be cut marble', () => {
     expect([asksCut({ check: ['photos_missing', 'maybe_cut'] }), asksCut({ check: ['photos_missing'] }), asksCut({})]).toEqual([true, false, false]);

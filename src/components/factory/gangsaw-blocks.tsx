@@ -17,7 +17,7 @@ import { TBody, TD, TH, THead, TR } from '@/components/ui/table';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
-  atBox, blockChange, blockCut, blockKey, blocksQueryKey, checkWords, formOf, formProblem, gateWord, noSizeWord, photoWord, producedOf, sizeBoxes, sizeOf,
+  asksCut, atBox, blockChange, blockCut, blockKey, blocksQueryKey, checkWords, formOf, formProblem, gateWord, noSizeWord, photoWord, producedOf, queueOf, sizeBoxes, sizeOf,
   trolleyWord, type Block, type BlockChange, type BlockForm,
 } from '@/lib/blocks';
 import { inches, outlinePoints, pictureUrl, sizesWord } from '@/lib/cameras';
@@ -35,7 +35,8 @@ const REFRESH_MS = 30_000;
  * first, then what it has produced, the latest first. Each with the photo its size was measured from, when that was
  * taken, and its size in inches. A block opens its photo, large. The factory's admin or operator says there, or in the
  * row, that it is produced, edits it and deletes it ("add option to delete, edit in each row"); a deleted one can be put
- * back from the end of the table.
+ * back from the end of the table. So can a trolley somebody said to be cut marble: that never belongs in the queue (the
+ * owner, 2026-12-30), and where the count is not sure of it the row asks, with one tap to answer.
  */
 export function GangsawBlocks({ factoryId, machineId }: { factoryId: string; machineId: string }) {
   return (
@@ -83,10 +84,11 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
     },
   });
 
-  const { queue, cameras, deleted = [], deleted_total: deletedTotal = 0 } = data.pages[0];
+  const { cameras, deleted = [], deleted_total: deletedTotal = 0, cut = [], cut_total: cutTotal = 0 } = data.pages[0];
+  const { rows: queue, count: waiting, passing } = queueOf(data.pages[0].queue);
   const produced = producedOf(data.pages);
   const producedTotal = data.pages.at(-1)?.produced_total ?? 0;
-  const opened = popup === null ? undefined : [...queue, ...produced, ...deleted].find((b) => blockKey(b) === popup.key);
+  const opened = popup === null ? undefined : [...queue.map((r) => r.block), ...produced, ...deleted, ...cut].find((b) => blockKey(b) === popup.key);
   const close = () => setPopup(null);
   const gate = gateWord(cameras, t, (iso) => formatDateTime(iso, locale));
   const doing: Doing = {
@@ -102,8 +104,13 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
     <Card>
       <CardHeader
         title={t('Blocks')}
-        description={`${tn(queue.length, '{count} block in the queue', '{count} blocks in the queue', { count: queue.length })} · ${t('{count} produced', { count: producedTotal })}`}
+        description={`${tn(waiting, '{count} block in the queue', '{count} blocks in the queue', { count: waiting })} · ${t('{count} produced', { count: producedTotal })}`}
       />
+      {passing > 0 && (
+        <p className="mb-3 rounded-lg bg-slate-50 px-3 py-2 text-sm text-muted" data-passing>
+          {tn(passing, 'A trolley just passed. Its photos are being read, which takes a few minutes.', '{count} trolleys just passed. Their photos are being read, which takes a few minutes.', { count: passing })}
+        </p>
+      )}
       {gate && <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{gate}</p>}
       {error && !opened && <p className="mb-3 text-sm text-red-600">{error}</p>}
 
@@ -120,19 +127,19 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
           </tr>
         </THead>
         <TBody>
-          <GroupRow title={t('In queue')} count={queue.length} empty={t('No block is waiting.')} columns={canWriteFactory ? 7 : 6} />
-          {queue.map((b, i) => <BlockRow key={blockKey(b)} block={b} place={i + 1} why={firstOfTrolley(queue, i)} doing={doing} />)}
+          <GroupRow title={t('In queue')} count={waiting} empty={queue.length === 0 && t('No block is waiting.')} columns={canWriteFactory ? 7 : 6} />
+          {queue.map(({ block, place, first }) => <BlockRow key={blockKey(block)} block={block} place={place} first={first} doing={doing} />)}
         </TBody>
         <TBody>
-          <GroupRow title={t('Produced')} count={producedTotal} empty={t('Nothing produced yet.')} columns={canWriteFactory ? 7 : 6} />
+          <GroupRow title={t('Produced')} count={producedTotal} empty={producedTotal === 0 && t('Nothing produced yet.')} columns={canWriteFactory ? 7 : 6} />
           {produced.map((b) => <BlockRow key={blockKey(b)} block={b} doing={doing} />)}
         </TBody>
       </ScrollTable>
 
       <PhoneRows>
-        <PhoneGroup title={t('In queue')} count={queue.length} empty={t('No block is waiting.')} />
-        {queue.map((b, i) => <PhoneBlock key={blockKey(b)} block={b} place={i + 1} why={firstOfTrolley(queue, i)} doing={doing} />)}
-        <PhoneGroup title={t('Produced')} count={producedTotal} empty={t('Nothing produced yet.')} />
+        <PhoneGroup title={t('In queue')} count={waiting} empty={queue.length === 0 && t('No block is waiting.')} />
+        {queue.map(({ block, place, first }) => <PhoneBlock key={blockKey(block)} block={block} place={place} first={first} doing={doing} />)}
+        <PhoneGroup title={t('Produced')} count={producedTotal} empty={producedTotal === 0 && t('Nothing produced yet.')} />
         {produced.map((b) => <PhoneBlock key={blockKey(b)} block={b} doing={doing} />)}
       </PhoneRows>
 
@@ -141,13 +148,23 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
         onMore={() => { if (!isFetchingNextPage) void fetchNextPage(); }}
       />
 
-      {canWriteFactory && deletedTotal > 0 && (
+      {canWriteFactory && deletedTotal + cutTotal > 0 && (
         <div className="mt-3 border-t border-gray-100 pt-3 text-sm">
           <button type="button" className="text-muted hover:underline" aria-expanded={showDeleted} onClick={() => setShowDeleted((v) => !v)}>
-            {t('{count} deleted', { count: deletedTotal })} · {showDeleted ? t('Hide') : t('Show')}
+            {[deletedTotal > 0 && t('{count} deleted', { count: deletedTotal }), cutTotal > 0 && t('Cut marble: {count}', { count: cutTotal }), showDeleted ? t('Hide') : t('Show')].filter(Boolean).join(' · ')}
           </button>
           {showDeleted && (
             <ul className="mt-2 divide-y divide-gray-100">
+              {cut.map((b) => (
+                <li key={`cut/${blockKey(b)}`} className="flex items-center gap-3 py-2" data-cut={blockKey(b)}>
+                  <PhotoButton block={b} doing={doing} whole />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium text-foreground">{t('Cut marble')}</span>
+                    <span className="block text-sm text-muted">{b.photo ? formatDateTime(b.photo.taken_at, locale) : t('No photo')}</span>
+                  </span>
+                  <Button size="sm" variant="secondary" disabled={doing.busy !== null} onClick={() => doing.change(b, { cut: false })}>{t('Put back')}</Button>
+                </li>
+              ))}
               {deleted.map((b) => (
                 <li key={blockKey(b)} className="flex items-center gap-3 py-2">
                   <PhotoButton block={b} doing={doing} />
@@ -161,8 +178,8 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
       )}
 
       {opened && popup?.is === 'photo' && (
-        <Sheet title={trolleyWord(opened, t) ?? t('Block')} size="lg" onClose={close}>
-          <BlockDetails block={opened} place={queue.indexOf(opened) + 1} doing={doing} error={error} />
+        <Sheet title={leftAsCut(opened) ? t('Cut marble') : trolleyWord(opened, t) ?? t('Block')} size="lg" onClose={close}>
+          <BlockDetails block={opened} place={queue.find((r) => r.block === opened)?.place ?? null} doing={doing} error={error} />
         </Sheet>
       )}
       {opened && popup?.is === 'edit' && (
@@ -179,8 +196,11 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
   );
 }
 
-/** The heading of a part of the table, and what stands there when it is empty. */
-function GroupRow({ title, count, empty, columns }: { title: string; count: number; empty: string; columns: number }) {
+/** Is it out of the queue because its trolley is said to be cut marble? (One that was produced or deleted before that is where it was.) */
+const leftAsCut = (block: Block) => Boolean(block.cut_at) && block.state === 'queue' && !block.deleted_at;
+
+/** The heading of a part of the table, and what stands there when nothing is in it (`empty`). */
+function GroupRow({ title, count, empty, columns }: { title: string; count: number; empty: string | false; columns: number }) {
   return (
     <>
       <tr>
@@ -188,21 +208,22 @@ function GroupRow({ title, count, empty, columns }: { title: string; count: numb
           {title}<span className="font-normal text-muted"> · {count}</span>
         </th>
       </tr>
-      {count === 0 && <tr><td colSpan={columns} className="px-2 py-4 text-sm text-muted sm:px-3">{empty}</td></tr>}
+      {empty && <tr><td colSpan={columns} className="px-2 py-4 text-sm text-muted sm:px-3">{empty}</td></tr>}
     </>
   );
 }
 
-function PhoneGroup({ title, count, empty }: { title: string; count: number; empty: string }) {
+function PhoneGroup({ title, count, empty }: { title: string; count: number; empty: string | false }) {
   return (
     <>
       <p className="bg-slate-50 px-4 py-2 text-sm font-semibold text-foreground">{title}<span className="font-normal text-muted"> · {count}</span></p>
-      {count === 0 && <p className="px-4 py-4 text-sm text-muted">{empty}</p>}
+      {empty && <p className="px-4 py-4 text-sm text-muted">{empty}</p>}
     </>
   );
 }
 
-function BlockRow({ block, place, why, doing }: { block: Block; place?: number; why?: boolean; doing: Doing }) {
+/** `first`: the first of its trolley. The reason to check stands there once, and what the whole trolley is asked; the others only say that they are to be checked. */
+function BlockRow({ block, place = null, first = true, doing }: { block: Block; place?: number | null; first?: boolean; doing: Doing }) {
   const { t } = useT();
   return (
     <TR data-block={blockKey(block)}>
@@ -210,7 +231,7 @@ function BlockRow({ block, place, why, doing }: { block: Block; place?: number; 
       <TD>{block.photo ? <When iso={block.photo.taken_at} /> : '—'}</TD>
       {sizeOf(block) ? (
         [block.length_mm, block.width_mm, block.height_mm].map((mm, i) => (
-          <TD key={i} className="text-right font-medium tabular-nums">{block.about && mm !== null && '≈ '}{inches(mm) ?? '—'}</TD>
+          <TD key={i} className="whitespace-nowrap text-right font-medium tabular-nums">{block.about && mm !== null && '≈ '}{inches(mm) ?? '—'}</TD>
         ))
       ) : (
         <td colSpan={3} className="px-2 py-3 text-center text-muted sm:px-3">{noSizeWord(block, t)}</td>
@@ -218,15 +239,13 @@ function BlockRow({ block, place, why, doing }: { block: Block; place?: number; 
       <TD>
         <Status block={block} place={place} />
         {block.edited && <span className="ml-1.5 text-xs text-muted">{t('Edited')}</span>}
-        <TrolleyNote block={block} why={why} />
+        <TrolleyNote block={block} why={first} />
+        {first && <CutQuestion block={block} doing={doing} />}
       </TD>
       {doing.canWrite && <TD><RowButtons block={block} doing={doing} /></TD>}
     </TR>
   );
 }
-
-/** Is this row the first of its trolley in the list? The reason to check stands there once; the others only say that they are to be checked. */
-const firstOfTrolley = (list: readonly Block[], i: number) => i === 0 || list[i - 1].number !== list[i].number || list[i - 1].camera_id !== list[i].camera_id;
 
 /** Which of several on its trolley it is (`which`); and, where the count is not sure, that somebody should look, and why (`why`). */
 function TrolleyNote({ block, which: sayWhich = true, why: sayWhy = true }: { block: Block; which?: boolean; why?: boolean }) {
@@ -247,11 +266,23 @@ function TrolleyNote({ block, which: sayWhich = true, why: sayWhy = true }: { bl
   );
 }
 
+/** Block or cut marble? One tap, and it is said of the whole trolley: cut marble leaves the queue, a block stays and is no longer asked about. */
+function CutQuestion({ block, doing }: { block: Block; doing: Doing }) {
+  const { t } = useT();
+  if (!doing.canWrite || !asksCut(block)) return null;
+  return (
+    <span className="mt-2 flex flex-wrap gap-2" data-cut-question>
+      {([[t('Block'), false], [t('Cut marble'), true]] as const).map(([label, cut]) => (
+        <Button key={label} size="sm" variant="secondary" disabled={doing.busy !== null} onClick={() => doing.change(block, { cut })}>{label}</Button>
+      ))}
+    </span>
+  );
+}
+
 /** What can be done with a row: produced (in the queue), edit, delete. On a small laptop the first is its tick alone. */
 function RowButtons({ block, doing }: { block: Block; doing: Doing }) {
   const { t } = useT();
   const busy = doing.busy !== null;
-  if (block.counting) return null;   // nothing can be done with it until its trolley is counted
   return (
     <div className="flex items-center justify-end gap-1">
       {block.state === 'queue' && (
@@ -280,15 +311,17 @@ function IconButton({ icon: Icon, label, disabled, onClick }: { icon: LucideIcon
   );
 }
 
-/** On a phone: a block in one row; a tap opens its photo, and under it what can be done with the block. */
-function PhoneBlock({ block, place, why, doing }: { block: Block; place?: number; why?: boolean; doing: Doing }) {
-  return (
+/** On a phone: a block in one row; a tap opens its photo, and under it what can be done with the block. What its trolley is asked is answered under the row. */
+function PhoneBlock({ block, place = null, first = true, doing }: { block: Block; place?: number | null; first?: boolean; doing: Doing }) {
+  const row = (
     <button type="button" data-block={blockKey(block)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-gray-100" onClick={() => doing.open(block, 'photo')}>
       <BlockPhoto factoryId={doing.factoryId} block={block} small />
-      <BlockWords block={block} why={why} />
+      <BlockWords block={block} why={first} />
       <Status block={block} place={place} brief />
     </button>
   );
+  if (!first || !doing.canWrite || !asksCut(block)) return row;
+  return <div>{row}<div className="-mt-1 pb-3 pl-[5.75rem] pr-4"><CutQuestion block={block} doing={doing} /></div></div>;
 }
 
 /** Its size, when the photo was taken, and whether its size was typed in by hand. */
@@ -307,13 +340,14 @@ function BlockWords({ block, why }: { block: Block; why?: boolean }) {
 }
 
 /**
- * Its place in the queue, or that it is produced and since when. The part of the table it is in says "In queue" and
- * "Produced" already, so a row does not say it again. `brief`: on a phone, without the time (a tap tells it).
+ * Its place in the queue (nothing for a row without one), or that it is produced and since when. The part of the table it
+ * is in says "In queue" and "Produced" already, so a row does not say it again. `brief`: on a phone, without the time (a
+ * tap tells it).
  */
-function Status({ block, place, brief = false }: { block: Block; place?: number; brief?: boolean }) {
+function Status({ block, place, brief = false }: { block: Block; place: number | null; brief?: boolean }) {
   const { t } = useT();
   if (block.state === 'queue') {
-    return <Badge className="shrink-0 whitespace-nowrap bg-amber-50 text-amber-800">{t('No. {n}', { n: place ?? 0 })}</Badge>;
+    return place === null ? null : <Badge className="shrink-0 whitespace-nowrap bg-amber-50 text-amber-800">{t('No. {n}', { n: place })}</Badge>;
   }
   return (
     <span className="inline-flex shrink-0 items-center gap-1.5">
@@ -334,11 +368,11 @@ function When({ iso }: { iso: string }) {
   );
 }
 
-function PhotoButton({ block, doing }: { block: Block; doing: Doing }) {
+function PhotoButton({ block, doing, whole }: { block: Block; doing: Doing; whole?: boolean }) {
   const { t } = useT();
   return (
     <button type="button" className="block shrink-0 rounded-md" aria-label={t('Open the photo')} onClick={() => doing.open(block, 'photo')}>
-      <BlockPhoto factoryId={doing.factoryId} block={block} small />
+      <BlockPhoto factoryId={doing.factoryId} block={block} small whole={whole} />
     </button>
   );
 }
@@ -388,10 +422,11 @@ export function BlockPhoto({ factoryId, block, small = false, whole = false }: {
 }
 
 /** A block, opened: its photo large; beside it (on a phone under it) its size, when the photo was taken, and what can be said of it. */
-export function BlockDetails({ block, place, doing, error }: { block: Block; place: number; doing: Doing; error: string | null }) {
+export function BlockDetails({ block, place, doing, error }: { block: Block; place: number | null; doing: Doing; error: string | null }) {
   const { t, locale } = useT();
   const exactly = (iso: string) => `${formatFullDate(iso, locale)}, ${formatTimeWithSeconds(iso, locale)}`;
   const busy = doing.busy !== null;
+  const asCut = leftAsCut(block);
   return (
     <div className="grid gap-5 text-sm sm:grid-cols-[3fr_2fr]">
       <figure>
@@ -405,7 +440,12 @@ export function BlockDetails({ block, place, doing, error }: { block: Block; pla
         <figcaption className="mt-2 text-muted">{photoWord(block, t)}</figcaption>
       </figure>
       <div className="space-y-4">
-        <TrolleyNote block={block} which={false} />
+        {(block.check ?? []).length > 0 && (
+          <div>
+            <TrolleyNote block={block} which={false} />
+            {!asCut && <CutQuestion block={block} doing={doing} />}
+          </div>
+        )}
         {sizeOf(block) && (
           <dl className="grid grid-cols-3 gap-2">
             {([[t('Length (in)'), block.length_mm], [t('Width (in)'), block.width_mm], [t('Height (in)'), block.height_mm]] as const).map(([label, mm]) => (
@@ -421,7 +461,7 @@ export function BlockDetails({ block, place, doing, error }: { block: Block; pla
           <dd>{block.photo ? exactly(block.photo.taken_at) : '—'}</dd>
           <dt className="text-muted">{t('Passed the gate')}</dt>
           <dd>{block.passed_at ? exactly(block.passed_at) : '—'}</dd>
-          {(block.deleted_at === null || block.state === 'produced') && (
+          {(block.state === 'produced' || (place !== null && !block.deleted_at)) && (
             <>
               <dt className="text-muted">{block.state === 'produced' ? t('Produced') : t('In queue')}</dt>
               <dd><Status block={block} place={place} /></dd>
@@ -433,13 +473,19 @@ export function BlockDetails({ block, place, doing, error }: { block: Block; pla
               <dd>{formatDateTime(block.deleted_at, locale)}</dd>
             </>
           )}
+          {asCut && block.cut_at && (
+            <>
+              <dt className="text-muted">{t('Cut marble')}</dt>
+              <dd>{formatDateTime(block.cut_at, locale)}</dd>
+            </>
+          )}
         </dl>
-        {doing.canWrite && !block.counting && (
+        {doing.canWrite && (
           <div className="space-y-2 border-t border-gray-100 pt-4">
             {error && <p className="text-red-600">{error}</p>}
             <div className="flex flex-wrap gap-2">
-              {block.deleted_at ? (
-                <Button disabled={busy} onClick={() => doing.change(block, { deleted: false })}>{busy ? t('Saving…') : t('Put back')}</Button>
+              {block.deleted_at || asCut ? (
+                <Button disabled={busy} onClick={() => doing.change(block, asCut ? { cut: false } : { deleted: false })}>{busy ? t('Saving…') : t('Put back')}</Button>
               ) : (
                 <>
                   {block.state === 'queue' ? (

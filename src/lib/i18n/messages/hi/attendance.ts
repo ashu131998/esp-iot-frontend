@@ -194,7 +194,11 @@ export const attendance: Messages = {
   'No shift': 'कोई शिफ्ट नहीं',
   'Working hours': 'काम के घंटे',
   'Whole shift': 'पूरी शिफ्ट',
-  'Whole shift ({n} hours)': 'पूरी शिफ्ट ({n} घंटे)',
+  '{n} hours (whole shift)': '{n} घंटे (पूरी शिफ्ट)',
+  '{count} worker': '{count} कारीगर',
+  '{count} workers': '{count} कारीगर',
+  'Add working hours': 'काम के घंटे जोड़ें',
+  'Define the working hours here, then choose one for each worker when you add or edit them. They count from the start of the worker\'s shift.': 'काम के घंटे यहाँ तय करें, फिर कारीगर जोड़ते या बदलते समय उसके लिए चुनें। ये कारीगर की शिफ्ट शुरू होने से गिने जाते हैं।',
   'From {from} to {to}': '{from} से {to} तक',
   // a worker's machine (one of the list every client has), and the WhatsApp message its stops bring
   'No machine': 'कोई मशीन नहीं',

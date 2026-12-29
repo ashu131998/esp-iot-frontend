@@ -918,6 +918,12 @@ export const api = {
       method: 'PUT', body: JSON.stringify(body), ...options,
     }),
 
+  /** The working hours the factory defines, for its workers to be given: the whole list. For its admins and its operator. */
+  attendanceSetWorkHours: (factoryId: string, hours: readonly number[], options?: ApiRequestOptions) =>
+    request<{ factory_id: string; work_hours_choices: number[] }>(`/v1/factories/${factoryId}/attendance/work-hours`, {
+      method: 'PUT', body: JSON.stringify({ hours }), ...options,
+    }),
+
   /**
    * How many presence punches a shift a worker is asked for, 1 to 8. For the factory's admins and its operator; the
    * terminal is told within a few seconds.

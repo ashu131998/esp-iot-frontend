@@ -10,6 +10,7 @@ import { LoadProblem, failureWords } from '@/components/attendance-app/parts';
 import { PunchAlertField } from '@/components/attendance-app/presence';
 import { RegisterFingerSheet } from '@/components/attendance-app/register-finger';
 import { ReminderLine, ReminderSheet } from '@/components/attendance-app/reminder';
+import { WorkHoursLine, WorkHoursSheet } from '@/components/attendance-app/work-hours';
 import { ListSkeleton } from '@/components/attendance-app/skeletons';
 import { useTeam } from '@/components/attendance-app/team-context';
 import { DetailsFields, DetailsLine, EditDetailsSheet, ShiftValue } from '@/components/attendance-app/worker-details';
@@ -47,6 +48,7 @@ const NOBODY: ReadonlySet<string> = new Set();
 type Open =
   | { kind: 'add' }
   | { kind: 'reminder' }
+  | { kind: 'hours' }
   | null;
 
 /**
@@ -116,13 +118,15 @@ export function TeamWorkers() {
       </div>
 
       {/* last on a phone; on a computer beside the terminal, level with its card (below the card's title) */}
-      {reminding && (
-        <div className="order-3 min-w-0 lg:order-2 lg:pt-7">
-          <ReminderLine reminder={reminding} onOpen={() => setOpen({ kind: 'reminder' })} />
+      {canWriteFactory && (reminding || data.work_hours_choices) && (
+        <div className="order-3 min-w-0 space-y-3 lg:order-2 lg:pt-7">
+          <WorkHoursLine data={data} onOpen={() => setOpen({ kind: 'hours' })} />
+          {reminding && <ReminderLine reminder={reminding} onOpen={() => setOpen({ kind: 'reminder' })} />}
         </div>
       )}
 
       {open?.kind === 'add' && <AddWorkerSheet here={data} onClose={() => setOpen(null)} />}
+      {open?.kind === 'hours' && <WorkHoursSheet data={data} onClose={() => setOpen(null)} />}
       {open?.kind === 'reminder' && reminding && <ReminderSheet reminder={reminding} onClose={() => setOpen(null)} />}
     </div>
   );

@@ -44,6 +44,7 @@ const { TeamToday, TodayWorkers } = await import('@/components/attendance-app/to
 const { AddWorkerSheet, AppRoleFields, ManageWorkerSheet, TeamWorkers, TerminalCard, WorkerLists } = await import('@/components/attendance-app/workers');
 const { DetailsFields, DetailsLine, EditDetailsSheet } = await import('@/components/attendance-app/worker-details');
 const { ReminderLine, ReminderSheet } = await import('@/components/attendance-app/reminder');
+const { WorkHoursSheet } = await import('@/components/attendance-app/work-hours');
 const { DayShiftBlock, DayShiftSheet } = await import('@/components/attendance-app/day-shift');
 const { PresenceList, PresenceMarks, PunchAlertField } = await import('@/components/attendance-app/presence');
 const { AddLeaveSheet, LeaveSheet, TeamLeaves } = await import('@/components/attendance-app/leaves');
@@ -987,7 +988,7 @@ describe('Workers', () => {
     });
 
     describe('and their working hours (the owner, 2026-12-29: "one employe having 8 hour, other 12 hours", "shift belongs to factory, work hour belong to worker")', () => {
-      const HOURS = Array.from({ length: 20 }, (_, i) => i + 4);
+      const HOURS = [8, 10, 12];
       const MIXED = [SHIFTS[0], { ...SHIFTS[1], duration_hours: 10 }];          // not as long as each other
       const eight = { ...ravi, work_hours: 8 };
       const edit = (w: TeamWorker, over: { hours?: number[]; shifts?: TeamShift[] } = {}, messages: Record<string, string> | null = null, locale: 'en' | 'hi' | 'gu' = messages ? 'hi' : 'en') => render(
@@ -995,17 +996,14 @@ describe('Workers', () => {
       );
       const windowOf = (html: string) => textOf(/data-work-hours="true">([^<]*)</.exec(html)?.[1] ?? '').toLowerCase();
 
-      it('a dropdown under the shift: the whole shift first, then each shorter one; and from when until when that is', () => {
+      it('a dropdown under the shift: the whole shift first, then those the factory defined; and from when until when that is', () => {
         const html = edit(eight);
-        expect(optionsOf(html, 'Working hours')).toEqual([
-          ['', 'Whole shift (12 hours)', false], ['11', '11 hours', false], ['10', '10 hours', false], ['9', '9 hours', false], ['8', '8 hours', true],
-          ['7', '7 hours', false], ['6', '6 hours', false], ['5', '5 hours', false], ['4', '4 hours', false],
-        ]);
+        expect(optionsOf(html, 'Working hours')).toEqual([['', '12 hours (whole shift)', false], ['8', '8 hours', true], ['10', '10 hours', false]]);
         expect(html.indexOf('aria-label="Working hours"')).toBeGreaterThan(html.lastIndexOf('data-shift-choice'));
         expect(windowOf(html)).toBe('from 08:00 am to 04:00 pm');
         expect(windowOf(edit({ ...eight, shift_id: 'B' }))).toBe('from 08:00 pm to 04:00 am');
         const whole = edit({ ...ravi, work_hours: null });
-        expect(chosenOf(whole, 'Working hours')).toBe('Whole shift (12 hours)');
+        expect(chosenOf(whole, 'Working hours')).toBe('12 hours (whole shift)');
         expect(whole).not.toContain('data-work-hours');
         // on no shift, where the shifts are not as long as each other: no number to say
         expect(chosenOf(edit({ ...ravi, shift_id: null, work_hours: null }, { shifts: MIXED }), 'Working hours')).toBe('Whole shift');
@@ -1013,7 +1011,7 @@ describe('Workers', () => {
 
       it('adding a worker asks for it too, the whole shift to start with; a server from before it is not asked about it', () => {
         const here = team({ work_hours_choices: HOURS });
-        expect(chosenOf(render(<AddWorkerSheet here={here} onClose={noop} />), 'Working hours')).toBe('Whole shift (12 hours)');
+        expect(chosenOf(render(<AddWorkerSheet here={here} onClose={noop} />), 'Working hours')).toBe('12 hours (whole shift)');
         expect(render(<AddWorkerSheet here={team()} onClose={noop} />)).not.toContain('Working hours');
         expect(edit(eight, { hours: undefined })).not.toContain('Working hours');
       });
@@ -1026,12 +1024,25 @@ describe('Workers', () => {
         expect(manage(ravi).map((r) => r[0])).toEqual(['Shift']);                    // a server from before it says nothing of them
       });
 
+      it('defined in one place, a line on Workers and its sheet (the owner: "one place on admin dasbhoad in teams app"); one in use stays', () => {
+        const data = team({ work_hours_choices: HOURS, work_hours_limits: { min: 4, max: 16 }, workers: [eight, { ...ravi, worker_id: 'w2' }] });
+        const lineOf = (html: string) => textOf(/data-work-hours-line[^>]*>([\s\S]*?)<\/button>/.exec(html)?.[1] ?? '');
+        expect(lineOf(screen(data))).toBe('Working hours8, 10, 12 hours');
+        expect(lineOf(asOperator(() => screen(data)))).toContain('8, 10, 12');
+        expect(asViewer(() => screen(data))).not.toContain('data-work-hours-line');
+        expect(screen(team())).not.toContain('data-work-hours-line');
+        const sheet = render(<WorkHoursSheet data={data} onClose={noop} />);
+        expect([...sheet.matchAll(/data-defined-hours="(\d+)"[^>]*>([\s\S]*?)<\/li>/g)].map((m) => [m[1], textOf(m[2])])).toEqual([['8', '8 hours1 worker'], ['10', '10 hoursRemove'], ['12', '12 hoursRemove']]);
+        expect(optionsOf(sheet, 'Add working hours').map((o) => o[0])).toEqual(['', '4', '5', '6', '7', '9', '11', '13', '14', '15', '16']);
+        expect(render(<WorkHoursSheet data={team()} onClose={noop} />)).not.toContain('data-defined-hours');
+      });
+
       it('in Hindi and Gujarati', () => {
         const inHindi = edit(eight, {}, hi);
-        expect(optionsOf(inHindi, 'काम के घंटे').slice(0, 2).map((o) => o[1])).toEqual(['पूरी शिफ्ट (12 घंटे)', '11 घंटे']);
+        expect(optionsOf(inHindi, 'काम के घंटे').slice(0, 2).map((o) => o[1])).toEqual(['12 घंटे (पूरी शिफ्ट)', '8 घंटे']);
         expect(windowOf(inHindi)).toMatch(/ से .* तक$/);
         const inGujarati = edit(eight, {}, gu, 'gu');
-        expect(optionsOf(inGujarati, 'કામના કલાક').slice(0, 2).map((o) => o[1])).toEqual(['આખી શિફ્ટ (12 કલાક)', '11 કલાક']);
+        expect(optionsOf(inGujarati, 'કામના કલાક').slice(0, 2).map((o) => o[1])).toEqual(['12 કલાક (આખી શિફ્ટ)', '8 કલાક']);
         expect(windowOf(inGujarati)).toMatch(/ થી .* સુધી$/);
       });
     });

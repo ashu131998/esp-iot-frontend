@@ -223,10 +223,12 @@ export interface AttendanceWorkers {
    */
   machine_messages?: boolean;
   /**
-   * The working hours of their own a worker can be given, in whole hours; those shorter than their shift are offered. A
-   * server from before this leaves it out: none are asked about then.
+   * The working hours the factory defined (the owner, 2026-12-29: "one place on admin dasbhoad in teams app where i can
+   * define working hours"), the fewest first: a worker is given one of them. A server from before this leaves it out: none
+   * are asked about then. `work_hours_limits`: what can be defined.
    */
   work_hours_choices?: number[];
+  work_hours_limits?: { min: number; max: number };
   /** The days whose shift can be set now. A server from before this leaves it out: no day's shift can be set there. */
   shift_days?: ShiftDayRange;
   /** The factory's presence punches; null (or left out) where it has none: nobody's "punch alert" is asked about then. */
@@ -860,7 +862,7 @@ export function detailsFormOf(
     department: worker?.department?.trim() ?? '',
     shift_id: shifts && !shifts.some((s) => s.shift_id === shift) ? '' : shift,
     ...(kinds && kinds.length > 0 ? { machine_kind: kinds.find((k) => k.id === worker?.machine_kind)?.id ?? '' } : {}),
-    ...(hours && hours.length > 0 ? { work_hours: worker?.work_hours && hours.includes(worker.work_hours) ? String(worker.work_hours) : '' } : {}),
+    ...(hours && hours.length > 0 ? { work_hours: worker?.work_hours ? String(worker.work_hours) : '' } : {}),
   };
 }
 
@@ -886,10 +888,9 @@ export function shiftHours(shifts: ReadonlyArray<Pick<TeamShift, 'shift_id' | 'd
 const clockAfter = (startHour: number, hours: number): string => `${String((startHour + hours) % 24).padStart(2, '0')}:00`;
 
 /**
- * The working hours a form asks about, for the shift chosen in it: those of `choices` that are shorter than the shift,
- * the longest first; `whole`, how long the shift is (null: not known); the one chosen ('' is the whole shift, and so are
- * hours as long as the shift, or longer); and from when until when that is, 'HH:MM'. null where they are not asked about:
- * a server from before them, or a shift with none shorter.
+ * The working hours a form asks about, for the shift chosen in it: those the factory defined (`choices`) but the one that
+ * is the shift itself; `whole`, how long the shift is (null: not known); the one chosen ('' is the whole shift); and from
+ * when until when that is, 'HH:MM'. null where they are not asked about: a server from before them, or none to choose.
  */
 export function workHoursField(
   form: Pick<DetailsForm, 'shift_id' | 'work_hours'>,
@@ -898,8 +899,7 @@ export function workHoursField(
 ): { options: number[]; whole: number | null; value: string; from: string | null; to: string | null } | null {
   if (form.work_hours === undefined || !choices) return null;
   const whole = shiftHours(shifts, form.shift_id);
-  const most = whole ?? Math.max(0, ...(shifts ?? []).map((s) => s.duration_hours ?? 0));   // on no shift, where they differ: the longest one's
-  const options = choices.filter((h) => h < most).sort((a, b) => b - a);
+  const options = choices.filter((h) => h !== whole).sort((a, b) => a - b);
   if (options.length === 0) return null;
   const hours = options.find((h) => String(h) === form.work_hours) ?? null;
   const start = shifts?.find((s) => s.shift_id === form.shift_id)?.start_hour;
@@ -907,11 +907,19 @@ export function workHoursField(
   return { options, whole, value: hours === null ? '' : String(hours), from: placed ? clockAfter(start, 0) : null, to: placed ? clockAfter(start, hours) : null };
 }
 
-/** How many hours a worker works: their own working hours where they are shorter than their shift, else the shift's; null when that is not known. */
+/** How many hours a worker works: their own working hours, else their shift's; null when that is not known. */
 export function workedHours(worker: Pick<TeamWorker, 'shift_id' | 'work_hours'>, shifts: ReadonlyArray<Pick<TeamShift, 'shift_id' | 'duration_hours'>> | undefined): number | null {
-  const whole = shiftHours(shifts, worker.shift_id);
-  const own = worker.work_hours ?? null;
-  return own === null || (whole !== null && own >= whole) ? whole : own;
+  return worker.work_hours ?? shiftHours(shifts, worker.shift_id);
+}
+
+/** The working hours a factory defined, each with how many who work here are on it (one in use cannot be taken off the list), and those it can still add. */
+export function definedHoursList(data: Pick<AttendanceWorkers, 'workers' | 'work_hours_choices' | 'work_hours_limits'>): { defined: { hours: number; workers: number }[]; addable: number[] } | null {
+  const { work_hours_choices: choices, work_hours_limits: limits } = data;
+  if (!choices || !limits) return null;
+  return {
+    defined: choices.map((hours) => ({ hours, workers: data.workers.filter((w) => isActive(w) && w.work_hours === hours).length })),
+    addable: Array.from({ length: limits.max - limits.min + 1 }, (_, i) => limits.min + i).filter((h) => !choices.includes(h)),
+  };
 }
 
 /** The name of a worker's machine on the list; null for none (or one that is not on it). */

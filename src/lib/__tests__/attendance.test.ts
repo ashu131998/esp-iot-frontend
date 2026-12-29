@@ -13,7 +13,7 @@ import {
   detailsBody, detailsFormOf, detailsValid, factoryMoment, filterOn, filterWorkers, fingerCounts, fingerNumber, fingersBeingRemoved, firstStatus, presenceWindow, remindMinutes,
   hasPenalties, hasSimulatedTerminal, hoursText, isActive, isMonthKey, machineMessageNote, machineName, machinePhoneNotes, monthCsvHeaders, monthCsvName, monthCsvRows, monthKeyAt, monthName, monthOfChoice, newWorkerBody,
   notComeTone, onAnotherDay, penaltyText, phoneNote, phoneNotes, refusalOf, registrationPhase, reminderOn, reminderReach, reminderWaits, retryAttendance,
-  shiftBySun, shiftHours, shiftMark, shiftMonth, shiftsInUse, shiftsToday, workedHours, workHoursField, statusCountTone, subscriptionEnded, todayHeadline, totalHoursText,
+  shiftBySun, shiftHours, shiftMark, shiftMonth, shiftsInUse, shiftsToday, definedHoursList, workedHours, workHoursField, statusCountTone, subscriptionEnded, todayHeadline, totalHoursText,
   validFilter, wordChoices, wordPicked, workerEditBody, type MonthSheet, type PunchReminder, type ShiftToday, type TeamWorker, type Terminal,
   type TerminalRequest, type TodayStatus,
 } from '@/lib/attendance';
@@ -472,53 +472,53 @@ describe('a worker\'s machine, of the list every client has (the owner, 2026-12-
 });
 
 describe('a worker\'s own working hours (the owner, 2026-12-29: "one employe having 8 hour, other 12 hours", "shift belongs to factory, work hour belong to worker")', () => {
-  const HOURS = Array.from({ length: 20 }, (_, i) => i + 4);                               // what the server offers: 4 to 23
+  const HOURS = [8, 10, 12];                                                               // what the factory defined
   const INANI = [{ shift_id: 'A', start_hour: 8, duration_hours: 12 }, { shift_id: 'B', start_hour: 20, duration_hours: 12 }];
   const MIXED = [{ shift_id: 'S', start_hour: 9, duration_hours: 8 }, { shift_id: 'L', start_hour: 17, duration_hours: 16 }];
   const field = (shift_id: string, work_hours: string | undefined = '', shifts = INANI) => workHoursField({ shift_id, work_hours }, shifts, HOURS);
 
-  it('what can be chosen for a shift: the whole of it, or fewer hours, the longest first', () => {
-    expect(field('A')).toEqual({ options: [11, 10, 9, 8, 7, 6, 5, 4], whole: 12, value: '', from: null, to: null });
-    expect(field('S', '', MIXED)).toEqual({ options: [7, 6, 5, 4], whole: 8, value: '', from: null, to: null });
+  it('what can be chosen: the whole shift, or one of those the factory defined (12 hours in a 12-hour shift is the whole of it)', () => {
+    expect(field('A')).toEqual({ options: [8, 10], whole: 12, value: '', from: null, to: null });
+    expect(field('S', '', MIXED)).toEqual({ options: [10, 12], whole: 8, value: '', from: null, to: null });   // longer than the shift, too
+    expect(field('S', '8', MIXED)?.value).toBe('');
   });
 
   it('...and from when until when they are: from the start of the shift, over midnight too', () => {
     expect(field('A', '8')).toMatchObject({ value: '8', from: '08:00', to: '16:00' });
     expect(field('B', '8')).toMatchObject({ value: '8', from: '20:00', to: '04:00' });
-    expect(field('B', '4')).toMatchObject({ from: '20:00', to: '00:00' });
-  });
-
-  it('as many as the shift, or more, is the whole shift: a worker moved to a shorter one keeps what they had, and nothing breaks', () => {
-    expect(field('S', '8', MIXED)).toMatchObject({ value: '', from: null, to: null });
-    expect(field('S', '10', MIXED)).toMatchObject({ value: '' });
-    expect(field('L', '10', MIXED)).toMatchObject({ value: '10', from: '17:00', to: '03:00' });   // ...on the longer one they are 10 again
+    expect(field('S', '12', MIXED)).toMatchObject({ value: '12', from: '09:00', to: '21:00' });
   });
 
   it('on no shift: how long is told where every shift is as long; when they come is not', () => {
-    expect(field('', '8')).toEqual({ options: [11, 10, 9, 8, 7, 6, 5, 4], whole: 12, value: '8', from: null, to: null });
-    expect(field('', '', MIXED)).toMatchObject({ options: [15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4], whole: null, value: '' });
+    expect(field('', '8')).toEqual({ options: [8, 10], whole: 12, value: '8', from: null, to: null });
+    expect(field('', '', MIXED)).toMatchObject({ options: [8, 10, 12], whole: null, value: '' });
   });
 
-  it('not asked about: a server from before them, a shift with none shorter, a factory with no shifts', () => {
+  it('not asked about: a server from before them, or none to choose', () => {
     expect(workHoursField({ shift_id: 'A' }, INANI, HOURS)).toBeNull();
     expect(workHoursField({ shift_id: 'A', work_hours: '' }, INANI, undefined)).toBeNull();
-    expect(field('T', '', [{ shift_id: 'T', start_hour: 6, duration_hours: 4 }])).toBeNull();
-    expect(field('', '', [])).toBeNull();
-    expect(workHoursField({ shift_id: 'A', work_hours: '' }, undefined, HOURS)).toBeNull();
+    expect(workHoursField({ shift_id: 'A', work_hours: '' }, INANI, [12])).toBeNull();
+  });
+
+  it('the list to define: each with how many who work here are on it, and what can be added', () => {
+    const w = (work_hours: number | null, status = 'active') => ({ worker_id: `${work_hours}${status}`, status, work_hours }) as TeamWorker;
+    const data = { workers: [w(8), w(8), w(null), w(12, 'left')], work_hours_choices: [8, 12], work_hours_limits: { min: 7, max: 13 } };
+    expect(definedHoursList(data)).toEqual({ defined: [{ hours: 8, workers: 2 }, { hours: 12, workers: 0 }], addable: [7, 9, 10, 11, 13] });
+    expect(definedHoursList({ workers: [] })).toBeNull();
   });
 
   it('how long a shift is, and how many hours a worker works', () => {
     expect([shiftHours(INANI, 'A'), shiftHours(INANI, null), shiftHours(MIXED, null), shiftHours(MIXED, 'L'), shiftHours([{ shift_id: 'A' }], 'A'), shiftHours(undefined, 'A')]).toEqual([12, 12, null, 16, null, null]);
     expect(workedHours({ shift_id: 'A', work_hours: 8 }, INANI)).toBe(8);
     expect(workedHours({ shift_id: 'A', work_hours: null }, INANI)).toBe(12);
-    expect(workedHours({ shift_id: 'S', work_hours: 10 }, MIXED)).toBe(8);
+    expect(workedHours({ shift_id: 'S', work_hours: 10 }, MIXED)).toBe(10);
     expect(workedHours({ shift_id: null, work_hours: 10 }, MIXED)).toBe(10);
     expect(workedHours({ shift_id: null }, MIXED)).toBeNull();
   });
 
   it('the form starts with theirs; the whole shift is sent as null; not asked about, nothing is sent', () => {
     expect(detailsFormOf({ role: 'Manager', work_hours: 8 }, undefined, undefined, HOURS)).toEqual({ role: 'Manager', department: '', shift_id: '', work_hours: '8' });
-    for (const none of [null, undefined, 2]) expect(detailsFormOf({ role: 'Manager', work_hours: none }, undefined, undefined, HOURS).work_hours).toBe('');
+    for (const none of [null, undefined]) expect(detailsFormOf({ role: 'Manager', work_hours: none }, undefined, undefined, HOURS).work_hours).toBe('');
     expect(detailsFormOf(null, undefined, undefined, HOURS).work_hours).toBe('');
     for (const none of [undefined, []]) expect(detailsFormOf({ role: 'Manager', work_hours: 8 }, undefined, undefined, none)).not.toHaveProperty('work_hours');
     const form = { role: 'Manager', department: '', shift_id: 'A', work_hours: '8' };

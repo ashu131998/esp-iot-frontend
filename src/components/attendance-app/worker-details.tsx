@@ -27,8 +27,8 @@ import { cn } from '@/lib/utils';
  * while onboarding or manange the worker", "give a dropdown for machine") is one of a constant list, the same for every
  * client: when a machine of that kind stops, and when it runs again, its workers are told on WhatsApp (query-api
  * machine-kinds.js, notify/machine-messages.js). Their working hours (the owner, 2026-12-29: "one employe having 8 hour,
- * other 12 hours", "shift belongs to factory, work hour belong to worker") are how many hours of their shift they work,
- * from its start; the shift itself stays the factory's.
+ * other 12 hours", "shift belongs to factory, work hour belong to worker") are chosen from those the factory defined, and
+ * counted from the start of their shift; the shift itself stays the factory's.
  *
  * A worker's shift is shown by a sun (a day shift) or a moon (a night shift), not by its name (the owner,
  * 2026-12-24: "except in the shifts above dont use the words Day shift, Night shift, only tell sun moon"): the
@@ -214,7 +214,7 @@ export function ShiftPicker({ shifts, value, onChange }: { shifts: readonly Team
   );
 }
 
-/** How many hours of their shift a worker works: the whole shift first, then each shorter one; and from when until when. */
+/** How many hours a worker works: the whole shift first, then those the factory defined (work-hours.tsx); and from when until when. */
 function WorkHoursField({ form, onChange, shifts, choices }: {
   form: DetailsForm;
   onChange: (form: DetailsForm) => void;
@@ -227,7 +227,7 @@ function WorkHoursField({ form, onChange, shifts, choices }: {
   return (
     <Field label={t('Working hours')}>
       <Select aria-label={t('Working hours')} value={field.value} onChange={(e) => onChange({ ...form, work_hours: e.target.value })}>
-        <option value="">{field.whole === null ? t('Whole shift') : t('Whole shift ({n} hours)', { n: field.whole })}</option>
+        <option value="">{field.whole === null ? t('Whole shift') : t('{n} hours (whole shift)', { n: field.whole })}</option>
         {field.options.map((h) => <option key={h} value={String(h)}>{t('{n} hours', { n: h })}</option>)}
       </Select>
       {field.from && field.to && (

@@ -140,6 +140,12 @@ function PresenceForm({ factoryId, data }: { factoryId: string; data: PresenceCh
           </p>
         )}
 
+        {minutes > 0 && data.hours_ready === false && data.counts_ready !== false && data.terminals.length > 0 && (
+          <p className="text-sm text-amber-700" data-presence-hours-waiting>
+            Until every terminal runs firmware 2.11.4, a worker with working hours of their own is asked over the whole shift.
+          </p>
+        )}
+
         {data.terminals.length > 0 && (
           <ul className="divide-y divide-gray-100 overflow-hidden rounded-xl border text-sm">
             {data.terminals.map((one) => (

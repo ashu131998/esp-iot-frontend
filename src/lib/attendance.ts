@@ -193,6 +193,12 @@ export interface TeamWorker extends WorkerDetails {
    * id on the list every client has; null for none. A server from before this leaves it out.
    */
   machine_kind?: string | null;
+  /**
+   * How many hours of their shift they work (the owner, 2026-12-29: "one employe having 8 hour, other 12 hours", "shift
+   * belongs to factory, work hour belong to worker"), from the shift's start: their presence punches are spread over
+   * those. null: the whole shift. A server from before this leaves it out.
+   */
+  work_hours?: number | null;
   /** Whether WhatsApp can dial their number: without one nothing reaches them. A server from before this leaves it out. */
   number_ok?: boolean;
 }
@@ -216,6 +222,11 @@ export interface AttendanceWorkers {
    * notify/machine-messages.js): not where WhatsApp is not set up, nor at a demo plant.
    */
   machine_messages?: boolean;
+  /**
+   * The working hours of their own a worker can be given, in whole hours; those shorter than their shift are offered. A
+   * server from before this leaves it out: none are asked about then.
+   */
+  work_hours_choices?: number[];
   /** The days whose shift can be set now. A server from before this leaves it out: no day's shift can be set there. */
   shift_days?: ShiftDayRange;
   /** The factory's presence punches; null (or left out) where it has none: nobody's "punch alert" is asked about then. */
@@ -360,6 +371,8 @@ export interface PresenceChecks {
   late_ready?: boolean;
   /** Every terminal asks for any number of them in a shift (firmware 2.11.3); a server from before the counts leaves it out. */
   counts_ready?: boolean;
+  /** Every terminal goes by a worker's own working hours (firmware 2.11.4), an older one by the whole shift; a server from before those leaves it out. */
+  hours_ready?: boolean;
   /** How long before it is due a presence punch opens at the terminals, in seconds. */
   early_s?: number;
   /** Whether a WhatsApp message asks for each (what a server said before the reminder had minutes). */
@@ -820,21 +833,26 @@ export function wordChoices(first: readonly string[], inUse: readonly string[] |
   return out;
 }
 
-/** What a form holds of a worker's details: '' is "none". `machine_kind` is there only where a machine can be chosen. */
-export interface DetailsForm { role: string; department: string; shift_id: string; machine_kind?: string }
+/**
+ * What a form holds of a worker's details: '' is "none" (of `work_hours`: the whole shift). `machine_kind` and
+ * `work_hours` are there only where they can be chosen.
+ */
+export interface DetailsForm { role: string; department: string; shift_id: string; machine_kind?: string; work_hours?: string }
 
 /** The details as the API takes them. */
-export interface DetailsBody { role: string; department: string | null; shift_id: string | null; machine_kind?: string | null }
+export interface DetailsBody { role: string; department: string | null; shift_id: string | null; machine_kind?: string | null; work_hours?: number | null }
 
 /**
  * A worker's details as a form starts with them; a new worker starts with the first of the usual profiles. A shift
  * that is not among `shifts` (the factory's, when they are known) is no shift, and a machine that is not on the list
- * (`kinds`) is no machine: neither could be saved again. Without the list no machine is asked about.
+ * (`kinds`) is no machine: neither could be saved again. Without the list no machine is asked about, and without
+ * `hours` (AttendanceWorkers.work_hours_choices) no working hours.
  */
 export function detailsFormOf(
-  worker?: (WorkerDetails & Pick<TeamWorker, 'machine_kind'>) | null,
+  worker?: (WorkerDetails & Pick<TeamWorker, 'machine_kind' | 'work_hours'>) | null,
   shifts?: ReadonlyArray<Pick<TeamShift, 'shift_id'>>,
   kinds?: readonly MachineKind[],
+  hours?: readonly number[],
 ): DetailsForm {
   const shift = worker?.shift_id ?? '';
   return {
@@ -842,15 +860,58 @@ export function detailsFormOf(
     department: worker?.department?.trim() ?? '',
     shift_id: shifts && !shifts.some((s) => s.shift_id === shift) ? '' : shift,
     ...(kinds && kinds.length > 0 ? { machine_kind: kinds.find((k) => k.id === worker?.machine_kind)?.id ?? '' } : {}),
+    ...(hours && hours.length > 0 ? { work_hours: worker?.work_hours && hours.includes(worker.work_hours) ? String(worker.work_hours) : '' } : {}),
   };
 }
 
-/** The details as they are sent: no department, shift or machine is null (it is taken away), the profile is always there. */
+/** The details as they are sent: no department, shift or machine is null (it is taken away), and so are working hours that are the whole shift; the profile is always there. */
 export function detailsBody(form: DetailsForm): DetailsBody {
   return {
     role: form.role.trim(), department: form.department.trim() || null, shift_id: form.shift_id || null,
     ...(form.machine_kind === undefined ? {} : { machine_kind: form.machine_kind || null }),
+    ...(form.work_hours === undefined ? {} : { work_hours: form.work_hours ? Number(form.work_hours) : null }),
   };
+}
+
+/** How long the shift `shiftId` is, in hours; for nobody's shift, how long the factory's are when all are as long; null when that is not known. */
+export function shiftHours(shifts: ReadonlyArray<Pick<TeamShift, 'shift_id' | 'duration_hours'>> | undefined, shiftId: string | null | undefined): number | null {
+  const list = shifts ?? [];
+  const own = list.find((s) => s.shift_id === shiftId);
+  if (own) return own.duration_hours ?? null;
+  const lengths = new Set(list.map((s) => s.duration_hours ?? null));
+  return lengths.size === 1 ? [...lengths][0] : null;
+}
+
+/** 'HH:MM', so many hours after `startHour`, in the factory's day. */
+const clockAfter = (startHour: number, hours: number): string => `${String((startHour + hours) % 24).padStart(2, '0')}:00`;
+
+/**
+ * The working hours a form asks about, for the shift chosen in it: those of `choices` that are shorter than the shift,
+ * the longest first; `whole`, how long the shift is (null: not known); the one chosen ('' is the whole shift, and so are
+ * hours as long as the shift, or longer); and from when until when that is, 'HH:MM'. null where they are not asked about:
+ * a server from before them, or a shift with none shorter.
+ */
+export function workHoursField(
+  form: Pick<DetailsForm, 'shift_id' | 'work_hours'>,
+  shifts: ReadonlyArray<Pick<TeamShift, 'shift_id' | 'start_hour' | 'duration_hours'>> | undefined,
+  choices: readonly number[] | undefined,
+): { options: number[]; whole: number | null; value: string; from: string | null; to: string | null } | null {
+  if (form.work_hours === undefined || !choices) return null;
+  const whole = shiftHours(shifts, form.shift_id);
+  const most = whole ?? Math.max(0, ...(shifts ?? []).map((s) => s.duration_hours ?? 0));   // on no shift, where they differ: the longest one's
+  const options = choices.filter((h) => h < most).sort((a, b) => b - a);
+  if (options.length === 0) return null;
+  const hours = options.find((h) => String(h) === form.work_hours) ?? null;
+  const start = shifts?.find((s) => s.shift_id === form.shift_id)?.start_hour;
+  const placed = hours !== null && start !== undefined;
+  return { options, whole, value: hours === null ? '' : String(hours), from: placed ? clockAfter(start, 0) : null, to: placed ? clockAfter(start, hours) : null };
+}
+
+/** How many hours a worker works: their own working hours where they are shorter than their shift, else the shift's; null when that is not known. */
+export function workedHours(worker: Pick<TeamWorker, 'shift_id' | 'work_hours'>, shifts: ReadonlyArray<Pick<TeamShift, 'shift_id' | 'duration_hours'>> | undefined): number | null {
+  const whole = shiftHours(shifts, worker.shift_id);
+  const own = worker.work_hours ?? null;
+  return own === null || (whole !== null && own >= whole) ? whole : own;
 }
 
 /** The name of a worker's machine on the list; null for none (or one that is not on it). */
@@ -885,8 +946,9 @@ export function wordPicked(picked: string): { typing: boolean; value: string } {
 
 /**
  * A new worker as they are sent: their name and profile always; their code, phone and machine when given; their
- * department and shift only when they are added at the plant the form is open in (`elsewhere` false). A department and a
- * shift are a plant's own, so a worker added at another plant is given them there; the list of machines is every plant's.
+ * department, shift and working hours only when they are added at the plant the form is open in (`elsewhere` false). A
+ * department and a shift are a plant's own (and working hours are of a shift), so a worker added at another plant is given
+ * them there; the list of machines is every plant's.
  */
 export function newWorkerBody(
   form: { name: string; employee_code: string; phone: string },
@@ -894,7 +956,7 @@ export function newWorkerBody(
   elsewhere: boolean,
   operator: OperatorLogin | null = null,
 ): {
-  name: string; role: string; employee_code?: string; phone?: string; department?: string; shift_id?: string; machine_kind?: string;
+  name: string; role: string; employee_code?: string; phone?: string; department?: string; shift_id?: string; machine_kind?: string; work_hours?: number;
   login_role?: 'operator'; email?: string; password?: string;
 } {
   const sent = detailsBody(details);
@@ -906,6 +968,7 @@ export function newWorkerBody(
     role: sent.role,
     ...(!elsewhere && sent.department ? { department: sent.department } : {}),
     ...(!elsewhere && sent.shift_id ? { shift_id: sent.shift_id } : {}),
+    ...(!elsewhere && sent.work_hours ? { work_hours: sent.work_hours } : {}),
     ...(sent.machine_kind ? { machine_kind: sent.machine_kind } : {}),
     ...(phone ? { phone } : {}),
     // the factory's operator: their sign-in is made with them (a worker is sent with none of this)

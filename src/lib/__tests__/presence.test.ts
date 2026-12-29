@@ -1,51 +1,45 @@
 /**
- * Presence punches, the app's side (lib/attendance.ts): what the "punch alert" select offers and sends (the owner,
- * 2026-12-24: "punch alert in: every 1 hour, every 2 hour, ... every (shift duration/2) hour", by default half the
- * shift), and what a row says of a worker's presence punches.
+ * Presence punches, the app's side (lib/attendance.ts): how many a shift a worker is on and how that is said (the owner,
+ * 2026-12-29: "once", "twice", "thrice", etc "till 8"), and what a row says of a worker's presence punches.
  */
 import { describe, expect, it } from 'vitest';
 
 import {
-  HALF_SHIFT, attendanceKeys, checkEveryHours, checkEveryPicked, checkEveryValue, presenceCloses, presenceSummary,
+  attendanceKeys, checkTimesValue, clockList, presenceCloses, presenceSummary, timesWord,
   type CheckChoices, type PresencePunch,
 } from '@/lib/attendance';
+import { englishTranslator } from '@/lib/i18n/translate';
 
-const TWELVE: CheckChoices = { hours: [1, 2, 3, 4, 5, 6], half_minutes: 360 };
-const NINE: CheckChoices = { hours: [1, 2, 3, 4], half_minutes: 270 };
-const NO_SHIFT: CheckChoices = { hours: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], half_minutes: null };
+const choices = (most: number): CheckChoices => ({
+  times: Array.from({ length: most }, (_, i) => ({ times: i + 1, at: [], ready: true })), now: { times: 1, at: [] },
+});
 const punch = (clock: string, state: PresencePunch['state'], at: string | null = null): PresencePunch => ({
   due_at: `2026-12-18T${clock}:00+05:30`, state, at: at && `2026-12-18T${at}:00+05:30`, uncertain: false,
 });
 
-describe('the "punch alert" select', () => {
-  it('offers each whole hour the shift allows, and half the shift once: not twice where the half is a whole hour', () => {
-    expect(checkEveryHours(TWELVE)).toEqual([1, 2, 3, 4, 5]);            // every 6 hours is "half the shift" itself
-    expect(checkEveryHours(NINE)).toEqual([1, 2, 3, 4]);                 // half of nine hours is four and a half: no hour is it
-    expect(checkEveryHours(NO_SHIFT)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
-    expect(checkEveryHours({ hours: [1], half_minutes: 60 })).toEqual([]);
-    expect(checkEveryHours(undefined)).toEqual([]);                      // a server from before presence punches
+describe('how many presence punches a shift', () => {
+  it('the count a worker is on: once for everybody who has none of their own, never more than their shift has room for', () => {
+    expect(checkTimesValue({ check_times: 3, check_choices: choices(8) })).toBe(3);
+    expect(checkTimesValue({ check_choices: choices(8) })).toBe(1);
+    expect(checkTimesValue({ check_times: 8, check_choices: choices(5) })).toBe(5);
+    expect(checkTimesValue({ check_times: 0, check_choices: choices(8) })).toBe(1);
   });
 
-  it('shows half the shift for everybody who has no hours of their own', () => {
-    expect(HALF_SHIFT).toBe('');
-    expect(checkEveryValue({ check_every_h: null, check_choices: TWELVE })).toBe(HALF_SHIFT);
-    expect(checkEveryValue({ check_choices: TWELVE })).toBe(HALF_SHIFT);
-    expect(checkEveryValue({})).toBe(HALF_SHIFT);
+  it('nothing to pick: a shift with no room for one, or a server from before the counts', () => {
+    expect(checkTimesValue({ check_times: 2, check_choices: choices(0) })).toBeNull();
+    expect(checkTimesValue({ check_times: 2, check_choices: {} })).toBeNull();
+    expect(checkTimesValue({})).toBeNull();
   });
 
-  it('shows a worker\'s own hours; hours that are the half, or that their shift no longer allows, are the half', () => {
-    expect(checkEveryValue({ check_every_h: 2, check_choices: TWELVE })).toBe('2');
-    expect(checkEveryValue({ check_every_h: 6, check_choices: TWELVE })).toBe(HALF_SHIFT);   // six hours is half of twelve
-    expect(checkEveryValue({ check_every_h: 6, check_choices: NINE })).toBe(HALF_SHIFT);     // moved to a shorter shift since
-    expect(checkEveryValue({ check_every_h: 10, check_choices: NO_SHIFT })).toBe('10');
-    expect(checkEveryValue({ check_every_h: 2 })).toBe(HALF_SHIFT);
+  it('said in the owner\'s own words: once, twice, thrice, then the number', () => {
+    const { t, tn } = englishTranslator;
+    expect([1, 2, 3, 4, 8].map((n) => timesWord(n, t, tn))).toEqual(['Once', 'Twice', 'Thrice', '4 times', '8 times']);
   });
 
-  it('sends the hours picked, or nothing for half the shift', () => {
-    expect(checkEveryPicked('1')).toBe(1);
-    expect(checkEveryPicked('12')).toBe(12);
-    expect(checkEveryPicked(HALF_SHIFT)).toBeNull();
-    for (const odd of ['0', '-2', '1.5', 'two', ' ']) expect(checkEveryPicked(odd)).toBeNull();
+  it('when they are: times of the factory\'s day, as people read them', () => {
+    expect(clockList(['12:00', '16:00'], 'en').toLowerCase()).toBe('12:00 pm, 04:00 pm');
+    expect(clockList(['00:00', '09:45'], 'en').toLowerCase()).toBe('12:00 am, 09:45 am');
+    expect(clockList([], 'en')).toBe('');
   });
 
   it('has a place of its own among the Team app\'s answers', () => {

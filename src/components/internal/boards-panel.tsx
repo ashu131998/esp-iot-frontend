@@ -255,7 +255,7 @@ export function ClaimBoardDialog({ board, boards, onClose }: { board: AdminBoard
       onClose={onClose}
       title={`${unclaimed ? 'Claim' : 'Move'} · ${board.board_id}`}
       description={camera
-        ? 'The camera gets its factory and a login of its own, all at once. It shows on the factory\'s Cameras page.'
+        ? 'The camera gets its factory and a login of its own, all at once. It shows on the factory\'s Lidar monitoring page.'
         : asks
           ? 'The board gets its factory, its machine, these settings and a login of its own (firmware 2.1+), all at once.'
           : 'The board gets its factory, these settings and a login of its own (firmware 2.1+), all at once.'}
@@ -278,7 +278,7 @@ export function ClaimBoardDialog({ board, boards, onClose }: { board: AdminBoard
       {asks && factoryId && machinesQuery.isError && <p className="mb-4 text-xs text-red-700">Could not load the factory&apos;s machines. Close this and try again.</p>}
       {camera ? (
         <p className="rounded-md bg-violet-50 p-3 text-xs text-violet-900">
-          A camera has no sensor channels to set. After the claim, switch the Cameras page on for the factory (Pages &amp;
+          A camera has no sensor channels to set. After the claim, switch the Lidar monitoring page on for the factory (Pages &amp;
           branding): its live view, pictures and alerts are there.
         </p>
       ) : (
@@ -594,7 +594,7 @@ export function BoardsPanel() {
                           ? (
                             <Button
                               size="sm" variant="secondary" disabled={broker !== 'ok' || b.factory_id === UNCLAIMED}
-                              title="Its live view (firmware 2.9.5); its pictures and alerts are on the factory's Cameras page"
+                              title="Its live view (firmware 2.9.5); its pictures and alerts are on the factory's Lidar monitoring page"
                               onClick={() => setLiveFor(b)}
                             >
                               Live

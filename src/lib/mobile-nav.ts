@@ -16,6 +16,7 @@ export const BAR_PREFIX = 'bar.';
 /** Names that don't fit a bottom-bar slot (about 12 characters at 390 px). */
 const SHORT_LABEL: Record<string, string> = {
   'status-timeline': 'Timeline',
+  cameras: 'Lidar',   // the page is Lidar monitoring (2026-12-29): too long for the bar
   'shift-reports': 'Reports',
   'sensor-mapping': 'Sensors',
   configuration: 'Config',

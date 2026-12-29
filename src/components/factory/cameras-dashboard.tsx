@@ -1,21 +1,22 @@
 'use client';
 
 import { type QueryClient, useIsFetching, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { Camera as CameraIcon, RefreshCw, Ruler, Settings2, Video } from 'lucide-react';
+import { Camera as CameraIcon, Plus, Radar, RefreshCw, Ruler, Settings2, Video } from 'lucide-react';
 import { useState } from 'react';
 
-import { LiveSheet } from '@/components/cam/live-view';
+import { LiveView } from '@/components/cam/live-view';
+import { AddMonitorSheet } from '@/components/factory/add-monitor';
 import { CameraSettingsSheet } from '@/components/factory/camera-settings';
 import { Button } from '@/components/ui/button';
-import { Card, CardHeader } from '@/components/ui/card';
 import { StatGridSkeleton } from '@/components/ui/page-skeletons';
 import { QuerySuspense } from '@/components/ui/query-suspense';
-import { ListEmpty, ListGroup, SummaryCard, TONE_DOT } from '@/components/ui/simple';
+import { Sheet } from '@/components/ui/sheet';
+import { ListEmpty, ListGroup, SummaryCard, TONE_DOT, type Tone } from '@/components/ui/simple';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
-  EVENT_TONE, cameraEventsQueryKey, cameraTitle, camerasQueryKey, eventWords, measureOf, measurementWords, outlinePoints, pictureKindWord,
-  pictureUrl, summaryWords, type Camera, type CameraEvent,
+  EVENT_TONE, cameraEventsQueryKey, cameraTitle, camerasQueryKey, eventWords, gateOf, laserWord, measureOf, measurementWords, outlinePoints,
+  pictureKindWord, pictureUrl, summaryWords, type Camera, type CameraEvent,
 } from '@/lib/cameras';
 import { useLineName } from '@/lib/factory-refs-context';
 import { formatDateTime } from '@/lib/format';
@@ -27,9 +28,12 @@ import { cn } from '@/lib/utils';
 const REFRESH_MS = 15_000;
 
 /**
- * Cameras: the factory's cameras — the sentence to read first, then each camera with its last picture, its live view
- * and (for admins) a picture now and its settings, then what each saw (a truck) with the pictures. A camera that
- * measures has the thing under it outlined on its last picture, and its size said under it.
+ * Lidar monitoring (called Cameras until 2026-12-29): the factory's lidar monitors, each a camera and a laser in one
+ * box. The sentence to read first, then a row a monitor: where it is and whether it is on. A row opens its monitor in
+ * a pop-up: its live view, its last picture and (for admins) a picture now; its settings are a pop-up of their own.
+ * Then what each saw (a truck) with the pictures. The owner, 2026-12-29: several monitors that can be added, and "no
+ * need to showing full page camera, instead a modal for live monitoring". Adding one is claiming a new board into the
+ * factory, which our super admin does (the staff routes answer at the staff addresses only).
  */
 export function CamerasDashboard({ factoryId }: { factoryId: string }) {
   return (
@@ -41,6 +45,8 @@ export function CamerasDashboard({ factoryId }: { factoryId: string }) {
 
 export function CamerasOverview({ factoryId }: { factoryId: string }) {
   const { t, tn } = useT();
+  const { isSuperAdmin } = useAuth();
+  const [adding, setAdding] = useState(false);
   const refetchInterval = useRefetchInterval(REFRESH_MS);
   const { data, dataUpdatedAt } = useSuspenseQuery({
     queryKey: camerasQueryKey(factoryId),
@@ -56,15 +62,45 @@ export function CamerasOverview({ factoryId }: { factoryId: string }) {
       <SummaryCard
         tone={words.tone}
         badge={words.badge}
-        icon={words.badge === undefined && words.tone !== 'good' ? <CameraIcon className="h-5 w-5" /> : undefined}
+        icon={words.badge === undefined && words.tone !== 'good' ? <Radar className="h-5 w-5" /> : undefined}
         title={words.title}
         subtitle={words.subtitle}
-        action={<RefreshCameras factoryId={factoryId} />}
+        action={
+          <div className="flex gap-2">
+            {isSuperAdmin && (
+              <Button size="sm" onClick={() => setAdding(true)} aria-label={t('Add a lidar monitor')}>
+                <Plus className="h-4 w-4 sm:mr-1.5" />
+                <span className="hidden sm:inline">{t('Add')}</span>
+              </Button>
+            )}
+            <RefreshCameras factoryId={factoryId} />
+          </div>
+        }
       />
-      {data.cameras.map((camera) => <CameraCard key={camera.board_id} factoryId={factoryId} camera={camera} />)}
-      {data.cameras.map((camera) => <CameraEvents key={camera.board_id} factoryId={factoryId} camera={camera} />)}
+      {data.cameras.length > 0 && (
+        <ListGroup title={t('Lidar monitors')} count={data.cameras.length}>
+          {data.cameras.map((camera) => <MonitorRow key={camera.board_id} factoryId={factoryId} camera={camera} />)}
+        </ListGroup>
+      )}
+      {data.cameras.filter(listsWhatItSaw).map((camera) => <CameraEvents key={camera.board_id} factoryId={factoryId} camera={camera} />)}
+      {adding && <AddMonitorSheet factoryId={factoryId} onClose={() => setAdding(false)} />}
     </div>
   );
+}
+
+/**
+ * Does a monitor's list of what it saw (a truck) belong on the page? Not for one above a gate with its alert off: it
+ * measures the trolleys that roll under it, and their blocks are on its machine's page.
+ */
+export function listsWhatItSaw(camera: Pick<Camera, 'measure' | 'view_alert'>): boolean {
+  return camera.view_alert || !gateOf(camera);
+}
+
+/** A row's dot: red with something in front of it, amber when it is off or its camera reports a fault, else green. */
+export function monitorTone(camera: Pick<Camera, 'online' | 'view' | 'camera'>): Tone {
+  if (!camera.online) return 'warn';
+  if (camera.view === 'blocked') return 'bad';
+  return camera.camera && camera.camera !== 'ok' ? 'warn' : 'good';
 }
 
 /**
@@ -89,66 +125,101 @@ export function refreshCameras(qc: QueryClient, factoryId: string) {
   void qc.invalidateQueries({ queryKey: ['camera-events', factoryId] });
 }
 
-/** One camera: where it is and whether it is on, its last picture, Watch live; for admins a picture now and its settings. */
-function CameraCard({ factoryId, camera }: { factoryId: string; camera: Camera }) {
+/** One monitor, a row: where it is and whether it is on. The row opens it (Watch live); for admins, its settings. */
+function MonitorRow({ factoryId, camera }: { factoryId: string; camera: Camera }) {
   const { t, locale } = useT();
   const lineName = useLineName();
   const { canWriteFactory } = useAuth();
   const [editing, setEditing] = useState(false);
   const [watching, setWatching] = useState(false);
-  const snap = useCameraSnap(factoryId, camera);
+  const title = cameraTitle(camera, t);
   const status = camera.online
     ? t('Online')
     : camera.last_beat_at
       ? t('Offline since {time}', { time: formatDateTime(camera.last_beat_at, locale) })
       : t('Never heard from');
+
+  return (
+    <div className="flex items-center gap-2 px-4 py-3.5">
+      <button
+        type="button"
+        onClick={() => setWatching(true)}
+        className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      >
+        <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', TONE_DOT[monitorTone(camera)])} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium text-foreground">{title}</span>
+          <span className="block truncate text-sm text-muted">{lineName(camera.line_id)} · {status}</span>
+        </span>
+      </button>
+      <Button size="sm" variant="secondary" onClick={() => setWatching(true)} aria-label={t('Watch live')}>
+        <Video className="h-4 w-4 sm:mr-1.5" />
+        <span className="hidden sm:inline">{t('Watch live')}</span>
+      </Button>
+      {canWriteFactory && (
+        <Button size="sm" onClick={() => setEditing(true)} aria-label={t('Settings')}>
+          <Settings2 className="h-4 w-4 sm:mr-1.5" />
+          <span className="hidden sm:inline">{t('Settings')}</span>
+        </Button>
+      )}
+      {watching && (
+        <Sheet title={title} size="lg" onClose={() => setWatching(false)}>
+          <MonitorPanel factoryId={factoryId} camera={camera} />
+        </Sheet>
+      )}
+      {editing && <CameraSettingsSheet factoryId={factoryId} camera={camera} onClose={() => setEditing(false)} />}
+    </div>
+  );
+}
+
+/**
+ * A monitor, in its pop-up: what is wrong with it now, its live view (it streams only while this is open), then its
+ * last picture with what its laser read and, for admins, a picture now. Off: why there is no live view, and the last
+ * picture it sent.
+ */
+export function MonitorPanel({ factoryId, camera }: { factoryId: string; camera: Camera }) {
+  const { t, locale } = useT();
+  const { canWriteFactory } = useAuth();
+  const snap = useCameraSnap(factoryId, camera);
   const trouble = camera.online && camera.camera && camera.camera !== 'ok' ? camera.camera : null;
 
   return (
-    <Card>
-      <CardHeader
-        title={cameraTitle(camera, t)}
-        description={`${lineName(camera.line_id)} · ${status}`}
-        action={
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="secondary" disabled={!camera.online} onClick={() => setWatching(true)}>
-              <Video className="mr-1.5 h-4 w-4" />
-              {t('Watch live')}
-            </Button>
-            {canWriteFactory && (
-              <>
-                <Button size="sm" variant="secondary" disabled={!camera.online || snap.pending || snap.waiting} onClick={snap.take}>
-                  <CameraIcon className="mr-1.5 h-4 w-4" />
-                  {snap.waiting ? t('Taking a picture…') : t('Take a picture')}
-                </Button>
-                <Button size="sm" onClick={() => setEditing(true)}>
-                  <Settings2 className="mr-1.5 h-4 w-4" />
-                  {t('Settings')}
-                </Button>
-              </>
-            )}
-          </div>
-        }
-      />
+    <div className="space-y-4">
       {camera.online && camera.view === 'blocked' && (
-        <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{t('Something is in front of the camera right now.')}</p>
+        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{t('Something is in front of the camera right now.')}</p>
       )}
       {trouble && (
-        <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
           {t('The camera module reports a fault: {word}. Check that the camera ribbon is seated.', { word: trouble })}
         </p>
       )}
-      {snap.error && <p className="mb-3 text-sm text-red-600">{snap.error.message}</p>}
-      <LastPicture factoryId={factoryId} camera={camera} />
-      <Measured camera={camera} />
-      {!camera.view_alert && canWriteFactory && (
-        <p className="mt-2 text-xs text-muted">{t('Its alert is switched off: what it sees is only listed below.')}</p>
+      {camera.online ? (
+        <LiveView scope={{ factoryId }} boardId={camera.board_id} />
+      ) : (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          {camera.last_beat_at
+            ? t('It is off since {time}: no live view until it is back. Check its power and WiFi.', { time: formatDateTime(camera.last_beat_at, locale) })
+            : t('It has never been heard from: no live view yet. Check its power and WiFi.')}
+        </p>
       )}
-      {editing && <CameraSettingsSheet factoryId={factoryId} camera={camera} onClose={() => setEditing(false)} />}
-      {watching && (
-        <LiveSheet scope={{ factoryId }} boardId={camera.board_id} title={cameraTitle(camera, t)} onClose={() => setWatching(false)} />
-      )}
-    </Card>
+      <div className="space-y-2 border-t border-gray-200 pt-4">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm font-medium text-foreground">{t('Last picture')}</p>
+          {canWriteFactory && (
+            <Button size="sm" variant="secondary" disabled={!camera.online || snap.pending || snap.waiting} onClick={snap.take}>
+              <CameraIcon className="mr-1.5 h-4 w-4" />
+              {snap.waiting ? t('Taking a picture…') : t('Take a picture')}
+            </Button>
+          )}
+        </div>
+        {snap.error && <p className="text-sm text-red-600">{snap.error.message}</p>}
+        <LastPicture factoryId={factoryId} camera={camera} />
+        <Measured camera={camera} />
+        {!camera.view_alert && canWriteFactory && !gateOf(camera) && (
+          <p className="text-xs text-muted">{t('Its alert is switched off: what it sees is only listed below.')}</p>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -160,7 +231,7 @@ function CameraCard({ factoryId, camera }: { factoryId: string; camera: Camera }
 export function LastPicture({ factoryId, camera }: { factoryId: string; camera: Camera }) {
   const { t, locale } = useT();
   const picture = camera.last_picture;
-  const measuring = measureOf(camera).on;
+  const measuring = measureOf(camera).on && !gateOf(camera);   // above a gate no single picture is measured: no outline, no cross
   const measured = measuring && camera.last_measurement?.picture_id === picture?.id ? camera.last_measurement ?? null : null;
   const outline = outlinePoints(measured);
   const [w, h] = [measured?.width ?? picture?.width ?? 640, measured?.height ?? picture?.height ?? 480];
@@ -202,6 +273,7 @@ export function LastPicture({ factoryId, camera }: { factoryId: string; camera: 
       </div>
       <figcaption className="mt-1 text-xs text-muted">
         {pictureKindWord(picture, t)} · {formatDateTime(picture.taken_at, locale)}
+        {!gateOf(camera) && laserWord(picture, t) ? ` · ${laserWord(picture, t)}` : ''}
       </figcaption>
     </figure>
   );

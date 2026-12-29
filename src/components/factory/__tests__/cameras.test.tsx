@@ -1,22 +1,25 @@
 /**
- * The Cameras page rendered with sample data (server render): the sentence, each camera with its last picture, Watch
- * live for everyone, a picture now and its settings for admins, something in front of it now, what it saw with the
- * pictures; the settings pop-up; the empty states; Hindi.
+ * The Lidar monitoring page (called Cameras until 2026-12-29) rendered with sample data (server render): the sentence,
+ * a row a monitor with Watch live for everyone and its settings for admins, what it saw with the pictures; the
+ * monitor's pop-up (its live view, its last picture, a picture now); adding one; the settings pop-up with a monitor
+ * above a gate; the empty states; Hindi.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { AdminBoard } from '@/lib/board-status';
 import { cameraEventsQueryKey, camerasQueryKey, type Camera, type CameraEvent, type CamerasResponse } from '@/lib/cameras';
 import { FactoryRefsProvider } from '@/lib/factory-refs-context';
 import { LocaleProvider } from '@/lib/i18n/context';
 import { hi } from '@/lib/i18n/messages/hi';
 
-const auth = { canWriteFactory: true, isInternalStaff: false };
+const auth = { canWriteFactory: true, isInternalStaff: false, isSuperAdmin: false };
 vi.mock('@/lib/auth-context', () => ({ useAuth: () => auth }));
 
-const { CamerasOverview, refreshCameras } = await import('@/components/factory/cameras-dashboard');
+const { CamerasOverview, MonitorPanel, listsWhatItSaw, monitorTone, refreshCameras } = await import('@/components/factory/cameras-dashboard');
+const { AddMonitorForm, ON_AIR_MS, newMonitors, onAir, pickedMonitor } = await import('@/components/factory/add-monitor');
 const { CameraSettingsForm, ScaleForm, WhiteForm, WHITE_REFRESH_MS } = await import('@/components/factory/camera-settings');
 
 const F = 'mill-01';
@@ -55,15 +58,40 @@ const seed = (cameras: Camera[] = [camera]) => (c: QueryClient) => {
   c.setQueryData(cameraEventsQueryKey(F, CAM), { events });
 };
 
-describe('the Cameras page', () => {
-  it('the sentence, the camera by its machine and line, its last picture, Watch live, a picture now and its settings', () => {
+describe('the Lidar monitoring page', () => {
+  it('the sentence, then a row a monitor: by its machine and line, Watch live and its settings; no picture on the page itself', () => {
     const html = render(<CamerasOverview factoryId={F} />, seed());
-    for (const text of ['The camera is on', 'Camera at Loom 3', 'Press shop · Online', 'Watch live', 'Take a picture', 'Settings',
-      `/api/v1/factories/${F}/cameras/${CAM}/pictures/42`, 'Routine picture', 'What it saw · Camera at Loom 3']) {
+    for (const text of ['The lidar monitor is on', 'Lidar monitor at Loom 3', 'Press shop · Online', 'Watch live', 'Settings',
+      'What it saw · Lidar monitor at Loom 3']) {
       expect(html).toContain(text);
     }
+    expect(html).toMatch(/Lidar monitors<span[^>]*> · 1<\/span>/);
     expect(html).not.toMatch(/[Bb]ottle/);
+    expect(html).not.toMatch(/Camera at|Cameras/);   // the owner, 2026-12-29: the name is Lidar monitoring
+    // the owner: "no need to showing full page camera, instead a modal for live monitoring"
+    expect(html).not.toContain(`/cameras/${CAM}/pictures/42`);
+    expect(html).not.toContain('Take a picture');
     expect(html).toContain('Alert pictures are kept 3 months');
+  });
+
+  it('several monitors: a row each, in the server\'s order, counted', () => {
+    const second: Camera = { ...camera, board_id: 'cam-d4e5f6', machine_id: 'm2', machine_name: 'Loom 10', online: false };
+    const html = render(<CamerasOverview factoryId={F} />, seed([camera, second]));
+    expect(html).toMatch(/Lidar monitors<span[^>]*> · 2<\/span>/);
+    const rows = html.slice(html.indexOf('Lidar monitors<'));   // the sentence above names the one that is off
+    expect(rows.indexOf('Lidar monitor at Loom 3')).toBeLessThan(rows.indexOf('Lidar monitor at Loom 10'));
+    expect(rows.indexOf('Lidar monitor at Loom 3')).toBeGreaterThan(0);
+    expect(html).toContain('1 lidar monitor is offline');
+    expect(html.match(/aria-label="Watch live"/g)).toHaveLength(2);
+  });
+
+  it('a row\'s dot: green when all is well, amber when it is off or its camera reports a fault, red with something in front of it', () => {
+    expect(monitorTone(camera)).toBe('good');
+    expect(monitorTone({ ...camera, online: false })).toBe('warn');
+    expect(monitorTone({ ...camera, online: false, view: 'blocked' })).toBe('warn');   // off: what it last said is old
+    expect(monitorTone({ ...camera, view: 'blocked' })).toBe('bad');
+    expect(monitorTone({ ...camera, camera: 'init failed' })).toBe('warn');
+    expect(monitorTone({ ...camera, camera: null })).toBe('good');
   });
 
   it('what it saw: a truck the model found, and a hand from before 2026-12-24 (still listed), with their pictures; firmware 2.9.6\'s something in front of it, clear again', () => {
@@ -78,46 +106,60 @@ describe('the Cameras page', () => {
     expect(html).toContain(`/cameras/${CAM}/pictures/41`);
   });
 
-  it('a worker watches live but asks for no picture and changes nothing', () => {
+  it('a monitor above a gate with its alert off lists no trucks: its blocks are on its machine\'s page; with the alert on, or not above a gate, it does', () => {
+    const gate = { on: true, thing: 'stone' as const, distance_mm: null, mount_mm: 4900, lens: 0.835, calibrated_at: null, gate: { line: 0.5, wall: 'right' as const } };
+    expect(listsWhatItSaw({ measure: gate, view_alert: false })).toBe(false);
+    expect(listsWhatItSaw({ measure: gate, view_alert: true })).toBe(true);
+    expect(listsWhatItSaw({ measure: { ...gate, gate: null }, view_alert: false })).toBe(true);
+    expect(listsWhatItSaw({ measure: { ...gate, on: false }, view_alert: false })).toBe(true);   // not measuring: the gate setting does nothing
+    expect(listsWhatItSaw({ view_alert: false })).toBe(true);
+    const html = render(<CamerasOverview factoryId={F} />, seed([{ ...camera, measure: gate, view_alert: false }]));
+    expect(html).toContain('Lidar monitor at Loom 3');
+    expect(html).not.toContain('What it saw');
+  });
+
+  it('a worker watches live but changes nothing', () => {
     auth.canWriteFactory = false;
     try {
       const html = render(<CamerasOverview factoryId={F} />, seed());
       expect(html).toContain('Watch live');
-      expect(html).not.toContain('Take a picture');
       expect(html).not.toContain('>Settings<');
+      expect(html).not.toContain('aria-label="Settings"');
     } finally {
       auth.canWriteFactory = true;
     }
   });
 
-  it('something in front of it now: said at the top and on the camera; its alert switched off: said too', () => {
+  it('something in front of it now: said at the top', () => {
     const html = render(<CamerasOverview factoryId={F} />, seed([{ ...camera, view: 'blocked', view_alert: false }]));
-    expect(html).toContain('Something is in front of 1 camera');
-    expect(html).toContain('Camera at Loom 3: check that nobody is blocking it.');
-    expect(html).toContain('Something is in front of the camera right now.');
-    expect(html).toContain('Its alert is switched off: what it sees is only listed below.');
+    expect(html).toContain('Something is in front of 1 lidar monitor');
+    expect(html).toContain('Lidar monitor at Loom 3: check that nobody is blocking it.');
   });
 
-  it('no camera yet; an offline camera with no picture; a camera module fault', () => {
-    expect(render(<CamerasOverview factoryId={F} />, seed([]))).toContain('No camera yet');
+  it('no monitor yet: said, with no list; an offline one, by its own id', () => {
+    const none = render(<CamerasOverview factoryId={F} />, seed([]));
+    expect(none).toContain('No lidar monitor yet');
+    expect(none).toContain('Once a lidar monitor is added to this factory, it shows here.');
+    expect(none).not.toContain('Lidar monitors<');
     const off = render(<CamerasOverview factoryId={F} />, seed([{ ...camera, online: false, last_picture: null, machine_name: null }]));
-    expect(off).toContain('1 camera is offline');
-    expect(off).toContain(`Camera ${CAM}: check its power and WiFi.`);
-    expect(off).toContain('No picture yet.');
-    expect(render(<CamerasOverview factoryId={F} />, seed([{ ...camera, camera: 'init failed' }]))).toContain('The camera module reports a fault: init failed.');
+    expect(off).toContain('1 lidar monitor is offline');
+    expect(off).toContain(`Lidar monitor ${CAM}: check its power and WiFi.`);
+    expect(off).toMatch(/Press shop · Offline since /);
   });
 
   it('in Hindi', () => {
     const html = render(<CamerasOverview factoryId={F} />, seed(), hi);
     expect(html).toContain(hi['Watch live']);
-    expect(html).toContain(hi['The camera is on']);
+    expect(html).toContain(hi['The lidar monitor is on']);
+    expect(html).toContain(hi['Lidar monitors']);
+    expect(html).toContain(hi['Lidar monitor at {machine}'].replace('{machine}', 'Loom 3'));
     expect(html).toContain(`aria-label="${hi.Refresh}"`);
   });
 
-  it('a Refresh button beside the sentence (the page has no date bar, so no countdown); it fetches this factory\'s cameras and what each saw again', () => {
+  it('a Refresh button beside the sentence (the page has no date bar, so no countdown); it fetches this factory\'s monitors and what each saw again', () => {
     const html = render(<CamerasOverview factoryId={F} />, seed());
     expect(html).toMatch(/<button[^>]*aria-label="Refresh"[^>]*>/);
-    expect(html.indexOf('aria-label="Refresh"')).toBeLessThan(html.indexOf('Camera at Loom 3'));   // at the top
+    expect(html.indexOf('aria-label="Refresh"')).toBeLessThan(html.indexOf('Lidar monitor at Loom 3'));   // at the top
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
     seed()(client);
     client.setQueryData(camerasQueryKey('other-mill'), { cameras: [] });
@@ -125,6 +167,142 @@ describe('the Cameras page', () => {
     expect(client.getQueryState(camerasQueryKey(F))?.isInvalidated).toBe(true);
     expect(client.getQueryState(cameraEventsQueryKey(F, CAM))?.isInvalidated).toBe(true);
     expect(client.getQueryState(camerasQueryKey('other-mill'))?.isInvalidated).toBe(false);
+  });
+});
+
+describe('a lidar monitor\'s pop-up (live monitoring)', () => {
+  const liveSeed = (c: QueryClient) => {
+    c.setQueryData(['live-start', F, CAM, 0], { stream: 'https://api.example/live/abc', session_s: 300 });
+    c.setQueryData(['live-status', F, CAM], { fps: 2 });
+  };
+
+  it('on: its live view, then its last picture with what kind it is, and a picture now', () => {
+    const html = render(<MonitorPanel factoryId={F} camera={camera} />, liveSeed);
+    expect(html).toContain('src="https://api.example/live/abc"');
+    expect(html).toContain('Live · 2 a second');
+    expect(html).toContain('Last picture');
+    expect(html).toContain(`/api/v1/factories/${F}/cameras/${CAM}/pictures/42`);
+    expect(html).toContain('Routine picture');
+    expect(html).toContain('Take a picture');
+    expect(html.indexOf('Live · 2 a second')).toBeLessThan(html.indexOf('Last picture'));   // live first
+  });
+
+  it('off: no live view is started; why, and the last picture it sent; a picture cannot be asked for', () => {
+    const html = render(<MonitorPanel factoryId={F} camera={{ ...camera, online: false }} />, liveSeed);
+    expect(html).not.toContain('https://api.example/live/abc');
+    expect(html).toMatch(/It is off since .*: no live view until it is back\. Check its power and WiFi\./);
+    expect(html).toContain(`/cameras/${CAM}/pictures/42`);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*Take a picture<\/button>/);
+    const never = render(<MonitorPanel factoryId={F} camera={{ ...camera, online: false, last_beat_at: null, last_picture: null }} />, liveSeed);
+    expect(never).toContain('It has never been heard from: no live view yet. Check its power and WiFi.');
+    expect(never).toContain('No picture yet.');
+  });
+
+  it('something in front of it now, a camera module fault, its alert switched off: each said', () => {
+    const html = render(<MonitorPanel factoryId={F} camera={{ ...camera, view: 'blocked', view_alert: false, camera: 'init failed' }} />, liveSeed);
+    expect(html).toContain('Something is in front of the camera right now.');
+    expect(html).toContain('The camera module reports a fault: init failed.');
+    expect(html).toContain('Its alert is switched off: what it sees is only listed below.');
+  });
+
+  it('a worker watches and sees the last picture, but asks for none', () => {
+    auth.canWriteFactory = false;
+    try {
+      const html = render(<MonitorPanel factoryId={F} camera={{ ...camera, view_alert: false }} />, liveSeed);
+      expect(html).toContain('Live · 2 a second');
+      expect(html).toContain(`/cameras/${CAM}/pictures/42`);
+      expect(html).not.toContain('Take a picture');
+      expect(html).not.toContain('Its alert is switched off');
+    } finally {
+      auth.canWriteFactory = true;
+    }
+  });
+
+  it('what the laser read with the last picture stands under it, in inches; no reading: nothing said', () => {
+    const read = render(<MonitorPanel factoryId={F} camera={{ ...camera, last_picture: { ...camera.last_picture!, distance_mm: 3637 } }} />, liveSeed);
+    expect(read).toContain('Routine picture');
+    expect(read).toContain('The laser read 143.2 in');
+    expect(render(<MonitorPanel factoryId={F} camera={camera} />, liveSeed)).not.toContain('The laser read');
+    expect(render(<MonitorPanel factoryId={F} camera={{ ...camera, last_picture: { ...camera.last_picture!, distance_mm: null } }} />, liveSeed)).not.toContain('The laser read');
+  });
+
+  it('above a gate: no outline or cross on the picture, and one sentence says what it does, with the laser\'s reading', () => {
+    const gate = { on: true, thing: 'stone' as const, distance_mm: null, mount_mm: 4900, lens: 0.835, calibrated_at: '2026-12-24T07:00:00.000Z', gate: { line: 0.5, wall: 'right' as const } };
+    const html = render(<MonitorPanel factoryId={F} camera={{ ...camera, measure: gate, view_alert: false, last_picture: { ...camera.last_picture!, distance_mm: 4900 } }} />, liveSeed);
+    expect(html).toContain('Each trolley that rolls under it is counted and measured. Its blocks are on its machine&#x27;s page.');
+    expect(html.match(/The laser read 192\.9 in/g)).toHaveLength(1);   // once, under the sentence
+    expect(html).not.toContain('viewBox="0 0 640 480"');
+    expect(html).not.toContain('has not been measured');
+    expect(html).not.toContain('Its alert is switched off');   // nothing is listed below for it
+  });
+});
+
+describe('adding a lidar monitor (our super admin)', () => {
+  const board = (over: Partial<AdminBoard>): AdminBoard => ({
+    board_id: 'cam-111111', factory_id: 'unclaimed', line_id: 'line-1', onboarded_at: null, kind: 'cam', last_beat_at: null, beat: null,
+    settings: null, cfg_version: null, settings_sent_at: null, ...over,
+  } as AdminBoard);
+  const boards = [
+    board({ board_id: 'cam-111111', last_beat_at: '2026-12-29T10:00:00.000Z' }),
+    board({ board_id: 'cam-222222', last_beat_at: '2026-12-29T11:00:00.000Z' }),
+    board({ board_id: 'cam-333333', factory_id: 'mill-02' }),                              // somebody's already
+    board({ board_id: 'revb-444444', kind: 'board' }),                                     // a new board, but no camera
+    board({ board_id: 'revb-555555', kind: undefined, beat: { hw: 'cam' } as never }),     // says it is one in its heartbeats
+  ];
+  const seedBoards = (list: AdminBoard[]) => (c: QueryClient) => c.setQueryData(['admin-boards'], { broker: 'ok', logins: null, boards: list });
+
+  it('the Add button is our super admin\'s alone', () => {
+    expect(render(<CamerasOverview factoryId={F} />, seed())).not.toContain('Add a lidar monitor');
+    auth.isSuperAdmin = true;
+    try {
+      const html = render(<CamerasOverview factoryId={F} />, seed());
+      expect(html).toMatch(/<button[^>]*aria-label="Add a lidar monitor"[^>]*>/);
+      expect(render(<CamerasOverview factoryId={F} />, seed([]))).toContain('aria-label="Add a lidar monitor"');   // the first one too
+    } finally {
+      auth.isSuperAdmin = false;
+    }
+  });
+
+  it('the new monitors waiting: camera boards in no factory yet, the one heard from last first', () => {
+    expect(newMonitors(boards).map((b) => b.board_id)).toEqual(['cam-222222', 'cam-111111', 'revb-555555']);
+    expect(newMonitors([])).toEqual([]);
+  });
+
+  it('which one is added: the one picked while it still waits; the only one there is; else none', () => {
+    const waiting = newMonitors(boards);
+    expect(pickedMonitor(waiting, 'cam-111111')).toBe('cam-111111');
+    expect(pickedMonitor(waiting, 'cam-999999')).toBe('');      // picked, then claimed by somebody else
+    expect(pickedMonitor(waiting, '')).toBe('');                 // several: none until one is picked
+    expect(pickedMonitor(waiting.slice(0, 1), '')).toBe('cam-222222');
+    expect(pickedMonitor([], 'cam-111111')).toBe('');
+  });
+
+  it('on air: heard from within three minutes of when the list was fetched; never heard from: not', () => {
+    const at = Date.parse('2026-12-29T11:00:00.000Z');
+    expect(onAir({ last_beat_at: '2026-12-29T10:58:00.000Z' }, at)).toBe(true);
+    expect(onAir({ last_beat_at: new Date(at - ON_AIR_MS).toISOString() }, at)).toBe(false);
+    expect(onAir({ last_beat_at: null }, at)).toBe(false);
+    const html = render(<AddMonitorForm factoryId={F} onClose={() => {}} />, seedBoards([board({ last_beat_at: new Date().toISOString() }), board({ board_id: 'cam-777777' })]));
+    expect(html).toContain('Online');
+    expect(html).toContain('Never heard from');
+  });
+
+  it('the form lists them to pick from; Add waits until one is picked', () => {
+    const html = render(<AddMonitorForm factoryId={F} onClose={() => {}} />, seedBoards(boards));
+    expect(html).toContain('Switch the new lidar monitor on and let it join the WiFi');
+    for (const id of ['cam-111111', 'cam-222222', 'revb-555555']) expect(html).toContain(id);
+    expect(html).not.toContain('cam-333333');
+    expect(html).not.toContain('revb-444444');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Add<\/button>/);
+  });
+
+  it('one waiting: picked already, Add ready; none waiting: said', () => {
+    const one = render(<AddMonitorForm factoryId={F} onClose={() => {}} />, seedBoards(boards.slice(0, 1)));
+    expect(one).toMatch(/<input type="radio" name="new-monitor" checked=""\/>/);
+    expect(one).not.toMatch(/<button[^>]*disabled=""[^>]*>Add<\/button>/);
+    const none = render(<AddMonitorForm factoryId={F} onClose={() => {}} />, seedBoards(boards.slice(2, 4)));
+    expect(none).toContain('No new lidar monitor is waiting. This looks again every few seconds.');
+    expect(none).toMatch(/<button[^>]*disabled=""[^>]*>Add<\/button>/);
   });
 });
 
@@ -161,7 +339,7 @@ describe('a camera that measures what lies under it', () => {
   const measuring: Camera = { ...camera, measure, last_picture: picture, last_measurement: box };
 
   it('the thing outlined on its last picture, in the picture\'s own pixels, and its size under it, large', () => {
-    const html = render(<CamerasOverview factoryId={F} />, seed([measuring]));
+    const html = render(<MonitorPanel factoryId={F} camera={measuring} />, undefined);
     expect(html).toContain('viewBox="0 0 640 480"');
     expect(html).toContain('<polygon points="28,54.5 571.1,27.2 571,412.6 56.5,432.7"');
     expect(html).toContain('aria-label="The outline of what was measured"');
@@ -171,7 +349,7 @@ describe('a camera that measures what lies under it', () => {
   });
 
   it('a camera that does not measure: no outline, no cross, no size line', () => {
-    const html = render(<CamerasOverview factoryId={F} />, seed());
+    const html = render(<MonitorPanel factoryId={F} camera={camera} />);
     expect(html).not.toContain('<svg viewBox="0 0 640 480"');
     expect(html).not.toContain('<polygon');
     expect(html).not.toMatch(/Length × width|Not measured|has not been measured/);
@@ -179,14 +357,14 @@ describe('a camera that measures what lies under it', () => {
 
   it('a picture with no outline: a cross at the middle (where the thing must lie), no shape, and why in a sentence', () => {
     const cut = { ...box, corners: null, length_px: null, width_px: null, length_mm: null, width_mm: null, problem: 'not_in_view' };
-    const html = render(<CamerasOverview factoryId={F} />, seed([{ ...measuring, last_measurement: cut }]));
+    const html = render(<MonitorPanel factoryId={F} camera={{ ...measuring, last_measurement: cut }} />, undefined);
     expect(html).toContain('aria-label="The middle of the picture"');
     expect(html).not.toContain('<polygon');
     expect(html).toContain('Not measured: it is not wholly in the picture. All four sides must be inside it.');
   });
 
   it('a newer picture not measured yet: the older picture\'s outline is not drawn on it, and it says so', () => {
-    const html = render(<CamerasOverview factoryId={F} />, seed([{ ...measuring, last_picture: { ...picture, id: 681 } }]));
+    const html = render(<MonitorPanel factoryId={F} camera={{ ...measuring, last_picture: { ...picture, id: 681 } }} />, undefined);
     expect(html).not.toContain('<polygon');
     expect(html).toContain('This picture has not been measured yet.');
     expect(html).not.toContain('7.3 × 5.3');
@@ -194,7 +372,7 @@ describe('a camera that measures what lies under it', () => {
 
   it('a small copy sent ahead (a camera with large pictures): shown at once, said to be one, the older outline not drawn on it', () => {
     const small = { ...picture, id: 690, width: 800, height: 600, preview: true };
-    const html = render(<CamerasOverview factoryId={F} />, seed([{ ...measuring, last_picture: small }]));
+    const html = render(<MonitorPanel factoryId={F} camera={{ ...measuring, last_picture: small }} />, undefined);
     expect(html).toContain(`/cameras/${CAM}/pictures/690`);
     expect(html).toContain('Small copy: the full-size picture is on its way');
     expect(html).toContain('It is measured when the full-size picture arrives, in a few seconds.');
@@ -203,7 +381,7 @@ describe('a camera that measures what lies under it', () => {
   });
 
   it('an outline with no scale yet: drawn, and what is still to set', () => {
-    const html = render(<CamerasOverview factoryId={F} />, seed([{ ...measuring, last_measurement: { ...box, length_mm: null, width_mm: null } }]));
+    const html = render(<MonitorPanel factoryId={F} camera={{ ...measuring, last_measurement: { ...box, length_mm: null, width_mm: null } }} />, undefined);
     expect(html).toContain('<polygon');
     expect(html).toContain('Outline found. Set the scale once in Settings, from one thing whose length you know, to get its size.');
   });
@@ -211,7 +389,7 @@ describe('a camera that measures what lies under it', () => {
   it('a worker sees the outline and the size too', () => {
     auth.canWriteFactory = false;
     try {
-      const html = render(<CamerasOverview factoryId={F} />, seed([measuring]));
+      const html = render(<MonitorPanel factoryId={F} camera={measuring} />, undefined);
       expect(html).toContain('7.3 × 5.3 in');
       expect(html).toContain('<polygon');
     } finally {
@@ -220,7 +398,7 @@ describe('a camera that measures what lies under it', () => {
   });
 
   it('in Hindi: the words under the picture', () => {
-    const html = render(<CamerasOverview factoryId={F} />, seed([measuring]), hi);
+    const html = render(<MonitorPanel factoryId={F} camera={measuring} />, undefined, hi);
     expect(html).toContain('7.3 × 5.3 इंच');
     expect(html).toContain(hi['Length × width']);
     expect(html).toContain(hi['Distance {distance}, as typed in Settings'].replace('{distance}', '5.9 इंच'));
@@ -253,6 +431,64 @@ describe('a camera that measures what lies under it', () => {
     expect(notReady).toContain('First save the distance, put a thing whose length you know under the middle, and take a picture: its outline must show on the picture.');
     expect(notReady).toMatch(/<input[^>]*disabled=""/);
     expect(notReady).toMatch(/<button[^>]*disabled=""[^>]*>Set the scale<\/button>/);
+  });
+});
+
+describe('a monitor above a gate, in its settings (2026-12-29)', () => {
+  const measure = { on: true, thing: 'stone' as const, distance_mm: null, mount_mm: null, lens: 0.835, calibrated_at: '2026-12-24T07:00:00.000Z', gate: null };
+  const gate = { ...measure, mount_mm: 4900, gate: { line: 0.5, wall: 'left' as const } };
+  const photo = { ...camera.last_picture!, distance_mm: 4877 };
+
+  it('not measuring: nothing about a gate to fill', () => {
+    const html = render(<CameraSettingsForm factoryId={F} camera={camera} onClose={() => {}} />);
+    expect(html).not.toContain('It hangs above a gate');
+  });
+
+  it('measuring, not above a gate: the switch is there, off; no wall to choose; the height field keeps its words', () => {
+    const html = render(<CameraSettingsForm factoryId={F} camera={{ ...camera, measure }} onClose={() => {}} />);
+    expect(html).toContain('It hangs above a gate');
+    expect(html).toContain('On the wall above a gate, looking straight down, with the trolley rolling under it.');
+    expect(html).not.toContain('Where the wall is');
+    expect(html).toContain('Height of the camera above what the thing stands on (inches)');
+    expect(html).not.toContain('The laser&#x27;s reading of the empty trolley bed (inches)');
+    expect(html).toContain('Optional: with it, the height of the thing is given too.');
+  });
+
+  it('above a gate: switched on, the wall\'s side as kept, and the laser\'s reading of the empty trolley bed in inches', () => {
+    const html = render(<CameraSettingsForm factoryId={F} camera={{ ...camera, measure: gate }} onClose={() => {}} />);
+    expect(html).toMatch(/<input type="checkbox" class="mt-1" checked=""\/><span><span class="font-medium">It hangs above a gate/);
+    expect(html).toContain('Where the wall is');
+    expect(html).toMatch(/<option value="left" selected="">On the left of the picture<\/option>/);
+    expect(html).toContain('On the right of the picture');
+    expect(html).toContain('The laser&#x27;s reading of the empty trolley bed (inches)');
+    expect(html).not.toContain('Height of the camera above what the thing stands on (inches)');
+    expect(html).toMatch(/<input[^>]*value="192\.9"/);
+    expect(html).toContain('Roll an empty trolley under it, take a picture, and use what the laser read. The height of each block comes from it.');
+    expect(html).not.toContain('Use the last picture');   // the last picture came with no reading
+  });
+
+  it('the last picture came with a laser reading: one tap takes it; already the same: nothing to take', () => {
+    const html = render(<CameraSettingsForm factoryId={F} camera={{ ...camera, measure: gate, last_picture: photo }} onClose={() => {}} />);
+    expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*>Use the last picture&#x27;s reading: 192\.0 in<\/button>/);
+    const same = render(<CameraSettingsForm factoryId={F} camera={{ ...camera, measure: gate, last_picture: { ...photo, distance_mm: 4900 } }} onClose={() => {}} />);
+    expect(same).toMatch(/<button[^>]*disabled=""[^>]*>Use the last picture&#x27;s reading: 192\.9 in<\/button>/);
+  });
+
+  it('the scale above a gate: when it was set and how to set it again; not set: no trolley can be measured, said in amber', () => {
+    const set = render(<ScaleForm factoryId={F} camera={{ ...camera, measure: gate }} />);
+    expect(set).toMatch(/Set on .*24 Dec.* Set it again if the camera or its lens is changed\./);
+    expect(set).toContain('To set it: switch &quot;It hangs above a gate&quot; off and save, set the scale from one thing whose length you know, then switch it on again.');
+    expect(set).not.toContain('Longer side of what lies under it now (inches)');   // no single picture is outlined above a gate
+    expect(set).not.toContain('Set the scale</button>');
+    const never = render(<ScaleForm factoryId={F} camera={{ ...camera, measure: { ...gate, lens: null, calibrated_at: null } }} />);
+    expect(never).toMatch(/class="text-xs text-amber-700">Not set yet: no trolley can be measured until it is\./);
+  });
+
+  it('in Hindi', () => {
+    const html = render(<CameraSettingsForm factoryId={F} camera={{ ...camera, measure: gate }} onClose={() => {}} />, undefined, hi);
+    expect(html).toContain(hi['It hangs above a gate']);
+    expect(html).toContain(hi['Where the wall is']);
+    expect(html).toContain(hi['On the left of the picture']);
   });
 });
 

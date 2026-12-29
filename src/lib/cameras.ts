@@ -1,5 +1,6 @@
 /**
- * A factory's cameras (the Cameras page; query-api src/cam-routes.js; firmware target "cam"): each one's last picture,
+ * A factory's lidar monitors (the Lidar monitoring page, called Cameras until 2026-12-29: a camera and a laser in one
+ * box; query-api src/cam-routes.js; firmware target "cam"): each one's last picture,
  * its live view (lib/live.ts), and what it saw with the pictures. Since firmware 2.9.8 a camera is a gate camera: it
  * sends a picture of whatever moves in front of it, and a pretrained AI model on the server tells a truck in it
  * (query-api src/vision), which alerts the factory's admins unless switched off for that camera. It told a hand too
@@ -58,11 +59,23 @@ export interface CamPicture {
    * page a second after it was taken, and its full-size picture replaces it about ten seconds later.
    */
   preview?: boolean;
+  /** Its laser's reading with this picture, in millimetres (a server from before 2026-12-29 sends none); null: it has no laser, or read nothing. */
+  distance_mm?: number | null;
 }
 
 /** What a camera measures: anything that stands out from its surroundings, or a stone of one material. */
 export type MeasuredThing = 'any' | 'stone';
 export const MEASURED_THINGS: readonly MeasuredThing[] = ['any', 'stone'];
+
+/** The side of the picture the wall is on, for a monitor that hangs on the wall above a gate. */
+export type GateWall = 'right' | 'left';
+export const GATE_WALLS: readonly GateWall[] = ['right', 'left'];
+
+/** A monitor above a gate: the column under its lens (a share of the picture's width) and the wall's side. */
+export interface CamGate {
+  line: number;
+  wall: GateWall;
+}
 
 /** A camera's measuring settings, as the server keeps them (never sent to the camera). */
 export interface CamMeasure {
@@ -70,8 +83,14 @@ export interface CamMeasure {
   thing: MeasuredThing;
   /** From the lens to the top of the thing, typed in (a camera with a laser sends its own with each picture). */
   distance_mm: number | null;
-  /** The camera's height above what the thing stands on: gives the thing's height. */
+  /** The camera's height above what the thing stands on: gives the thing's height. Above a gate: its laser's reading of the empty trolley bed. */
   mount_mm: number | null;
+  /**
+   * Set for a monitor that hangs on the wall above a gate and looks straight down (a server from before 2026-12-29
+   * sends none): the wall hides half of each picture, so a trolley's pictures are joined into one long picture and
+   * its blocks counted and measured on that. They show on its machine's page.
+   */
+  gate?: CamGate | null;
   /** The lens constant (a share of the picture's width), set by calibration; null until then. */
   lens: number | null;
   calibrated_at: string | null;
@@ -155,7 +174,10 @@ export interface CamSettingsBody {
   cam: Pick<CamSettings, 'flip' | 'mirror' | 'pic_every_s' | 'exposure' | 'gain'>;
   machine_id: string | null;
   view_alert: boolean;
-  measure?: Pick<CamMeasure, 'on' | 'thing' | 'distance_mm' | 'mount_mm'>;
+  measure?: Pick<CamMeasure, 'on' | 'thing' | 'distance_mm' | 'mount_mm'> & {
+    /** Left out: kept as it is. Null: not above a gate. The wall's side alone: the server keeps the line under the lens. */
+    gate?: { wall: GateWall } | null;
+  };
 }
 
 export const camerasQueryKey = (factoryId: string) => ['cameras', factoryId] as const;
@@ -167,7 +189,7 @@ export function pictureUrl(factoryId: string, boardId: string, pictureId: number
 }
 
 export function cameraTitle(c: Pick<Camera, 'board_id' | 'machine_name'>, t: Translate): string {
-  return c.machine_name ? t('Camera at {machine}', { machine: c.machine_name }) : t('Camera {id}', { id: c.board_id });
+  return c.machine_name ? t('Lidar monitor at {machine}', { machine: c.machine_name }) : t('Lidar monitor {id}', { id: c.board_id });
 }
 
 /** What a picture is: what was seen in it (an event's), a movement, one asked for, the routine one. */
@@ -215,10 +237,10 @@ export interface Words {
   subtitle: string;
 }
 
-/** The one sentence to read first, worst thing first: something in front of a camera, a camera off, all well. */
+/** The one sentence to read first, worst thing first: something in front of a monitor, a monitor off, all well. */
 export function summaryWords(cameras: Camera[], t: Translate, tn: TranslatePlural): Words {
   if (cameras.length === 0) {
-    return { tone: 'idle', title: t('No camera yet'), subtitle: t('Once a camera is claimed into this factory, it shows here.') };
+    return { tone: 'idle', title: t('No lidar monitor yet'), subtitle: t('Once a lidar monitor is added to this factory, it shows here.') };
   }
   const names = (list: Camera[]) => list.map((c) => cameraTitle(c, t)).join(', ');
   const blocked = cameras.filter((c) => c.online && c.view === 'blocked');
@@ -226,7 +248,7 @@ export function summaryWords(cameras: Camera[], t: Translate, tn: TranslatePlura
     return {
       tone: 'bad',
       badge: blocked.length,
-      title: tn(blocked.length, 'Something is in front of {count} camera', 'Something is in front of {count} cameras', { count: blocked.length }),
+      title: tn(blocked.length, 'Something is in front of {count} lidar monitor', 'Something is in front of {count} lidar monitors', { count: blocked.length }),
       subtitle: t('{names}: check that nobody is blocking it.', { names: names(blocked) }),
     };
   }
@@ -235,14 +257,14 @@ export function summaryWords(cameras: Camera[], t: Translate, tn: TranslatePlura
     return {
       tone: 'warn',
       badge: offline.length,
-      title: tn(offline.length, '{count} camera is offline', '{count} cameras are offline', { count: offline.length }),
+      title: tn(offline.length, '{count} lidar monitor is offline', '{count} lidar monitors are offline', { count: offline.length }),
       subtitle: t('{names}: check its power and WiFi.', { names: names(offline) }),
     };
   }
   return {
     tone: 'good',
-    title: tn(cameras.length, 'The camera is on', 'All {count} cameras are on', { count: cameras.length }),
-    subtitle: t('Watch one live, or look back at what it saw.'),
+    title: tn(cameras.length, 'The lidar monitor is on', 'All {count} lidar monitors are on', { count: cameras.length }),
+    subtitle: t('Open one to watch it live, or look back at what it saw.'),
   };
 }
 
@@ -250,7 +272,23 @@ export function summaryWords(cameras: Camera[], t: Translate, tn: TranslatePlura
 
 /** A camera's measuring settings, or "not measuring" when the server sent none. */
 export function measureOf(c: Pick<Camera, 'measure'>): CamMeasure {
-  return c.measure ?? { on: false, thing: 'any', distance_mm: null, mount_mm: null, lens: null, calibrated_at: null };
+  return c.measure ?? { on: false, thing: 'any', distance_mm: null, mount_mm: null, lens: null, calibrated_at: null, gate: null };
+}
+
+/** Its gate settings when it measures above a gate (the server's own rule: measuring on, and a gate set); else null. */
+export function gateOf(c: Pick<Camera, 'measure'>): CamGate | null {
+  const m = measureOf(c);
+  return m.on && m.gate ? m.gate : null;
+}
+
+export function gateWallWord(wall: GateWall, t: Translate): string {
+  return wall === 'left' ? t('On the left of the picture') : t('On the right of the picture');
+}
+
+/** What the laser read with a picture ("The laser read 143.2 in"); null: no reading came with it. */
+export function laserWord(p: Pick<CamPicture, 'distance_mm'> | null | undefined, t: Translate): string | null {
+  const distance = sizeWord(p?.distance_mm, t);
+  return distance ? t('The laser read {distance}', { distance }) : null;
 }
 
 /** Sizes are kept in millimetres; people read and type inches (the owner, 2026-12-28: "all the reading i need them in inch, not cm"). */
@@ -326,6 +364,14 @@ export interface MeasureWords {
 export function measurementWords(c: Pick<Camera, 'measure' | 'last_measurement' | 'last_picture'>, t: Translate): MeasureWords | null {
   const measure = measureOf(c);
   if (!measure.on) return null;
+  if (measure.gate) {
+    // above a gate no single picture is measured: a trolley's pictures are, joined, and its blocks are on its machine's page
+    return {
+      tone: 'idle',
+      title: t('Each trolley that rolls under it is counted and measured. Its blocks are on its machine\'s page.'),
+      subtitle: laserWord(c.last_picture, t) ?? undefined,
+    };
+  }
   const m = c.last_measurement ?? null;
   if (!c.last_picture) return { tone: 'idle', title: t('No picture to measure yet: ask for one with Take a picture.') };
   if (c.last_picture.preview) return { tone: 'idle', title: t('It is measured when the full-size picture arrives, in a few seconds.') };

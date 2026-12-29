@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  EVENT_TONE, MEASURED_THINGS, PICTURE_EVERY, cameraTitle, canCalibrate, eventWords, inToMm, inches, measureOf, measureProblemWord, measuredThingWord,
+  EVENT_TONE, GATE_WALLS, MEASURED_THINGS, PICTURE_EVERY, cameraTitle, canCalibrate, eventWords, gateOf, gateWallWord, inToMm, inches, laserWord, measureOf,
+  measureProblemWord, measuredThingWord,
   measurementWords, mmToIn, outlinePoints, pictureEveryWord, pictureKindWord, pictureUrl, sizeWord, sizesWord, summaryWords,
   canSetWhite, whiteFixed, whiteOf, whiteProblemWord, whiteWords,
   type CamMeasure, type CamMeasurement, type Camera,
@@ -17,10 +18,10 @@ const cam = (extra: Partial<Camera> = {}): Camera => ({
   last_picture: null, ...extra,
 });
 
-describe('the Cameras page words', () => {
-  it('a camera by its machine, else its id; its pictures; its events', () => {
-    expect(cameraTitle(cam({ machine_name: 'Loom 3' }), t)).toBe('Camera at Loom 3');
-    expect(cameraTitle(cam(), t)).toBe('Camera cam-a1');
+describe('the Lidar monitoring page words (called Cameras until 2026-12-29)', () => {
+  it('a monitor by its machine, else its id; its pictures; its events', () => {
+    expect(cameraTitle(cam({ machine_name: 'Loom 3' }), t)).toBe('Lidar monitor at Loom 3');
+    expect(cameraTitle(cam(), t)).toBe('Lidar monitor cam-a1');
     expect(pictureUrl('mill 1', 'cam-a1', 42)).toBe('/api/v1/factories/mill%201/cameras/cam-a1/pictures/42');
     expect(pictureUrl('mill 1', 'cam-a1', 42, { small: true })).toBe('/api/v1/factories/mill%201/cameras/cam-a1/pictures/42?small=1');
     expect(['alert', 'snap', 'periodic', 'motion'].map((kind) => pictureKindWord({ kind: kind as never, state: null }, t)))
@@ -44,13 +45,15 @@ describe('the Cameras page words', () => {
     expect([pictureEveryWord(60, t, tn), pictureEveryWord(7200, t, tn)]).toEqual(['Every minute', 'Every 2 hours']);
   });
 
-  it('the sentence first: something in front of one, then cameras off, else all on', () => {
-    expect(summaryWords([], t, tn)).toMatchObject({ tone: 'idle', title: 'No camera yet' });
+  it('the sentence first: something in front of one, then monitors off, else all on', () => {
+    expect(summaryWords([], t, tn)).toEqual({ tone: 'idle', title: 'No lidar monitor yet', subtitle: 'Once a lidar monitor is added to this factory, it shows here.' });
     expect(summaryWords([cam({ view: 'blocked', machine_name: 'Loom 3' }), cam({ online: false })], t, tn))
-      .toEqual({ tone: 'bad', badge: 1, title: 'Something is in front of 1 camera', subtitle: 'Camera at Loom 3: check that nobody is blocking it.' });
-    expect(summaryWords([cam({ view: 'blocked', online: false })], t, tn)).toMatchObject({ tone: 'warn', title: '1 camera is offline' });   // offline: not "now"
-    expect(summaryWords([cam(), cam({ board_id: 'cam-b2' })], t, tn)).toMatchObject({ tone: 'good', title: 'All 2 cameras are on' });
-    expect(summaryWords([cam()], t, tn).title).toBe('The camera is on');
+      .toEqual({ tone: 'bad', badge: 1, title: 'Something is in front of 1 lidar monitor', subtitle: 'Lidar monitor at Loom 3: check that nobody is blocking it.' });
+    expect(summaryWords([cam({ view: 'blocked', online: false })], t, tn)).toMatchObject({ tone: 'warn', title: '1 lidar monitor is offline' });   // offline: not "now"
+    expect(summaryWords([cam(), cam({ board_id: 'cam-b2' })], t, tn)).toMatchObject({ tone: 'good', title: 'All 2 lidar monitors are on', subtitle: 'Open one to watch it live, or look back at what it saw.' });
+    expect(summaryWords([cam()], t, tn).title).toBe('The lidar monitor is on');
+    expect(summaryWords([cam({ online: false }), cam({ board_id: 'cam-b2', online: false })], t, tn).title).toBe('2 lidar monitors are offline');
+    expect(summaryWords([cam({ view: 'blocked' }), cam({ board_id: 'cam-b2', view: 'blocked' })], t, tn).title).toBe('Something is in front of 2 lidar monitors');
   });
 });
 
@@ -93,7 +96,7 @@ describe('measuring: the size of what lies under a camera', () => {
   });
 
   it('a camera the server says nothing of measuring for: not measuring', () => {
-    expect(measureOf(cam())).toEqual({ on: false, thing: 'any', distance_mm: null, mount_mm: null, lens: null, calibrated_at: null });
+    expect(measureOf(cam())).toEqual({ on: false, thing: 'any', distance_mm: null, mount_mm: null, lens: null, calibrated_at: null, gate: null });
     expect(measureOf(measuring())).toBe(MEASURE);
     expect(measurementWords(cam({ last_picture: PICTURE }), t)).toBeNull();
     expect(measurementWords(measuring({ measure: { ...MEASURE, on: false } }), t)).toBeNull();
@@ -157,6 +160,50 @@ describe('measuring: the size of what lies under a camera', () => {
   it('what it measures, in words: anything, or a stone', () => {
     expect(MEASURED_THINGS).toEqual(['any', 'stone']);
     expect(MEASURED_THINGS.map((thing) => measuredThingWord(thing, t))).toEqual(['Anything: a box, a thing of several colours', 'Stone: a block or slab of one material']);
+  });
+});
+
+describe('a monitor above a gate (2026-12-29)', () => {
+  const GATE: CamMeasure = { on: true, thing: 'stone', distance_mm: null, mount_mm: 4900, lens: 0.835, calibrated_at: '2026-12-24T07:00:00.000Z', gate: { line: 0.5, wall: 'left' } };
+  const PHOTO = { id: 9, kind: 'motion' as const, slot: null, state: null, ev: null, taken_at: '2026-12-29T10:00:00.000Z', width: 1600, height: 1200, bytes: 90000 };
+
+  it('it is one when it measures and its gate is set (the server\'s own rule); else not', () => {
+    expect(gateOf(cam({ measure: GATE }))).toEqual({ line: 0.5, wall: 'left' });
+    expect(gateOf(cam({ measure: { ...GATE, on: false } }))).toBeNull();   // measuring off: the gate setting does nothing
+    expect(gateOf(cam({ measure: { ...GATE, gate: null } }))).toBeNull();
+    expect(gateOf(cam({ measure: { on: true, thing: 'any', distance_mm: 150, mount_mm: null, lens: null, calibrated_at: null } }))).toBeNull();   // a server from before
+    expect(gateOf(cam())).toBeNull();
+  });
+
+  it('the wall\'s side in words: right first, as the server takes it when nothing is said', () => {
+    expect(GATE_WALLS).toEqual(['right', 'left']);
+    expect(GATE_WALLS.map((w) => gateWallWord(w, t))).toEqual(['On the right of the picture', 'On the left of the picture']);
+  });
+
+  it('what the laser read with a picture, in inches; nothing read, or a server that sends none: null, never 0', () => {
+    expect(laserWord({ distance_mm: 3637 }, t)).toBe('The laser read 143.2 in');
+    expect(laserWord({ distance_mm: null }, t)).toBeNull();
+    expect(laserWord({ distance_mm: 0 }, t)).toBeNull();
+    expect(laserWord({}, t)).toBeNull();
+    expect(laserWord(null, t)).toBeNull();
+  });
+
+  it('under its last picture: one sentence for what it does, with the laser\'s reading; never "not measured yet", whatever the picture', () => {
+    const words = 'Each trolley that rolls under it is counted and measured. Its blocks are on its machine\'s page.';
+    expect(measurementWords(cam({ measure: GATE, last_picture: { ...PHOTO, distance_mm: 4900 } }), t)).toEqual({ tone: 'idle', title: words, subtitle: 'The laser read 192.9 in' });
+    expect(measurementWords(cam({ measure: GATE, last_picture: PHOTO }), t)).toEqual({ tone: 'idle', title: words, subtitle: undefined });
+    expect(measurementWords(cam({ measure: GATE, last_picture: null }), t)).toEqual({ tone: 'idle', title: words, subtitle: undefined });
+    expect(measurementWords(cam({ measure: { ...GATE, on: false }, last_picture: PHOTO }), t)).toBeNull();
+  });
+
+  it('in Hindi and Gujarati', () => {
+    for (const [locale, messages] of [['hi', hi], ['gu', gu]] as const) {
+      const tr = makeTranslator(messages, locale);
+      expect(cameraTitle(cam({ machine_name: 'Gangsaw 1' }), tr.t)).toBe(messages['Lidar monitor at {machine}'].replace('{machine}', 'Gangsaw 1'));
+      expect(summaryWords([cam()], tr.t, tr.tn).title).toBe(messages['The lidar monitor is on']);
+      expect(gateWallWord('left', tr.t)).toBe(messages['On the left of the picture']);
+      expect(messages['Lidar monitoring']).toBeTruthy();   // the page's name in the menu (lib/display.ts)
+    }
   });
 });
 

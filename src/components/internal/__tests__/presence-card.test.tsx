@@ -123,10 +123,10 @@ describe('the presence punches card', () => {
     expect(textOf(ready)).toContain('with a penalty, counted from when it was due until they touch the terminal again; hours never change.');
   });
 
-  it('working hours of a worker\'s own (2.11.4): said to wait while a terminal goes by the whole shift; the counts\' note alone where that waits too', () => {
+  it('working hours of a worker\'s own (2.11.5): said to wait while a terminal goes by the whole shift; the counts\' note alone where that waits too', () => {
     const waiting = (html: string) => textOf(/<p class="[^"]*" data-presence-hours-waiting="true">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? '');
     expect(waiting(card(checks({ counts_ready: true, hours_ready: false }))))
-      .toBe('Until every terminal runs firmware 2.11.4, a worker with working hours of their own is asked over the whole shift.');
+      .toBe('Until every terminal runs firmware 2.11.5, a worker with working hours of their own is asked over the whole shift.');
     expect(waiting(card(checks({ counts_ready: true, hours_ready: true })))).toBe('');
     const older = card(checks({ counts_ready: false, hours_ready: false }));
     expect(waiting(older)).toBe('');

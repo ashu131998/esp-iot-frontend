@@ -27,7 +27,7 @@ import { api } from '@/lib/api';
 import {
   NO_FILTER, PASSWORD_MIN, attendanceKeys, canRegisterFinger, departmentsOf, detailsFormOf, detailsValid, filterWorkers, fingerCounts,
   fingerNumber, fingersBeingRemoved, hasSimulatedTerminal, isActive, machineName, machinePhoneNotes, newWorkerBody,
-  operatorLoginValid, phoneNote, phoneNotes, retryAttendance, rolesOf, shiftMark, shiftsInUse, validFilter, workedHours, type AppRole,
+  operatorLoginValid, phoneNote, phoneNotes, retryAttendance, rolesOf, shiftMark, shiftTimes, shiftsInUse, timesText, validFilter, type AppRole,
   type AttendanceWorkers, type DetailsForm, type ShiftDayRange, type TeamShift,
   type TeamWorker, type Terminal, type WorkerFilter, type WorkerFinger,
 } from '@/lib/attendance';
@@ -118,7 +118,7 @@ export function TeamWorkers() {
       </div>
 
       {/* last on a phone; on a computer beside the terminal, level with its card (below the card's title) */}
-      {canWriteFactory && (reminding || data.work_hours_choices) && (
+      {canWriteFactory && (reminding || data.work_times_choices) && (
         <div className="order-3 min-w-0 space-y-3 lg:order-2 lg:pt-7">
           <WorkHoursLine data={data} onOpen={() => setOpen({ kind: 'hours' })} />
           {reminding && <ReminderLine reminder={reminding} onOpen={() => setOpen({ kind: 'reminder' })} />}
@@ -405,7 +405,7 @@ export function AddWorkerSheet({ here, onClose }: { here: AttendanceWorkers; onC
   const { t } = useT();
   const queryClient = useQueryClient();
   const [form, setForm] = useState({ name: '', employee_code: '', phone: '' });
-  const [details, setDetails] = useState<DetailsForm>(() => detailsFormOf(null, undefined, here.machine_kinds, here.work_hours_choices));
+  const [details, setDetails] = useState<DetailsForm>(() => detailsFormOf(null, undefined, here.machine_kinds, here.work_times_choices));
   // what they are in the app: a worker, or the factory's operator (who needs a sign-in: their email and a password)
   const [appRole, setAppRole] = useState<AppRole>('employee');
   const [login, setLogin] = useState({ email: '', password: '' });
@@ -441,7 +441,7 @@ export function AddWorkerSheet({ here, onClose }: { here: AttendanceWorkers; onC
           onChange={setDetails}
           shifts={elsewhere ? [] : here.shifts}
           kinds={here.machine_kinds}
-          hours={elsewhere ? undefined : here.work_hours_choices}
+          hours={elsewhere ? undefined : here.work_times_choices}
           messages={here.machine_messages}
           phone={form.phone}
           profiles={here.profiles}
@@ -602,7 +602,7 @@ export function ManageWorkerSheet({ worker, shifts, kinds, numberNote = null, sh
   if (!inline && (leftSheet || removeSheet)) return leftSheet ?? removeSheet;
   const shift = shiftMark(shifts, worker.shift_id);
   const machine = machineName(worker, kinds);
-  const hours = workedHours(worker, shifts);
+  const hours = worker.work_times ?? shiftTimes(shifts, worker.shift_id);
   const detail = (label: string, value: React.ReactNode | null) => (
     <div className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
       <dt className="shrink-0 text-muted">{label}</dt>
@@ -628,7 +628,7 @@ export function ManageWorkerSheet({ worker, shifts, kinds, numberNote = null, sh
               </span>
             ) : null)}
             {detail(t('Shift'), shift ? <ShiftValue mark={shift} /> : null)}
-            {worker.work_hours !== undefined && detail(t('Working hours'), hours === null ? t('Whole shift') : t('{n} hours', { n: hours }))}
+            {worker.work_times !== undefined && detail(t('Working hours'), hours === null ? t('Whole shift') : timesText(hours, t, locale))}
             {worker.login_role === 'operator' && detail(t('Role'), t('Factory operator'))}
           </dl>
         </div>
@@ -750,7 +750,7 @@ export function WorkerManagePanel({ workerId }: { workerId: string }) {
           worker={worker}
           shifts={data.shifts}
           kinds={data.machine_kinds}
-          hours={data.work_hours_choices}
+          hours={data.work_times_choices}
           messages={data.machine_messages}
           profiles={data.profiles}
           departments={data.departments}

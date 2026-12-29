@@ -443,8 +443,8 @@ export interface Worker {
   shift_id?: string | null;
   /** The machine they work on, one of the list every client has (the owner, 2026-12-28): they are told of its stops on WhatsApp. */
   machine_kind?: string | null;
-  /** How many hours of their shift they work (the owner, 2026-12-29); null: the whole shift. */
-  work_hours?: number | null;
+  /** From when until when they work, "09:00-17:00" (the owner, 2026-12-29); null: the whole shift. */
+  work_times?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -459,8 +459,8 @@ export interface CreateWorkerInput {
   shift_id?: string | null;
   /** The machine they work on, by its id on the list every client has; null takes it away again. */
   machine_kind?: string | null;
-  /** How many hours of their shift they work, a whole number; null is the whole shift. */
-  work_hours?: number | null;
+  /** From when until when they work, "09:00-17:00" (the owner, 2026-12-29); null: the whole shift. */
+  work_times?: string | null;
   skills?: string[];
   /** null takes it away again. */
   phone?: string | null;

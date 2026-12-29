@@ -209,7 +209,7 @@ export function PunchAlertField({ worker }: { worker: TeamWorker }) {
       </p>
       {!chosen.ready && (
         <p className="mt-1 text-xs text-amber-800" data-punch-waiting>
-          {t('This starts once the terminal is updated to 2.11.4.')}
+          {t('This starts once the terminal is updated to 2.11.5.')}
           {now && ` ${now.times === 0
             ? t('Until then none is asked.')
             : now.at.length > 0

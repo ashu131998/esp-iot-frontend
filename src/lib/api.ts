@@ -919,9 +919,9 @@ export const api = {
     }),
 
   /** The working hours the factory defines, for its workers to be given: the whole list. For its admins and its operator. */
-  attendanceSetWorkHours: (factoryId: string, hours: readonly number[], options?: ApiRequestOptions) =>
-    request<{ factory_id: string; work_hours_choices: number[] }>(`/v1/factories/${factoryId}/attendance/work-hours`, {
-      method: 'PUT', body: JSON.stringify({ hours }), ...options,
+  attendanceSetWorkTimes: (factoryId: string, times: readonly string[], options?: ApiRequestOptions) =>
+    request<{ factory_id: string; work_times_choices: string[] }>(`/v1/factories/${factoryId}/attendance/work-times`, {
+      method: 'PUT', body: JSON.stringify({ times }), ...options,
     }),
 
   /**

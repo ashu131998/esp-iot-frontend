@@ -11,9 +11,10 @@
  */
 import type { Tone } from '@/components/ui/simple';
 import type { CsvCell } from '@/lib/export-csv';
+import { formatTime } from '@/lib/format';
 import type { Locale } from '@/lib/i18n/locale';
 import { localeTag } from '@/lib/i18n/locale';
-import { englishTranslator, type Translate } from '@/lib/i18n/translate';
+import { englishTranslator, type Translate, type TranslatePlural } from '@/lib/i18n/translate';
 import type { MachineKind } from '@/lib/machine-kinds';
 import { humanMinutes } from '@/lib/plain-words';
 import { APP_TZ } from '@/lib/shifts';
@@ -183,9 +184,9 @@ export interface TeamWorker extends WorkerDetails {
    * or 'employee' (a worker); null for no sign-in. A server from before this leaves it out.
    */
   login_role?: string | null;
-  /** How often they are asked for a presence punch: every N hours; null: half their shift. A server from before this leaves it out. */
-  check_every_h?: number | null;
-  /** What can be picked for the shift they are on. */
+  /** How many presence punches a shift they are asked for, 1 to 8. A server from before the counts leaves it out. */
+  check_times?: number;
+  /** What can be picked for the shift they are on, and what is asked of them now. */
   check_choices?: CheckChoices;
   /**
    * The machine they work on (the owner, 2026-12-28: "add machine also while onboarding or manange the worker"), by its
@@ -321,15 +322,24 @@ export interface PresencePunch {
   running?: boolean;
 }
 
-/** A factory's presence punches as the lists carry them: the minutes a worker gets for one, and whether the terminals have taken them. */
-export interface PresenceSetting { minutes: number; live: boolean }
+/**
+ * A factory's presence punches as the lists carry them: the minutes a worker gets for one, whether the terminals have
+ * taken them, and whether every terminal can ask any number of them (`counts`: firmware 2.11.3).
+ */
+export interface PresenceSetting { minutes: number; live: boolean; counts?: boolean }
 
-/** How often a worker can be asked: every whole number of these hours, or half their shift (`half_minutes`; null: on no shift). */
+/** So many presence punches a shift, and when: 'HH:MM' in the factory's day, [] for a worker on no shift. */
+export interface CheckCount { times: number; at: string[] }
+
+/**
+ * How many presence punches a shift a worker can be given (the owner, 2026-12-29: "once", "twice", "thrice", etc "till
+ * 8", "time of it should be calculated by us"): each count their shift has room for, with its times. `ready` false: the
+ * terminals ask for it once they are updated. `now`: what they ask of the worker until then. A server from before the
+ * counts leaves both out.
+ */
 export interface CheckChoices {
-  hours: number[];
-  half_minutes: number | null;
-  /** false: the shift is too short for any (half of it is under three hours; the owner, 2026-12-24: "punch will be minimum 3 hour"). */
-  asked?: boolean;
+  times?: (CheckCount & { ready: boolean })[];
+  now?: CheckCount;
 }
 
 /** The factory's presence punches as our staff console reads and sets them. */
@@ -348,6 +358,8 @@ export interface PresenceChecks {
   remind_ready?: boolean;
   /** Every terminal still takes a touch after one has closed, late (firmware 2.11.2); on an older one it is an exit. */
   late_ready?: boolean;
+  /** Every terminal asks for any number of them in a shift (firmware 2.11.3); a server from before the counts leaves it out. */
+  counts_ready?: boolean;
   /** How long before it is due a presence punch opens at the terminals, in seconds. */
   early_s?: number;
   /** Whether a WhatsApp message asks for each (what a server said before the reminder had minutes). */
@@ -388,28 +400,23 @@ export function presenceWindow(remindMin: number, minutes: number): { due: strin
   return { due: clockOf(due), opens: clockOf(due - (remindMin > 0 ? remindMin : 2)), closes: clockOf(due + minutes) };
 }
 
-/** What the "punch alert" select holds for "half the shift": no hours of the worker's own. Everybody starts on it. */
-export const HALF_SHIFT = '';
-
-/**
- * The hours the "punch alert" select offers besides half the shift: each whole hour the server allows for the
- * worker's shift, without the one that is exactly half of it (that is the half-shift choice itself).
- */
-export function checkEveryHours(choices: CheckChoices | undefined): number[] {
-  if (!choices) return [];
-  return choices.hours.filter((h) => choices.half_minutes === null || h * 60 !== choices.half_minutes);
+/** The count a worker is on, as far as their shift has room for it; null where there is nothing to pick (no room, or a server from before the counts). */
+export function checkTimesValue(worker: Pick<TeamWorker, 'check_times' | 'check_choices'>): number | null {
+  const most = worker.check_choices?.times?.length ?? 0;
+  return most === 0 ? null : Math.min(Math.max(worker.check_times ?? 1, 1), most);
 }
 
-/** What the select shows for a worker: their own hours, or HALF_SHIFT (none of their own, or hours their shift no longer allows). */
-export function checkEveryValue(worker: Pick<TeamWorker, 'check_every_h' | 'check_choices'>): string {
-  const own = worker.check_every_h ?? null;
-  return own !== null && checkEveryHours(worker.check_choices).includes(own) ? String(own) : HALF_SHIFT;
+/** "Once", "Twice", "Thrice", then "4 times" (the owner's own words, 2026-12-29). */
+export function timesWord(times: number, t: Translate, tn: TranslatePlural): string {
+  if (times === 1) return t('Once');
+  if (times === 2) return t('Twice');
+  if (times === 3) return t('Thrice');
+  return tn(times, '{count} time', '{count} times');
 }
 
-/** What is sent for a pick of the select: the hours, or null for half the shift. */
-export function checkEveryPicked(value: string): number | null {
-  const hours = Number(value);
-  return value !== HALF_SHIFT && Number.isInteger(hours) && hours > 0 ? hours : null;
+/** Times of the factory's day as people read them: ['12:00', '16:00'] → "12:00 pm, 04:00 pm". */
+export function clockList(at: readonly string[], locale: Locale): string {
+  return at.map((clock) => formatTime(`2026-01-01T${clock}:00+05:30`, locale)).join(', ');
 }
 
 /**

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api';
 import {
   atBox, blockChange, blockCut, blockKey, checkWords, formOf, formProblem, gateWord, hasBlocks, noSizeWord, photoWord, producedOf, sizeOf,
-  type Block, type BlockForm, type BlocksResponse, asksCut, queueOf
+  type Block, type BlockForm, type BlocksResponse, asksCut, queueOf, cutWord
 } from '@/lib/blocks';
 import { englishTranslator } from '@/lib/i18n/translate';
 
@@ -132,8 +132,8 @@ describe('what is asked of the server', () => {
 describe('why a trolley\'s count should be looked at', () => {
   it('every reason the server has is in words of its own or "not sure"; the photo\'s sentence for a rough size, and for a block not found', () => {
     const say = (key: string) => key;
-    const all = ['not_joined', 'joined_badly', 'photos_missing', 'not_judged', 'judge_not_sure', 'not_placed', 'laser_saw_more', 'not_high', 'step_inside', 'gap_inside', 'rolled_back', 'maybe_cut'];
-    expect(checkWords({ check: all }, say)).toHaveLength(9);
+    const all = ['not_joined', 'joined_badly', 'photos_missing', 'not_judged', 'judge_not_sure', 'not_placed', 'laser_saw_more', 'not_high', 'step_inside', 'gap_inside', 'rolled_back', 'maybe_cut', 'edges_missing'];
+    expect(checkWords({ check: all }, say)).toHaveLength(10);
     expect(checkWords({ check: all }, say)[0]).toBe('Block or cut marble?');   // what somebody can answer stands first
     expect(checkWords({}, say)).toEqual([]);
     const b = { measured: false, measuring: false, problem: null, edited: false, camera_size: null };
@@ -158,6 +158,13 @@ describe('the queue as the page shows it (the owner, 2026-12-30: cut marble neve
     const { rows, count, passing } = queueOf([b(1), b(2, { counting: true }), b(3), b(4, { counting: true })]);
     expect([rows.map((r) => [r.block.number, r.place]), count, passing]).toEqual([[[1, 1], [3, 2]], 2, 2]);
     expect(queueOf([])).toEqual({ rows: [], count: 0, passing: 0 });
+  });
+  it('how it was taken for cut marble, and what to do if that is wrong', () => {
+    const say = (key: string) => key;
+    expect((['out', 'cut', 'said', undefined] as const).map((cut_how) => cutWord({ cut_how }, say))).toEqual(['Rolled out', 'Came back in', 'Marked by hand', 'Marked by hand']);
+    const taken = { measured: false, measuring: false, problem: null, edited: false, camera_size: null, empty: true, check: [] };
+    expect(photoWord({ ...taken, cut_how: 'out' }, say)).toMatch(/^This trolley rolled out, .* put it back\.$/);
+    expect(photoWord({ ...taken, cut_how: 'cut' }, say)).toMatch(/^This trolley came back in .* put it back\.$/);
   });
   it('asked which it is only where the count says it may be cut marble', () => {
     expect([asksCut({ check: ['photos_missing', 'maybe_cut'] }), asksCut({ check: ['photos_missing'] }), asksCut({})]).toEqual([true, false, false]);

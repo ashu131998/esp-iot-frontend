@@ -17,7 +17,7 @@ import { TBody, TD, TH, THead, TR } from '@/components/ui/table';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
-  asksCut, atBox, blockChange, blockCut, blockKey, blocksQueryKey, checkWords, formOf, formProblem, gateWord, noSizeWord, photoWord, producedOf, queueOf, sizeBoxes, sizeOf,
+  asksCut, atBox, blockChange, blockCut, blockKey, blocksQueryKey, checkWords, cutWord, formOf, formProblem, gateWord, noSizeWord, photoWord, producedOf, queueOf, sizeBoxes, sizeOf,
   trolleyWord, type Block, type BlockChange, type BlockForm,
 } from '@/lib/blocks';
 import { inches, outlinePoints, pictureUrl, sizesWord } from '@/lib/cameras';
@@ -35,8 +35,9 @@ const REFRESH_MS = 30_000;
  * first, then what it has produced, the latest first. Each with the photo its size was measured from, when that was
  * taken, and its size in inches. A block opens its photo, large. The factory's admin or operator says there, or in the
  * row, that it is produced, edits it and deletes it ("add option to delete, edit in each row"); a deleted one can be put
- * back from the end of the table. So can a trolley somebody said to be cut marble: that never belongs in the queue (the
- * owner, 2026-12-30), and where the count is not sure of it the row asks, with one tap to answer.
+ * back from the end of the table. Cut marble never belongs in the queue (the owner, 2026-12-30): where the count is not sure
+ * of it the row asks, with one tap to answer; and all that were taken for it are listed at the end, so that a mistake is
+ * seen and put back.
  */
 export function GangsawBlocks({ factoryId, machineId }: { factoryId: string; machineId: string }) {
   return (
@@ -108,7 +109,7 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
       />
       {passing > 0 && (
         <p className="mb-3 rounded-lg bg-slate-50 px-3 py-2 text-sm text-muted" data-passing>
-          {tn(passing, 'A trolley just passed. Its photos are being read, which takes a few minutes.', '{count} trolleys just passed. Their photos are being read, which takes a few minutes.', { count: passing })}
+          {tn(passing, 'A trolley has passed. Its photos are being read, which takes a few minutes.', '{count} trolleys have passed. Their photos are being read, which takes a few minutes.', { count: passing })}
         </p>
       )}
       {gate && <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{gate}</p>}
@@ -151,7 +152,7 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
       {canWriteFactory && deletedTotal + cutTotal > 0 && (
         <div className="mt-3 border-t border-gray-100 pt-3 text-sm">
           <button type="button" className="text-muted hover:underline" aria-expanded={showDeleted} onClick={() => setShowDeleted((v) => !v)}>
-            {[deletedTotal > 0 && t('{count} deleted', { count: deletedTotal }), cutTotal > 0 && t('Cut marble: {count}', { count: cutTotal }), showDeleted ? t('Hide') : t('Show')].filter(Boolean).join(' · ')}
+            {[deletedTotal > 0 && t('{count} deleted', { count: deletedTotal }), cutTotal > 0 && t('Cut marble, last 7 days: {count}', { count: cutTotal }), showDeleted ? t('Hide') : t('Show')].filter(Boolean).join(' · ')}
           </button>
           {showDeleted && (
             <ul className="mt-2 divide-y divide-gray-100">
@@ -160,7 +161,8 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
                   <PhotoButton block={b} doing={doing} whole />
                   <span className="min-w-0 flex-1">
                     <span className="block font-medium text-foreground">{t('Cut marble')}</span>
-                    <span className="block text-sm text-muted">{b.photo ? formatDateTime(b.photo.taken_at, locale) : t('No photo')}</span>
+                    <span className="block text-sm text-muted">{cutWord(b, t)} · {(b.passed_at ?? b.photo?.taken_at) ? formatDateTime(b.passed_at ?? b.photo!.taken_at, locale) : t('No photo')}</span>
+                    <TrolleyNote block={b} which={false} />
                   </span>
                   <Button size="sm" variant="secondary" disabled={doing.busy !== null} onClick={() => doing.change(b, { cut: false })}>{t('Put back')}</Button>
                 </li>
@@ -196,7 +198,7 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
   );
 }
 
-/** Is it out of the queue because its trolley is said to be cut marble? (One that was produced or deleted before that is where it was.) */
+/** Is it out of the queue because its trolley was taken for cut marble? (One that was produced or deleted before that is where it was.) */
 const leftAsCut = (block: Block) => Boolean(block.cut_at) && block.state === 'queue' && !block.deleted_at;
 
 /** The heading of a part of the table, and what stands there when nothing is in it (`empty`). */
@@ -476,7 +478,7 @@ export function BlockDetails({ block, place, doing, error }: { block: Block; pla
           {asCut && block.cut_at && (
             <>
               <dt className="text-muted">{t('Cut marble')}</dt>
-              <dd>{formatDateTime(block.cut_at, locale)}</dd>
+              <dd>{cutWord(block, t)}{(block.cut_how ?? 'said') === 'said' && `, ${formatDateTime(block.cut_at, locale)}`}</dd>
             </>
           )}
         </dl>

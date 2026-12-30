@@ -39,7 +39,7 @@ function useTimeOf(day: string) {
   return (iso: string) => (onAnotherDay(iso, day) ? formatDateTime(iso, locale) : formatTime(iso, locale));
 }
 
-/** What presence punches made late or missed cost: "2 h 50 m penalty". Nothing when there is none. */
+/** What a day, or one presence punch, costs: "2 h 50 m penalty". Nothing when there is none. */
 export function PenaltyMark({ minutes, running = false }: { minutes: number | null | undefined; running?: boolean }) {
   const { t } = useT();
   if (!minutes || minutes <= 0) return null;
@@ -53,7 +53,7 @@ export function PenaltyMark({ minutes, running = false }: { minutes: number | nu
 
 /**
  * A row's presence punches in short: a tick with how many were made, a cross with the time of each one missed
- * (their count when there are many), "Punch due" while one is open, and what those late or missed cost in all
+ * (their count when there are many), "Punch due" while one is open, and what the day costs in all, coming late too
  * (`penalty`, in minutes; left out where a column says it). Nothing when there is nothing to say.
  */
 export function PresenceMarks({ checks, day, penalty, className }: {
@@ -65,8 +65,8 @@ export function PresenceMarks({ checks, day, penalty, className }: {
   const { t, tn, locale } = useT();
   const at = useTimeOf(day);
   const summary = presenceSummary(checks);
-  if (!summary) return null;
-  const { made, missed, open } = summary;
+  if (!summary && !penalty) return null;
+  const { made, missed, open } = summary ?? { made: 0, missed: [], open: null };
   return (
     <span className={cn('flex flex-wrap items-center gap-1', className)} data-presence>
       {made > 0 && (

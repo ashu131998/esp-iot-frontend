@@ -110,7 +110,10 @@ export interface TodayRow extends WorkerDetails {
    * how much time person was delayed for their entry punch"). null or left out: on time, early, not come, not known.
    */
   late_min?: number | null;
-  /** What today's presence punches made late or missed cost them, in minutes: beside the hours, never in them. Left out as `checks` is. */
+  /**
+   * What today cost them, in minutes: coming late, and presence punches made late or missed. Beside the hours, never in
+   * them. Left out where the factory has neither shifts nor presence punches.
+   */
   penalty_min?: number;
 }
 
@@ -247,6 +250,8 @@ export interface PunchEvent {
   correction_id: number | null;
   reason: string | null;
   by: string | null;
+  /** Of one changed by hand (2026-12-31): when it was before, as first recorded. Left out where nothing was changed. */
+  was?: string;
 }
 
 export type StayState = 'complete' | 'open' | 'exit_missing' | 'entry_missing';
@@ -270,7 +275,7 @@ export interface DayRow {
   checks?: PresencePunch[];
   /** How late the day's first entry was for its shift, in whole minutes (2026-12-25); null or left out: on time, early, not known. */
   late_min?: number | null;
-  /** What the day's presence punches made late or missed cost, in minutes (2026-12-28). Left out as `checks` is. */
+  /** What the day cost, in minutes: presence punches made late or missed (2026-12-28) and coming late (2026-12-31). Left out as Totals' is. */
   penalty_min?: number;
 }
 
@@ -279,8 +284,9 @@ export interface Totals {
   minutes: number;
   incomplete_days: number;
   /**
-   * The penalty of presence punches made late or missed, in minutes (the owner, 2026-12-28), in a column of its own:
-   * never taken from `minutes`. Left out where the factory has no presence punches, and by a server from before.
+   * The penalty, in minutes, in a column of its own and never taken from `minutes`: presence punches made late or missed
+   * (the owner, 2026-12-28) and coming late (2026-12-31: "include late arrival time also in penalty"). Left out where the
+   * factory has neither presence punches nor shifts to be late for.
    */
   penalty_min?: number;
 }
@@ -514,7 +520,8 @@ export interface TerminalRequest {
 
 /** A correction as it is sent (each needs its reason). */
 export type CorrectionBody =
-  | { kind: 'add'; worker_id: string; dir: 'in' | 'out'; at: string; reason: string }
+  // with punch_id or ref_id: in the place of that punch, or of that entry by hand, which then no longer counts
+  | { kind: 'add'; worker_id: string; dir: 'in' | 'out'; at: string; reason: string; punch_id?: number; ref_id?: number }
   | { kind: 'direction'; punch_id: number; dir: 'in' | 'out'; reason: string }
   | { kind: 'cancel'; punch_id: number; reason: string }
   | { kind: 'cancel'; ref_id: number; reason: string }
@@ -624,6 +631,140 @@ export function factoryMoment(day: string, clock: string): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !/^\d{2}:\d{2}$/.test(clock)) return null;
   const at = new Date(`${day}T${clock}:00+05:30`);
   return Number.isNaN(at.getTime()) ? null : at.toISOString();
+}
+
+const clockFormat = new Intl.DateTimeFormat('en-GB', { timeZone: APP_TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+/** A moment as its date and its time of day in factory time, as date and time fields take them: factoryMoment the other way round. */
+export function dayAndClock(iso: string): { day: string; clock: string } {
+  return { day: dayKeyAt(iso), clock: clockFormat.format(new Date(iso)) };
+}
+
+// ── an entry or exit by hand: a new one, or in the place of one that is there ──
+// The owner, 2026-12-31: "i added entry from add an exit, two entry are created for the same day, no, the previous one
+// should be edited, also in add box i should see current entry time".
+
+/** A stay an entry or exit is added to or changed in: its day, and what it has. */
+export type StayRef = Pick<Stay, 'day' | 'in' | 'out'>;
+
+/** Tells one entry or exit from every other: the terminal's punch, or the record by hand. */
+export function eventKey(event: Pick<PunchEvent, 'punch_id' | 'correction_id'>): string {
+  return event.punch_id !== null ? `punch-${event.punch_id}` : `hand-${event.correction_id}`;
+}
+
+/** What a correction names it by. */
+export function eventRef(event: Pick<PunchEvent, 'punch_id' | 'correction_id'>): { punch_id: number } | { ref_id: number } {
+  return event.punch_id !== null ? { punch_id: event.punch_id } : { ref_id: event.correction_id as number };
+}
+
+/**
+ * The months whose days hold what is on record on `day`: its own, and that of the day before (on the first of a month a
+ * night shift's exit is in the month its entry was); with that of the stay the box was opened for. [] while the day is
+ * not a whole date yet.
+ */
+export function monthsToAsk(day: string, stay: StayRef | null = null): string[] {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day))) return [];
+  const before = new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10);
+  return [...new Set([day, before, ...(stay ? [stay.day] : [])].map((d) => d.slice(0, 7)))];
+}
+
+const sameEvent = (a: PunchEvent | null, b: PunchEvent | null) => a !== null && b !== null && eventKey(a) === eventKey(b);
+
+/**
+ * What a worker has on record on `day`, stay by stay, oldest first: every stay begun on it or with an entry or exit of
+ * that date, and the one the box was opened for whatever its date.
+ */
+export function staysOn(days: readonly Pick<DayRow, 'stays'>[], day: string, stay: StayRef | null = null): Stay[] {
+  const at = (s: Stay) => Date.parse((s.in ?? s.out)?.at ?? '');
+  return days.flatMap((d) => d.stays)
+    .filter((s) => s.day === day || [s.in, s.out].some((e) => e && dayKeyAt(e.at) === day)
+      || (stay !== null && (sameEvent(s.in, stay.in) || sameEvent(s.out, stay.out))))
+    .sort((a, b) => at(a) - at(b));
+}
+
+/**
+ * The entries (or exits) that can be changed instead of adding one: those dated `day`, and the own one of the stay the
+ * box was opened for. `start`: the one it changes when nobody has picked any. The stay's own; else the day's only one.
+ * null: a new one, where that stay has none, or one of that kind is what the day is missing. undefined: the day has
+ * several, so whoever fills in the box says which.
+ */
+export function changeable(days: readonly Pick<DayRow, 'stays'>[], day: string, dir: 'in' | 'out', stay: StayRef | null = null): {
+  events: PunchEvent[];
+  start: PunchEvent | null | undefined;
+} {
+  const stays = staysOn(days, day, stay);
+  const own = stays.map((s) => s[dir]).find((e) => sameEvent(e, stay?.[dir] ?? null)) ?? null;
+  const events = stays.map((s) => s[dir]).filter((e): e is PunchEvent => e !== null && (dayKeyAt(e.at) === day || e === own));
+  if (own) return { events, start: own };
+  const missing = stays.some((s) => s[dir] === null);
+  if (missing || events.length === 0) return { events, start: null };
+  return { events, start: events.length === 1 ? events[0] : undefined };
+}
+
+/** Whether `at` is another minute than the one an entry or exit has now. */
+export function movesIt(event: Pick<PunchEvent, 'at'>, at: string | null): boolean {
+  const now = dayAndClock(event.at);
+  return at !== null && at !== factoryMoment(now.day, now.clock);
+}
+
+/** In the box's list of what can be changed: a new one instead. */
+export const ONE_MORE = 'new';
+
+/** What somebody has done in the box so far; what they have not touched is null, and is as the one to change has it. */
+export interface EntryBox {
+  dir: 'in' | 'out';
+  /** The date and the time of day typed. */
+  date: string | null;
+  clock: string | null;
+  /** Which one to change (eventKey), or ONE_MORE. */
+  picked: string | null;
+  reason: string;
+}
+
+/** The date the box is on: the one typed; else that of the stay's own entry or exit, where that is what it changes; else the day it was opened on. */
+export function boxDate(box: EntryBox, day: string, stay: StayRef | null = null): string {
+  const own = stay?.[box.dir];
+  return box.date ?? (own && box.picked !== ONE_MORE ? dayKeyAt(own.at) : day);
+}
+
+/**
+ * The box that adds an entry or exit by hand, or changes one: what it shows and what it would send. `days`: the worker's
+ * days of monthsToAsk, null until they are known: nothing is saved before that, or two for one day could be made again.
+ *   events    what can be changed instead of adding one (changeable)
+ *   changes   the one that will be; null: a new one; undefined: not known yet, or the day has several and none is picked
+ *   unmoved   the time is still the one it has now: there is nothing to save yet
+ *   body      what is sent; null while something is missing
+ */
+export function entryBox({ workerId, day, stay = null, days, box }: {
+  workerId: string;
+  day: string;
+  stay?: StayRef | null;
+  days: readonly Pick<DayRow, 'stays'>[] | null;
+  box: EntryBox;
+}): { date: string; clock: string; events: PunchEvent[]; changes: PunchEvent | null | undefined; unmoved: boolean; body: CorrectionBody | null } {
+  const { dir } = box;
+  const date = boxDate(box, day, stay);
+  const { events, start } = days ? changeable(days, date, dir, stay) : { events: [], start: undefined };
+  const changes = !days ? undefined : box.picked === ONE_MORE ? null : events.find((e) => eventKey(e) === box.picked) ?? start;
+  const clock = box.clock ?? (changes ? dayAndClock(changes.at).clock : '');
+  const at = factoryMoment(date, clock);
+  const unmoved = Boolean(changes && at !== null && !movesIt(changes, at));
+  const reason = box.reason.trim();
+  const whole = workerId !== '' && at !== null && reason !== '' && changes !== undefined && !unmoved;
+  return {
+    date, clock, events, changes, unmoved,
+    body: whole ? { kind: 'add', worker_id: workerId, dir, at, reason, ...(changes ? eventRef(changes) : null) } : null,
+  };
+}
+
+/**
+ * What a day's penalty is made of: coming late, and presence punches. null where it is not both apart (no penalty, nobody
+ * late, or a server that counts coming late in no penalty): the total then says all there is.
+ */
+export function penaltyParts(day: Pick<DayRow, 'penalty_min' | 'late_min' | 'checks'>): { late: number; presence: number } | null {
+  const late = day.late_min ?? 0;
+  const presence = (day.checks ?? []).reduce((sum, one) => sum + (one.penalty_min ?? 0), 0);
+  return late > 0 && late + presence === day.penalty_min ? { late, presence } : null;
 }
 
 // ── months ──
@@ -1361,14 +1502,19 @@ export function subscriptionEnded(error: unknown): boolean {
   return e?.status === 403 && e?.body?.code === 'subscription_ended';
 }
 
+/** Whether the server would not change an entry because somebody else did first (409): what is on record is read again. */
+export function entryChanged(error: unknown): boolean {
+  return (error as { body?: { code?: unknown } | null } | null)?.body?.code === 'entry_changed';
+}
+
 // ── the month's file ──
 
 /**
  * The month's sheet as the rows of its file: one per worker, as the screen lists them, then the totals. Hours are
  * written twice: as hours and minutes ("9:05") and as minutes, for adding up in a spreadsheet. Built from the
- * answer of the download call alone, so the file is the screen, figure for figure. Where the factory has presence
- * punches their penalty follows, written twice as well, in columns of its own at the end: the hours are as they were,
- * and the columns before it stay where a factory's own spreadsheet looks for them.
+ * answer of the download call alone, so the file is the screen, figure for figure. Where the factory has penalties
+ * (hasPenalties) they follow, written twice as well, in columns of their own at the end: the hours are as they were,
+ * and the columns before them stay where a factory's own spreadsheet looks for them.
  */
 export function monthCsvRows(sheet: Pick<MonthSheet, 'rows' | 'totals'>, totalLabel = 'Total'): CsvCell[][] {
   const penalty = (one: Totals): CsvCell[] => (hasPenalties(sheet) ? [clockHours(one.penalty_min ?? 0), one.penalty_min ?? 0] : []);
@@ -1388,7 +1534,7 @@ export function monthCsvHeaders(sheet: Pick<MonthSheet, 'totals'>, t: Translate 
   ];
 }
 
-/** Whether a sheet has the column of penalties: the factory has presence punches, whether or not anybody has one. */
+/** Whether a sheet has the column of penalties: the factory has presence punches, or shifts to be late for, whether or not anybody has one. */
 export function hasPenalties(sheet: { totals: Totals }): boolean {
   return sheet.totals.penalty_min !== undefined;
 }

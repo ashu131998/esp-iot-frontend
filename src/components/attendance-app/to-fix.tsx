@@ -13,8 +13,8 @@ import { Button } from '@/components/ui/button';
 import { ListGroup, SummaryCard } from '@/components/ui/simple';
 import { api } from '@/lib/api';
 import {
-  TO_FIX_REFRESH_MS, attendanceKeys, fingerNumber, retryAttendance, type CheckMissed, type EntryMissing, type ExitMissing, type LostFinger, type ToFix,
-  type UnknownPunch,
+  TO_FIX_REFRESH_MS, attendanceKeys, fingerNumber, retryAttendance, type CheckMissed, type EntryMissing, type ExitMissing, type LostFinger,
+  type StayRef, type ToFix, type UnknownPunch,
 } from '@/lib/attendance';
 import { useAuth } from '@/lib/auth-context';
 import { dayKeyToDate, formatDateTime, formatFullDate, formatWeekdayDayMonth } from '@/lib/format';
@@ -23,7 +23,7 @@ import { JUST_FETCHED_MS } from '@/lib/query-freshness';
 import { cn } from '@/lib/utils';
 
 type Open =
-  | { kind: 'add'; worker: { worker_id: string; name: string }; day: string; dir: 'in' | 'out' }
+  | { kind: 'add'; worker: { worker_id: string; name: string }; stay: StayRef; dir: 'in' | 'out' }
   | { kind: 'assign'; punch: UnknownPunch }
   | { kind: 'drop'; punch: UnknownPunch }
   | { kind: 'register'; worker: RegisterFor }
@@ -32,7 +32,7 @@ type Open =
 
 /**
  * What an admin has to put right (the Team app's third tab), since the first of last month:
- *   entries with no exit, and exits with no entry   Complete: add what is missing, with a reason
+ *   entries with no exit, and exits with no entry   Complete: add what is missing (or change what is there), with a reason
  *   punches from fingers nobody owned               Assign to a worker, or say it does not count
  *   fingers the terminal no longer holds            Register again
  *   presence punches the terminal recorded missed   Was present (made, by hand), or Not present (stays missed)
@@ -88,10 +88,10 @@ export function TeamToFix() {
         {data.exits_missing.length + data.entries_missing.length > 0 && (
           <ListGroup title={t('Missing exits and entries')} count={data.exits_missing.length + data.entries_missing.length}>
             {data.exits_missing.map((x) => (
-              <Missing key={`out-${x.worker_id}-${x.in.at}`} item={x} canWrite={canWriteFactory} onComplete={() => setOpen({ kind: 'add', worker: x, day: x.day, dir: 'out' })} />
+              <Missing key={`out-${x.worker_id}-${x.in.at}`} item={x} canWrite={canWriteFactory} onComplete={() => setOpen({ kind: 'add', worker: x, stay: { day: x.day, in: x.in, out: null }, dir: 'out' })} />
             ))}
             {data.entries_missing.map((x) => (
-              <Missing key={`in-${x.worker_id}-${x.out.at}`} item={x} canWrite={canWriteFactory} onComplete={() => setOpen({ kind: 'add', worker: x, day: x.day, dir: 'in' })} />
+              <Missing key={`in-${x.worker_id}-${x.out.at}`} item={x} canWrite={canWriteFactory} onComplete={() => setOpen({ kind: 'add', worker: x, stay: { day: x.day, in: null, out: x.out }, dir: 'in' })} />
             ))}
           </ListGroup>
         )}
@@ -167,7 +167,7 @@ export function TeamToFix() {
         )}
       </div>
 
-      {open?.kind === 'add' && <AddEntrySheet worker={open.worker} day={open.day} dir={open.dir} onClose={() => setOpen(null)} />}
+      {open?.kind === 'add' && <AddEntrySheet worker={open.worker} day={open.stay.day} dir={open.dir} stay={open.stay} onClose={() => setOpen(null)} />}
       {open?.kind === 'assign' && (
         <AssignPunchSheet
           punchId={open.punch.punch_id}

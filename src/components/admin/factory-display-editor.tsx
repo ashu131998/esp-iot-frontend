@@ -4,46 +4,12 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { Card, CardHeader } from '@/components/ui/card';
+import { Switch } from '@/components/ui/switch';
 import { api } from '@/lib/api';
 import { FACTORY_PAGES, factoryTabs, resolveDisplay, tabsFor, type DisplayPage } from '@/lib/display';
 import { BOTTOM_BAR_FULL, BOTTOM_BAR_SIZE, barPages, barPatch, bottomBarTabs, moreTabs, shortLabel } from '@/lib/mobile-nav';
 import type { Factory } from '@/lib/types';
 import { cn } from '@/lib/utils';
-
-function Switch({
-  checked,
-  disabled,
-  onChange,
-  label,
-}: {
-  checked: boolean;
-  disabled: boolean;
-  onChange: (next: boolean) => void;
-  label: string;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={cn(
-        'relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors',
-        checked ? 'bg-emerald-500' : 'bg-slate-300',
-        disabled && 'opacity-50',
-      )}
-    >
-      <span
-        className={cn(
-          'absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform',
-          checked ? 'translate-x-[18px]' : 'translate-x-0.5',
-        )}
-      />
-    </button>
-  );
-}
 
 /**
  * Staff screen: which pages, and which parts of each page, one factory shows.

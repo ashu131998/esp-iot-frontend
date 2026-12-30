@@ -1,3 +1,4 @@
+import { AiModelsCard } from '@/components/internal/ai-models-card';
 import { CompanyCard } from '@/components/internal/company-card';
 import { FactorySetupPanel } from '@/components/internal/factory-setup-panel';
 import { PresenceCard } from '@/components/internal/presence-card';
@@ -34,6 +35,10 @@ export default async function InternalFactorySetupPage({
       {/* the Team app's presence punches: ours to switch on per factory (nothing is drawn where the Team app is off) */}
       <section className="px-4 pb-4 sm:px-6 sm:pb-6 lg:px-8 lg:pb-8">
         <PresenceCard factoryId={factoryId} />
+      </section>
+      {/* which AI models may see its organisation's camera pictures: ours to switch on, off until then */}
+      <section className="px-4 pb-4 sm:px-6 sm:pb-6 lg:px-8 lg:pb-8">
+        <AiModelsCard factoryId={factoryId} />
       </section>
       {listed && (
         <section className="grid gap-4 px-4 pb-4 sm:px-6 sm:pb-6 lg:grid-cols-2 lg:px-8 lg:pb-8">

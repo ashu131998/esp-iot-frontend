@@ -5,7 +5,6 @@ import type {
   AlertSettings,
   AvailabilityResponse,
   DateRangeParams,
-  DowntimeReason,
   DowntimeReport,
   EnergyResponse,
   Factory,
@@ -207,7 +206,7 @@ export const serverApi = {
     ),
   ),
   downtimeReasons: cache((factoryId: string) =>
-    serverRequest<{ reasons: DowntimeReason[] }>(`/v1/factories/${factoryId}/downtime-reasons`),
+    serverRequest<import('@/lib/stop-reasons').FactoryStopReasons>(`/v1/factories/${factoryId}/downtime-reasons`),
   ),
   stopFollowUp: cache((factoryId: string, from: string, to: string) =>
     serverRequest<StopFollowUp>(

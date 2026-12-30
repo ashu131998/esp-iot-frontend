@@ -763,9 +763,15 @@ export const api = {
     }>(`/v1/factories/${factoryId}/board-alerts/test`, { method: 'POST', body: '{}', ...options }),
 
   downtimeReasons: (factoryId: string, options?: ApiRequestOptions) =>
-    request<{ reasons: DowntimeReason[] }>(
+    request<import('./stop-reasons').FactoryStopReasons>(
       `/v1/factories/${factoryId}/downtime-reasons`,
       options,
+    ),
+
+  /** Set a machine's own stop reasons (lib/stop-reasons.ts): the whole list, in order, as it is to be. */
+  setStopReasons: (factoryId: string, machineId: string, reasons: string[]) =>
+    request<{ machine_id: string; reasons: DowntimeReason[] }>(
+      `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/stop-reasons`, { method: 'PUT', body: JSON.stringify({ reasons }) },
     ),
 
   downtimeReports: (

@@ -19,6 +19,7 @@ import { results } from './results';
 import { links } from './links';
 import { maintenance } from './maintenance';
 import { sensors } from './sensors';
+import { stop_reasons } from './stop-reasons';
 import { wifi } from './wifi';
 import { support } from './support';
 
@@ -42,6 +43,7 @@ export const GU_NAMESPACES: Record<string, Messages> = {
   cameras,
   blocks,
   links,
+  stop_reasons,
   wifi,
   support,
   plants,

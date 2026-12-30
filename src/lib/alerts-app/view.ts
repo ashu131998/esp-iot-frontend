@@ -53,7 +53,7 @@ export function durationWords(minutes: number, t: Translator['t']): string {
   return t('{m} m', { m });
 }
 
-/** A downtime reason the engine offers, in the person's language; anything else as written. */
+/** A stop's reason in the person's language when it is one of our own; one somebody wrote for their machine, as written. */
 export function reasonWords(label: string, t: Translator['t']): string {
   switch (label) {
     case 'Yarn breakage': return t('Yarn breakage');
@@ -63,6 +63,16 @@ export function reasonWords(label: string, t: Translator['t']): string {
     case 'Material shortage': return t('Material shortage');
     case 'Operator break': return t('Operator break');
     case 'Quality stop': return t('Quality stop');
+    // a gangsaw's (query-api stop-reasons.js)
+    case 'Block change': return t('Block change');
+    case 'No block to cut': return t('No block to cut');
+    case 'Blade change or tightening': return t('Blade change or tightening');
+    case 'Blade or segment broken': return t('Blade or segment broken');
+    case 'Block cracked or moved': return t('Block cracked or moved');
+    case 'Water or slurry problem': return t('Water or slurry problem');
+    case 'Power cut': return t('Power cut');
+    case 'Electrical fault': return t('Electrical fault');
+    case 'Hydraulic fault': return t('Hydraulic fault');
     case 'Other': return t('Other');
     default: return label;
   }

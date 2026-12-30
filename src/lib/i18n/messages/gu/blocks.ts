@@ -3,6 +3,9 @@ import type { Messages } from '../../translate';
 /** Gujarati for a gangsaw's table of blocks on its machine page (see lib/i18n/README.md). Key = the exact English text. */
 export const blocks: Messages = {
   'No block seen': 'કોઈ બ્લોક દેખાયો નહીં',
+  'Not counted': 'ગણતરી થઈ નથી',
+  'This trolley could not be counted: count by eye.': 'આ ટ્રોલીની ગણતરી થઈ શકી નહીં: આંખે ગણો.',
+  'This trolley could not be counted. If it carries a block, type in its size. If it was empty, delete this row.': 'આ ટ્રોલીની ગણતરી થઈ શકી નહીં. જો તેના પર બ્લોક હોય, તો તેનું માપ લખો. જો તે ખાલી હતી, તો તેને અહીંથી કાઢી નાખો.',
   'No block was seen on this trolley. If it was empty, delete this row.': 'આ ટ્રોલી પર કોઈ બ્લોક દેખાયો નહીં. જો તે ખાલી હતી, તો તેને અહીંથી કાઢી નાખો.',
   'The whole trolley': 'આખી ટ્રોલી',
   'Block {n} of {count}': '{count} માંથી બ્લોક {n}',

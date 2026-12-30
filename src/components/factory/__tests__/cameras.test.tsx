@@ -314,13 +314,45 @@ describe('adding a lidar monitor (our super admin)', () => {
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Add<\/button>/);
   });
 
-  it('one waiting: picked already, Add ready; none waiting: said', () => {
+  it('one waiting: picked already, and Add waits until it is said what it is for; none waiting: said', () => {
     const one = render(<AddMonitorForm factoryId={F} onClose={() => {}} />, seedBoards(boards.slice(0, 1)));
     expect(one).toMatch(/<input type="radio" name="new-monitor" checked=""\/>/);
-    expect(one).not.toMatch(/<button[^>]*disabled=""[^>]*>Add<\/button>/);
+    expect([...one.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)</g)].map((m) => [m[1], m[2]])).toEqual([['', 'Choose…'], ['trolley', 'Gangsaw trolley'], ['truck', 'Truck']]);
+    expect(one).toMatch(/<button[^>]*disabled=""[^>]*>Add<\/button>/);
     const none = render(<AddMonitorForm factoryId={F} onClose={() => {}} />, seedBoards(boards.slice(2, 4)));
     expect(none).toContain('No new lidar monitor is waiting. This looks again every few seconds.');
+    expect(none).not.toContain('What this camera is for');
     expect(none).toMatch(/<button[^>]*disabled=""[^>]*>Add<\/button>/);
+  });
+});
+
+describe('what a monitor is for (the owner, 2026-12-31)', () => {
+  const MEASURE = { on: true, thing: 'stone' as const, distance_mm: null, mount_mm: 4900, lens: 0.8, calibrated_at: '2026-12-24T07:00:00.000Z', gate: { line: 0.5, wall: 'right' as const } };
+  const settings = (more: Partial<Camera>) => render(<CameraSettingsForm factoryId={F} camera={{ ...camera, measure: MEASURE, ...more }} onClose={() => {}} />);
+  const chosen = (html: string) => /<select[^>]*aria-label="What this camera is for"[\s\S]*?<\/select>/.exec(html)?.[0].match(/<option value="([^"]*)" selected=""/)?.[1];
+
+  it('its row says it; the list of what it saw is there for trucks, not for trolleys', () => {
+    const page = (use: Camera['use']) => render(<CamerasOverview factoryId={F} />, seed([{ ...camera, use }]));
+    expect(page('truck')).toContain('Truck · Press shop · Online');
+    expect(page('truck')).toContain('What it saw');
+    expect(page('trolley')).toContain('Gangsaw trolley · Press shop · Online');
+    expect(page('trolley')).not.toContain('What it saw');
+    expect(page(null)).toContain('>Press shop · Online');
+  });
+
+  it('its settings ask only what goes with it', () => {
+    const truck = settings({ use: 'truck' });
+    expect(chosen(truck)).toBe('truck');
+    expect(truck).toContain('Alert when it sees a truck');
+    for (const measuring of ['Measure what lies under it', 'It hangs above a gate', 'The scale']) expect(truck).not.toContain(measuring);
+    const trolley = settings({ use: 'trolley' });
+    expect(chosen(trolley)).toBe('trolley');
+    expect(trolley).not.toContain('Alert when it sees a truck');
+    for (const measuring of ['Measure what lies under it', 'It hangs above a gate', 'The scale']) expect(trolley).toContain(measuring);
+    // nobody has said: everything, as before
+    const both = settings({ use: null });
+    expect(chosen(both)).toBe('');
+    for (const asked of ['Alert when it sees a truck', 'Measure what lies under it']) expect(both).toContain(asked);
   });
 });
 

@@ -13,6 +13,7 @@
  * Pure, so tested: the words of the page.
  */
 import type { Tone } from '@/components/ui/simple';
+import type { CameraUse } from '@/lib/camera-use';
 import type { Translate, TranslatePlural } from '@/lib/i18n/translate';
 import type { TruckEntry } from '@/lib/truck-entry';
 
@@ -147,6 +148,8 @@ export interface Camera {
   settings: CamSettings;
   /** A truck it sees (2.9.6: something in front of it) alerts the factory's admins. */
   view_alert: boolean;
+  /** What it is for: a gangsaw's trolleys or trucks; null or left out: nobody has said (lib/camera-use.ts). */
+  use?: CameraUse | null;
   last_picture: CamPicture | null;
   /** Its measuring settings (a server from before 2026-12-24 sends none: not measuring). */
   measure?: CamMeasure;
@@ -193,6 +196,8 @@ export interface CamSettingsBody {
   cam: Pick<CamSettings, 'flip' | 'mirror' | 'pic_every_s' | 'exposure' | 'gain'>;
   machine_id: string | null;
   view_alert: boolean;
+  /** What it is for; null: not said. Left out: as it was. */
+  use?: CameraUse | null;
   measure?: Pick<CamMeasure, 'on' | 'thing' | 'distance_mm' | 'mount_mm'> & {
     /** Left out: kept as it is. Null: not above a gate. The wall's side alone: the server keeps the line under the lens. */
     gate?: { wall: GateWall; inwards?: GateInwards } | null;
@@ -289,13 +294,15 @@ export function summaryWords(cameras: Camera[], t: Translate, tn: TranslatePlura
 
 // --- measuring ---------------------------------------------------------------------------------------------------
 
-/** A camera's measuring settings, or "not measuring" when the server sent none. */
-export function measureOf(c: Pick<Camera, 'measure'>): CamMeasure {
-  return c.measure ?? { on: false, thing: 'any', distance_mm: null, mount_mm: null, lens: null, calibrated_at: null, gate: null };
+const NOT_MEASURING: CamMeasure = { on: false, thing: 'any', distance_mm: null, mount_mm: null, lens: null, calibrated_at: null, gate: null };
+
+/** A camera's measuring settings, or "not measuring" when the server sent none, or it is for trucks (which measures nothing, whatever they say). */
+export function measureOf(c: Pick<Camera, 'measure' | 'use'>): CamMeasure {
+  return c.use === 'truck' || !c.measure ? NOT_MEASURING : c.measure;
 }
 
 /** Its gate settings when it measures above a gate (the server's own rule: measuring on, and a gate set); else null. */
-export function gateOf(c: Pick<Camera, 'measure'>): CamGate | null {
+export function gateOf(c: Pick<Camera, 'measure' | 'use'>): CamGate | null {
   const m = measureOf(c);
   return m.on && m.gate ? m.gate : null;
 }
@@ -384,7 +391,7 @@ export interface MeasureWords {
  * What a measuring camera's newest picture showed, for the line under the picture; null for a camera that does not
  * measure. In order: its sizes; an outline with no scale yet (what is still to set); no outline (why); not measured.
  */
-export function measurementWords(c: Pick<Camera, 'measure' | 'last_measurement' | 'last_picture'>, t: Translate): MeasureWords | null {
+export function measurementWords(c: Pick<Camera, 'measure' | 'use' | 'last_measurement' | 'last_picture'>, t: Translate): MeasureWords | null {
   const measure = measureOf(c);
   if (!measure.on) return null;
   if (measure.gate) {
@@ -476,7 +483,7 @@ export function whiteWords(c: Pick<Camera, 'white'>, t: Translate, when: (iso: s
 }
 
 /** Can the scale be set from the camera's newest picture? Its outline and a distance are needed. */
-export function canCalibrate(c: Pick<Camera, 'measure' | 'last_measurement' | 'last_picture'>): boolean {
+export function canCalibrate(c: Pick<Camera, 'measure' | 'use' | 'last_measurement' | 'last_picture'>): boolean {
   const m = c.last_measurement ?? null;
   return measureOf(c).on && Boolean(m?.corners) && m?.picture_id === c.last_picture?.id && (m?.distance_mm ?? null) !== null;
 }

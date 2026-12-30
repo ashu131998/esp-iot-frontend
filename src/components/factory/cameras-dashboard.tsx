@@ -15,6 +15,7 @@ import { Sheet } from '@/components/ui/sheet';
 import { ListEmpty, ListGroup, SummaryCard, TONE_DOT, type Tone } from '@/components/ui/simple';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { cameraUseWord } from '@/lib/camera-use';
 import {
   EVENT_TONE, cameraEventsQueryKey, cameraTitle, camerasQueryKey, eventWords, gateOf, laserWord, measureOf, measurementWords, outlinePoints,
   pictureKindWord, pictureUrl, summaryWords, type Camera, type CameraEvent,
@@ -91,11 +92,12 @@ export function CamerasOverview({ factoryId }: { factoryId: string }) {
 }
 
 /**
- * Does a monitor's list of what it saw (a truck) belong on the page? Not for one above a gate with its alert off: it
- * measures the trolleys that roll under it, and their blocks are on its machine's page.
+ * Does a monitor's list of what it saw (a truck) belong on the page? By what it is for: trucks, not trolleys. Where nobody
+ * has said: not for one above a gate with its alert off, which measures the trolleys that roll under it, and their blocks
+ * are on its machine's page.
  */
-export function listsWhatItSaw(camera: Pick<Camera, 'measure' | 'view_alert'>): boolean {
-  return camera.view_alert || !gateOf(camera);
+export function listsWhatItSaw(camera: Pick<Camera, 'measure' | 'view_alert' | 'use'>): boolean {
+  return camera.use ? camera.use === 'truck' : camera.view_alert || !gateOf(camera);
 }
 
 /** A row's dot: red with something in front of it, amber when it is off or its camera reports a fault, else green. */
@@ -151,7 +153,7 @@ function MonitorRow({ factoryId, camera }: { factoryId: string; camera: Camera }
         <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', TONE_DOT[monitorTone(camera)])} />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium text-foreground">{title}</span>
-          <span className="block truncate text-sm text-muted">{lineName(camera.line_id)} · {status}</span>
+          <span className="block truncate text-sm text-muted">{[camera.use && cameraUseWord(camera.use, t), lineName(camera.line_id), status].filter(Boolean).join(' · ')}</span>
         </span>
       </button>
       <Button size="sm" variant="secondary" onClick={() => setWatching(true)} aria-label={t('Watch live')}>
@@ -217,7 +219,7 @@ export function MonitorPanel({ factoryId, camera }: { factoryId: string; camera:
         {snap.error && <p className="text-sm text-red-600">{snap.error.message}</p>}
         <LastPicture factoryId={factoryId} camera={camera} />
         <Measured camera={camera} />
-        {!camera.view_alert && canWriteFactory && !gateOf(camera) && (
+        {!camera.view_alert && canWriteFactory && listsWhatItSaw(camera) && (
           <p className="text-xs text-muted">{t('Its alert is switched off: what it sees is only listed below.')}</p>
         )}
       </div>

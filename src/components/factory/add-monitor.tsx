@@ -3,10 +3,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
+import { CameraUseField } from '@/components/factory/camera-use-field';
 import { Button } from '@/components/ui/button';
 import { Sheet } from '@/components/ui/sheet';
 import { api } from '@/lib/api';
 import { isCamera, type AdminBoard } from '@/lib/board-status';
+import type { CameraUse } from '@/lib/camera-use';
 import { camerasQueryKey } from '@/lib/cameras';
 import { formatDateTime } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
@@ -39,7 +41,8 @@ export function pickedMonitor(waiting: AdminBoard[], picked: string): string {
 /**
  * Add a lidar monitor to this factory (the owner, 2026-12-29: "there can be multiple lidar monitor which can be
  * added"): a new one, switched on, reports as not claimed; picked here, it gets this factory and a login of its own
- * (the Boards page's claim), and shows on the page. Our super admin's: the claim is a staff route.
+ * (the Boards page's claim) once it is said what it is for, and shows on the page. Our super admin's: the claim is a
+ * staff route.
  */
 export function AddMonitorSheet({ factoryId, onClose }: { factoryId: string; onClose: () => void }) {
   const { t } = useT();
@@ -61,9 +64,10 @@ export function AddMonitorForm({ factoryId, onClose }: { factoryId: string; onCl
   });
   const waiting = newMonitors(boards.data?.boards ?? []);
   const [picked, setPicked] = useState('');
+  const [use, setUse] = useState<CameraUse | null>(null);
   const boardId = pickedMonitor(waiting, picked);
   const add = useMutation({
-    mutationFn: () => api.adminBoardClaim(boardId, { factory_id: factoryId }),
+    mutationFn: () => api.adminBoardClaim(boardId, { factory_id: factoryId, use }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: camerasQueryKey(factoryId) });
       queryClient.invalidateQueries({ queryKey: ['admin-boards'] });
@@ -105,9 +109,10 @@ export function AddMonitorForm({ factoryId, onClose }: { factoryId: string; onCl
           })}
         </div>
       )}
+      {waiting.length > 0 && <CameraUseField value={use} onChange={setUse} t={t} />}
       {add.isError && <p className="text-red-600">{(add.error as Error).message}</p>}
       <div className="flex gap-2">
-        <Button disabled={!boardId || add.isPending} onClick={() => add.mutate()}>{add.isPending ? t('Adding…') : t('Add')}</Button>
+        <Button disabled={!boardId || !use || add.isPending} onClick={() => add.mutate()}>{add.isPending ? t('Adding…') : t('Add')}</Button>
         <Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button>
       </div>
     </div>

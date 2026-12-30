@@ -1407,8 +1407,9 @@ export const api = {
 
   adminBoardClaim: (
     boardId: string,
-    // `machine`: the one it is put on (null: on none yet); left out for what is on none (a camera, a rescue box, the gate's terminal)
-    body: { factory_id: string; settings?: BoardSettings; machine?: ClaimMachine },
+    // `machine`: the one it is put on (null: on none yet); left out for what is on none (a camera, a rescue box, the gate's
+    // terminal). `use`: what a camera is for (lib/camera-use.ts)
+    body: { factory_id: string; settings?: BoardSettings; machine?: ClaimMachine; use?: import('./camera-use').CameraUse | null },
     options?: ApiRequestOptions,
   ) =>
     request<{ ok: boolean; cfg_version: number; factory_id: string; line_id: string; machine?: { machine_id: string; name: string; created: boolean } }>(

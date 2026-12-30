@@ -267,12 +267,86 @@ describe('several blocks on one trolley (the owner, 2026-12-29: "mark it in the 
     expect(row).toContain('aria-label="Delete"');
   });
 
-  it('while it is counted it says so, and nothing can be done with it yet; a rough size is marked', () => {
-    const none = { length_mm: null, width_mm: null, height_mm: null, measured: false, camera_size: null };
-    const [row] = list(table({ queue: [block(20, { ...none, counting: true })] }));
-    expect(words(row)).toContain('Counting the blocks…');
-    expect(row).not.toContain('Mark as produced');
-    expect(row).not.toContain('aria-label="Delete"');
+  it('a rough size is marked', () => {
     expect(words(list(table({ queue: [block(20, { about: true })] }))[0])).toContain('≈ 14.0');
+  });
+});
+
+describe('marble that is cut already (the owner, 2026-12-30: never in the queue)', () => {
+  const list = (html: string) => rows(html).filter((r) => r.includes('data-block'));
+  const none = { length_mm: null, width_mm: null, height_mm: null, measured: false, camera_size: null };
+  const asked = (n: number, more: Partial<Block> = {}) => block(30, { n, of: 2, check: ['photos_missing', 'maybe_cut'], ...more });
+  const doing = { factoryId: F, canWrite: true, busy: null as string | null, change: () => {}, open: () => {} };
+  const buttons = (html: string) => [...html.matchAll(/<button[^>]*>(?:<svg.*?<\/svg>)?([^<]*)/g)].map((m) => m[1]);
+
+  it('a trolley that just passed is no row and no number until its photos are read: one line says so', () => {
+    const html = table({ queue: [block(11), block(12, { ...none, counting: true }), block(13)] });
+    expect(words(html)).toContain('2 blocks in the queue');
+    expect(list(html).slice(0, 2).map((r) => /data-block="cam-1\/(\d+)"/.exec(r)?.[1])).toEqual(['11', '13']);
+    expect(words(html)).toContain('A trolley has passed. Its photos are being read, which takes a few minutes.');
+    expect(words(table({ queue: [12, 13].map((n) => block(n, { ...none, counting: true })) }))).toContain('2 trolleys have passed.');
+    expect(words(table({ queue: [block(12, { ...none, counting: true })] }))).toContain('No block is waiting.');
+    expect(table()).not.toContain('data-passing');
+  });
+
+  it('nothing seen on a trolley: a row without a number, not counted as a block', () => {
+    const html = table({ queue: [block(11), block(12, { ...none, empty: true, check: ['rolled_back'] }), block(13)] });
+    expect(words(html)).toContain('2 blocks in the queue');
+    const [one, back, two] = list(html).map(words);
+    expect(one).toContain('No. 1');
+    expect(back).toContain('Rolled back out');
+    expect(back).toContain('Please check: Did this trolley go in?YesNo');
+    expect(back).not.toContain('No. ');
+    expect(two).toContain('No. 2');
+    // a row to look at, though no block waits: not "No block is waiting."
+    expect(words(table({ queue: [block(12, { ...none, empty: true, check: ['not_judged'] })] }))).not.toContain('No block is waiting.');
+  });
+
+  it('not sure which it is: asked once a trolley, with two buttons, on a computer and on a phone; a worker reads the question only', () => {
+    const html = table({ queue: [asked(1), asked(2)], produced: [], produced_total: 0 });
+    const [first, second] = list(html);
+    expect(words(first)).toContain('Please check: Block or cut marble? Some photos are missing.');
+    expect(buttons(first.slice(first.indexOf('data-cut-question')))).toEqual(expect.arrayContaining(['Block', 'Cut marble']));
+    expect(second).not.toContain('data-cut-question');
+    expect(html.match(/data-cut-question/g)).toHaveLength(2);   // the table's row and the phone's
+    // on the phone the two stand under the row, not inside it: a button in a button is none
+    const phone = html.slice(html.indexOf('</table>'));
+    expect(phone.indexOf('data-cut-question')).toBeGreaterThan(phone.indexOf('</button>'));
+    asWorker(() => {
+      const seen = table({ queue: [asked(1)] });
+      expect(words(seen)).toContain('Block or cut marble?');
+      expect(seen).not.toContain('data-cut-question');
+    });
+    expect(table()).not.toContain('data-cut-question');
+    expect(words(table({ queue: [asked(1)] }, 'hi'))).toContain('कृपया जाँचें: ब्लॉक है या कटा हुआ मार्बल?');
+    expect(words(table({ queue: [asked(1)] }, 'gu'))).toContain('કૃપા કરી તપાસો: બ્લોક છે કે કાપેલો માર્બલ?');
+  });
+
+  it('opened it asks as well; the answer is of the whole trolley; while one is saved both wait', () => {
+    const html = render(<BlockDetails block={asked(1)} place={1} doing={doing} error={null} />);
+    expect(html).toContain('data-cut-question');
+    const waits = render(<BlockDetails block={asked(1)} place={1} doing={{ ...doing, busy: 'cam-1/30' }} error={null} />);
+    const part = waits.slice(waits.indexOf('data-cut-question'), waits.indexOf('</span>', waits.indexOf('data-cut-question')));
+    expect(part.match(/<button[^>]* disabled/g)).toHaveLength(2);
+  });
+
+  it('those said to be cut marble are counted at the end of the table, with what was deleted; opened, one can be put back', () => {
+    expect(words(table({ cut: [asked(1, { cut_at: '2026-12-30T05:00:00.000Z' })], cut_total: 3 }))).toContain('Cut marble, last 7 days: 3 · Show');
+    expect(words(table({ deleted: [deleted(7)], deleted_total: 2, cut_total: 1 }))).toContain('2 deleted · Cut marble, last 7 days: 1 · Show');
+    asWorker(() => expect(words(table({ cut_total: 3 }))).not.toContain('Cut marble'));
+    const html = render(<BlockDetails block={asked(1, { cut_at: '2026-12-30T05:00:00.000Z' })} place={null} doing={doing} error={null} />);
+    expect(words(html)).toMatch(/Cut marbleMarked by hand, 30 Dec, 10:30 am/);
+    expect(html).not.toContain('data-cut-question');
+    expect(words(html)).toContain('Put back');
+    expect(words(html)).not.toMatch(/Mark as produced|In queue/);
+    // the count took it for cut marble by itself: how, and why; no size is made up, and it is not called empty
+    const taken = render(<BlockDetails block={block(31, { ...none, empty: true, check: ['edges_missing'], cut_at: '2026-12-30T05:00:00.000Z', cut_how: 'out' })} place={null} doing={doing} error={null} />);
+    expect(words(taken)).toContain('Please check: Not all four edges were seen.');
+    expect(words(taken)).toContain('This trolley rolled out, so it was taken for cut marble.');
+    expect(words(taken)).toMatch(/Cut marbleRolled out/);
+    expect(words(taken)).toContain('Put back');
+    expect(words(taken)).not.toMatch(/No block was seen|Length|Mark as produced/);
+    // one of its blocks was produced before that: it is what it was
+    expect(words(render(<BlockDetails block={asked(1, { state: 'produced', produced_at: '2026-12-30T04:00:00.000Z', cut_at: '2026-12-30T05:00:00.000Z', check: [] })} place={null} doing={doing} error={null} />))).toContain('Back to the queue');
   });
 });

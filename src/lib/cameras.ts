@@ -70,11 +70,19 @@ export const MEASURED_THINGS: readonly MeasuredThing[] = ['any', 'stone'];
 /** The side of the picture the wall is on, for a monitor that hangs on the wall above a gate. */
 export type GateWall = 'right' | 'left';
 export const GATE_WALLS: readonly GateWall[] = ['right', 'left'];
+/**
+ * Which way a trolley rolls when it goes IN, to the machine, as a monitor above a gate sees it (2026-12-30): towards the
+ * wall it hangs on and under it, or out from under that wall and away from it. One rolling the other way is rolling
+ * out: cut marble, which is not put in the machine's queue. A server from before this says nothing: towards the wall.
+ */
+export type GateInwards = 'wall' | 'away';
+export const GATE_INWARDS: readonly GateInwards[] = ['wall', 'away'];
 
 /** A monitor above a gate: the column under its lens (a share of the picture's width) and the wall's side. */
 export interface CamGate {
   line: number;
   wall: GateWall;
+  inwards?: GateInwards;
 }
 
 /** A camera's measuring settings, as the server keeps them (never sent to the camera). */
@@ -176,7 +184,7 @@ export interface CamSettingsBody {
   view_alert: boolean;
   measure?: Pick<CamMeasure, 'on' | 'thing' | 'distance_mm' | 'mount_mm'> & {
     /** Left out: kept as it is. Null: not above a gate. The wall's side alone: the server keeps the line under the lens. */
-    gate?: { wall: GateWall } | null;
+    gate?: { wall: GateWall; inwards?: GateInwards } | null;
   };
 }
 
@@ -279,6 +287,10 @@ export function measureOf(c: Pick<Camera, 'measure'>): CamMeasure {
 export function gateOf(c: Pick<Camera, 'measure'>): CamGate | null {
   const m = measureOf(c);
   return m.on && m.gate ? m.gate : null;
+}
+
+export function gateInwardsWord(inwards: GateInwards, t: Translate): string {
+  return inwards === 'away' ? t('Out from under the wall, away from it') : t('Towards the wall, and under it');
 }
 
 export function gateWallWord(wall: GateWall, t: Translate): string {

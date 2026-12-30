@@ -35,7 +35,7 @@ describe('the screen never zooms', () => {
     for (const [name, layout] of Object.entries(layouts)) {
       expect(layout.viewport, name).toMatchObject(NO_ZOOM);
     }
-  });
+  }, 30_000);   // four whole layouts are loaded: on a busy computer that takes longer than a test's usual 5 s
 
   it('a finger only scrolls the page: no pinch, no double tap (iPhones ignore the viewport\'s no-zoom)', () => {
     const css = readFileSync(join(__dirname, '..', '..', 'app', 'globals.css'), 'utf8');

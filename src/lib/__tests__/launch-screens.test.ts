@@ -72,7 +72,7 @@ describe('the app\'s page head', () => {
     const { generateMetadata } = await import('@/app/layout');
     const meta = await generateMetadata();
     expect(meta.appleWebApp).toMatchObject({ capable: true, startupImage: LAUNCH_SCREENS });
-  });
+  }, 30_000);   // the root layout is loaded here: on a busy computer that takes longer than a test's usual 5 s
 
   it('Android (it has the APK), and any other address: no launch screens', async () => {
     process.env.FACTORY_HOST_SUFFIX = 'floorbeat.in';

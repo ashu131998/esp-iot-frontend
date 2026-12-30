@@ -152,4 +152,9 @@ export const cameras: Messages = {
   "Each trolley that rolls under it is counted and measured. Its blocks are on its machine's page.": "તેની નીચેથી પસાર થતી દરેક ટ્રોલી ગણાય અને મપાય છે. તેના બ્લોક તેના મશીનના પેજ પર છે.",
   "Not set yet: no trolley can be measured until it is.": "હજી સેટ નથી: સેટ થાય ત્યાં સુધી કોઈ ટ્રોલી માપી શકાતી નથી.",
   "To set it: switch \"It hangs above a gate\" off and save, set the scale from one thing whose length you know, then switch it on again.": "સેટ કરવા માટે: \"તે ગેટની ઉપર લગાવેલું છે\" બંધ કરીને સેવ કરો, જેની લંબાઈ તમને ખબર છે તેવી કોઈ વસ્તુથી માપપટ્ટી સેટ કરો, પછી તેને ફરી ચાલુ કરો.",
+  // which way a trolley rolls in under a monitor above a gate (2026-12-30)
+  "Which way a trolley rolls in, to the machine": "ટ્રોલી મશીન તરફ, અંદર, કઈ બાજુ જાય છે",
+  "Towards the wall, and under it": "દીવાલ તરફ, અને તેની નીચેથી",
+  "Out from under the wall, away from it": "દીવાલની નીચેથી નીકળીને, તેનાથી દૂર",
+  "A trolley rolling the other way is rolling out: that is cut marble, and it is not put in the queue.": "ઊંધી બાજુ જતી ટ્રોલી બહાર જઈ રહી છે: તે કાપેલો માર્બલ છે, અને તેને કતારમાં મુકાતો નથી.",
 };

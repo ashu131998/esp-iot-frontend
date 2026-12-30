@@ -8,8 +8,9 @@ import { Field, Input, Select } from '@/components/ui/input';
 import { Sheet } from '@/components/ui/sheet';
 import { api } from '@/lib/api';
 import {
-  GATE_WALLS, MEASURED_THINGS, PICTURE_EVERY, cameraTitle, camerasQueryKey, canCalibrate, canSetWhite, gateWallWord, inToMm, measureOf,
-  measuredThingWord, mmToIn, pictureEveryWord, sizeWord, whiteFixed, whiteOf, whiteWords, type Camera, type GateWall, type MeasuredThing,
+  GATE_INWARDS, GATE_WALLS, MEASURED_THINGS, PICTURE_EVERY, cameraTitle, camerasQueryKey, canCalibrate, canSetWhite, gateInwardsWord, gateWallWord,
+  inToMm, measureOf, measuredThingWord, mmToIn, pictureEveryWord, sizeWord, whiteFixed, whiteOf, whiteWords, type Camera, type GateInwards,
+  type GateWall, type MeasuredThing,
 } from '@/lib/cameras';
 import { useFactoryRefs } from '@/lib/factory-refs-context';
 import { formatDateTime } from '@/lib/format';
@@ -24,7 +25,8 @@ import { useT } from '@/lib/i18n/context';
  * Above a gate (the owner, 2026-12-29: "this should on the dashboard"): a monitor on the wall above a gate, looking
  * straight down, is said to be one here, with the side of the picture the wall is on and its laser's reading of the
  * empty trolley bed (the heights of the blocks come from it). The server then counts and measures each trolley that
- * rolls under it; the line under its lens is kept by the server, never changed from here.
+ * rolls under it; the line under its lens is kept by the server, never changed from here. Which way a trolley rolls
+ * IN is said here too (2026-12-30): one rolling the other way is cut marble rolling out, and is nothing for the queue.
  */
 export function CameraSettingsSheet({ factoryId, camera, onClose }: { factoryId: string; camera: Camera; onClose: () => void }) {
   const { t } = useT();
@@ -51,6 +53,7 @@ export function CameraSettingsForm({ factoryId, camera, onClose }: { factoryId: 
   const [mount, setMount] = useState(mmToIn(stored.mount_mm));
   const [gate, setGate] = useState(Boolean(stored.gate));
   const [wall, setWall] = useState<GateWall>(stored.gate?.wall ?? GATE_WALLS[0]);
+  const [inwards, setInwards] = useState<GateInwards>(stored.gate?.inwards ?? GATE_INWARDS[0]);
   // what its laser read with its newest picture: with the empty trolley under it, that is the reading asked for
   const laserMm = camera.last_picture?.distance_mm ?? null;
   const laserIn = mmToIn(laserMm);
@@ -61,7 +64,7 @@ export function CameraSettingsForm({ factoryId, camera, onClose }: { factoryId: 
       view_alert: viewAlert,
       measure: {
         on: measuring, thing, distance_mm: inToMm(distance, stored.distance_mm), mount_mm: inToMm(mount, stored.mount_mm),
-        gate: gate ? { wall } : null,
+        gate: gate ? { wall, inwards } : null,
       },
     }),
     onSuccess: () => {
@@ -138,11 +141,21 @@ export function CameraSettingsForm({ factoryId, camera, onClose }: { factoryId: 
               </span>
             </label>
             {gate && (
-              <Field label={t('Where the wall is')}>
-                <Select value={wall} onChange={(e) => setWall(e.target.value as GateWall)}>
-                  {GATE_WALLS.map((v) => <option key={v} value={v}>{gateWallWord(v, t)}</option>)}
-                </Select>
-              </Field>
+              <>
+                <Field label={t('Where the wall is')}>
+                  <Select value={wall} onChange={(e) => setWall(e.target.value as GateWall)}>
+                    {GATE_WALLS.map((v) => <option key={v} value={v}>{gateWallWord(v, t)}</option>)}
+                  </Select>
+                </Field>
+                <Field label={t('Which way a trolley rolls in, to the machine')}>
+                  <Select value={inwards} onChange={(e) => setInwards(e.target.value as GateInwards)}>
+                    {GATE_INWARDS.map((v) => <option key={v} value={v}>{gateInwardsWord(v, t)}</option>)}
+                  </Select>
+                </Field>
+                <p className="-mt-2 text-xs text-muted">
+                  {t('A trolley rolling the other way is rolling out: that is cut marble, and it is not put in the queue.')}
+                </p>
+              </>
             )}
             <Field label={gate ? t('The laser\'s reading of the empty trolley bed (inches)') : t('Height of the camera above what the thing stands on (inches)')}>
               <Input type="number" inputMode="decimal" min={2} max={1181} step="0.1" value={mount} onChange={(e) => setMount(e.target.value)} />

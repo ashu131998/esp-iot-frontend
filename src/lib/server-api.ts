@@ -182,7 +182,7 @@ export const serverApi = {
     ),
   ),
   machineAlerts: cache((factoryId: string, machineId: string) =>
-    serverRequest<import('@/lib/machine-alerts').MachineAlerts>(
+    serverRequest<import('@/lib/whatsapp-alerts').WhatsAppAlerts>(
       `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/whatsapp-alerts`,
     ),
   ),

@@ -1,7 +1,7 @@
 'use client';
 
-import { useMutation } from '@tanstack/react-query';
-import { MessageCircle } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ChevronRight, MessageCircle } from 'lucide-react';
 import { useState } from 'react';
 
 import { ShiftSign } from '@/components/attendance-app/worker-details';
@@ -12,49 +12,105 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useT } from '@/lib/i18n/context';
 import {
-  alertsChanged, alertsFormOf, nobodyChosen, toldCount, withWorker, workerGroups, type AlertWorker, type MachineAlerts, type MachineAlertsForm,
-} from '@/lib/machine-alerts';
+  alertsChanged, alertsFormOf, nobodyChosen, toldCount, truckAlertsQueryKey, withWorker, workerGroups,
+  type AlertWorker, type AlertsForm, type WhatsAppAlerts,
+} from '@/lib/whatsapp-alerts';
 import { cn } from '@/lib/utils';
+
+/** On, and how many workers get them; or off. */
+function ToldWord({ alerts }: { alerts: WhatsAppAlerts }) {
+  const { t, tn } = useT();
+  return <span className={cn('font-semibold', alerts.on ? 'text-emerald-700' : 'text-muted')}>{alerts.on ? tn(toldCount(alerts), '{count} worker', '{count} workers') : t('Off')}</span>;
+}
 
 /**
  * A machine's WhatsApp alerts, at the top of its own page beside Calibrate (the owner, 2026-12-30: "give option to enable
  * alerts ... better on the individual machine page"): a button that says whether they are on, and the sheet that sets
- * them (lib/machine-alerts.ts). For those who can change the factory, where messages go out from (`alerts`: null when the
+ * them (lib/whatsapp-alerts.ts). For those who can change the factory, where messages go out from (`alerts`: null when the
  * server does not say, or not to this person).
  */
-export function MachineAlertsButton({ factoryId, alerts }: { factoryId: string; alerts: MachineAlerts | null }) {
+export function MachineAlertsButton({ factoryId, machineId, machine, alerts }: { factoryId: string; machineId: string; machine: string; alerts: WhatsAppAlerts | null }) {
   const { canWriteFactory } = useAuth();
-  const { t, tn } = useT();
-  const [saved, setSaved] = useState<MachineAlerts | null>(null);
+  const { t } = useT();
+  const [saved, setSaved] = useState<WhatsAppAlerts | null>(null);
   const [open, setOpen] = useState(false);
   const now = saved ?? alerts;
   if (!canWriteFactory || !now?.available) return null;
-  const told = toldCount(now);
   return (
     <>
-      <Button variant="secondary" size="sm" onClick={() => setOpen(true)} data-machine-alerts={now.on ? 'on' : 'off'}>
+      <Button variant="secondary" size="sm" onClick={() => setOpen(true)} data-whatsapp-alerts={now.on ? 'on' : 'off'}>
         <MessageCircle className={cn('mr-1.5 h-4 w-4', now.on ? 'text-emerald-600' : 'text-gray-400')} aria-hidden="true" />
-        {t('WhatsApp alerts')}
-        <span className={cn('ml-1.5 font-semibold', now.on ? 'text-emerald-700' : 'text-muted')}>{now.on ? tn(told, '{count} worker', '{count} workers') : t('Off')}</span>
+        <span className="mr-1.5">{t('WhatsApp alerts')}</span>
+        <ToldWord alerts={now} />
       </Button>
-      {open && <MachineAlertsSheet factoryId={factoryId} alerts={now} onSaved={(next) => { setSaved(next); setOpen(false); }} onClose={() => setOpen(false)} />}
+      {open && (
+        <WhatsAppAlertsSheet
+          title={t('WhatsApp alerts for {machine}', { machine })}
+          when={t('When this machine stops for 2 minutes, and when it runs again. The message has a link to give the reason.')}
+          alerts={now}
+          save={(form) => api.setMachineAlerts(factoryId, machineId, form)}
+          onSaved={(next) => { setSaved(next); setOpen(false); }}
+          onClose={() => setOpen(false)}
+        />
+      )}
     </>
   );
 }
 
-/** On or off and, once on, who gets them: ticked, then saved together. */
-export function MachineAlertsSheet({ factoryId, alerts, onSaved, onClose }: {
-  factoryId: string;
-  alerts: MachineAlerts;
-  onSaved: (alerts: MachineAlerts) => void;
+/**
+ * The same of the trucks a lidar monitor sees ("also, i need alert for truck entry"): the first row of its list of them,
+ * on the Lidar monitoring page.
+ */
+export function TruckAlertsRow({ factoryId, boardId, monitor }: { factoryId: string; boardId: string; monitor: string }) {
+  const { canWriteFactory } = useAuth();
+  const { t } = useT();
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const { data: alerts } = useQuery({
+    queryKey: truckAlertsQueryKey(factoryId, boardId),
+    queryFn: ({ signal }) => api.truckAlerts(factoryId, boardId, { signal }),
+    enabled: canWriteFactory,
+    staleTime: 60_000,
+  });
+  if (!canWriteFactory || !alerts?.available) return null;
+  const when = t('When a truck comes in. The message has a link to give its details.');
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} data-whatsapp-alerts={alerts.on ? 'on' : 'off'} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50">
+        <MessageCircle className={cn('h-5 w-5 shrink-0', alerts.on ? 'text-emerald-600' : 'text-gray-400')} aria-hidden="true" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium text-foreground">{t('WhatsApp alerts')}</span>
+          <span className="block text-sm text-muted">{when}</span>
+        </span>
+        <span className="shrink-0 text-sm"><ToldWord alerts={alerts} /></span>
+        <ChevronRight className="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
+      </button>
+      {open && (
+        <WhatsAppAlertsSheet
+          title={t('WhatsApp alerts for {machine}', { machine: monitor })}
+          when={when}
+          alerts={alerts}
+          save={(form) => api.setTruckAlerts(factoryId, boardId, form)}
+          onSaved={(next) => { queryClient.setQueryData(truckAlertsQueryKey(factoryId, boardId), next); setOpen(false); }}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
+  );
+}
+
+/** On or off and, once on, who gets them: ticked, then saved together. `when`: what they are told of. */
+export function WhatsAppAlertsSheet({ title, when, alerts, save: send, onSaved, onClose }: {
+  title: string;
+  when: string;
+  alerts: WhatsAppAlerts;
+  save: (form: AlertsForm) => Promise<WhatsAppAlerts>;
+  onSaved: (alerts: WhatsAppAlerts) => void;
   onClose: () => void;
 }) {
   const { t } = useT();
-  const [form, setForm] = useState<MachineAlertsForm>(() => alertsFormOf(alerts));
-  const save = useMutation({
-    mutationFn: () => api.setMachineAlerts(factoryId, alerts.machine_id, form),
-    onSuccess: onSaved,
-  });
+  const [form, setForm] = useState<AlertsForm>(() => alertsFormOf(alerts));
+  const save = useMutation({ mutationFn: () => send(form), onSuccess: onSaved });
   const { here, others, named } = workerGroups(alerts.workers);
   const list = (workers: AlertWorker[], heading: string | null) => workers.length > 0 && (
     <div>
@@ -67,12 +123,12 @@ export function MachineAlertsSheet({ factoryId, alerts, onSaved, onClose }: {
     </div>
   );
   return (
-    <Sheet title={t('WhatsApp alerts for {machine}', { machine: alerts.machine })} onClose={onClose}>
+    <Sheet title={title} onClose={onClose}>
       <div className="space-y-5">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="font-medium text-foreground">{t('Send WhatsApp alerts')}</p>
-            <p className="mt-0.5 text-sm text-muted">{t('When this machine stops for 2 minutes, and when it runs again. The message has a link to give the reason.')}</p>
+            <p className="mt-0.5 text-sm text-muted">{when}</p>
           </div>
           <div className="pt-1"><Switch checked={form.on} disabled={save.isPending} onChange={(on) => setForm({ ...form, on })} label={t('Send WhatsApp alerts')} /></div>
         </div>
@@ -92,7 +148,7 @@ export function MachineAlertsSheet({ factoryId, alerts, onSaved, onClose }: {
 
         {/* in view however long the list is: at the sheet's very bottom, over its padding (ui/sheet.tsx) */}
         <div
-          className="sticky -bottom-[calc(1rem+env(safe-area-inset-bottom))] -mx-4 -mb-[calc(1rem+env(safe-area-inset-bottom))] border-t bg-white px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 sm:-bottom-6 sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-3"
+          className="sticky -bottom-[calc(1rem+env(safe-area-inset-bottom))] -mx-4 -mb-[calc(1rem+env(safe-area-inset-bottom))] border-t bg-white px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 sm:-bottom-6 sm:-mx-6 sm:-mb-6 sm:rounded-b-2xl sm:px-6 sm:pb-3"
           data-sheet-foot
         >
           {save.isError && <p className="mb-2 text-sm text-red-600" role="alert">{t('Could not save. Try again.')}</p>}

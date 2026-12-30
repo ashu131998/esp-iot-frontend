@@ -219,7 +219,7 @@ export interface AttendanceWorkers {
   machine_kinds?: MachineKind[];
   /**
    * Whether workers can be told on WhatsApp when a machine stops and when it runs again: those ticked on the machine's own
-   * page (lib/machine-alerts.ts). Not where WhatsApp is not set up, nor at a demo plant.
+   * page (lib/whatsapp-alerts.ts). Not where WhatsApp is not set up, nor at a demo plant.
    */
   machine_messages?: boolean;
   /**

@@ -18,7 +18,7 @@ import { hi } from '@/lib/i18n/messages/hi';
 const auth = { canWriteFactory: true, isInternalStaff: false, isSuperAdmin: false };
 vi.mock('@/lib/auth-context', () => ({ useAuth: () => auth }));
 
-const { CamerasOverview, MonitorPanel, listsWhatItSaw, monitorTone, refreshCameras } = await import('@/components/factory/cameras-dashboard');
+const { CamerasOverview, EventRow, MonitorPanel, listsWhatItSaw, monitorTone, refreshCameras } = await import('@/components/factory/cameras-dashboard');
 const { AddMonitorForm, ON_AIR_MS, newMonitors, onAir, pickedMonitor } = await import('@/components/factory/add-monitor');
 const { CameraSettingsForm, ScaleForm, WhiteForm, WHITE_REFRESH_MS } = await import('@/components/factory/camera-settings');
 
@@ -167,6 +167,24 @@ describe('the Lidar monitoring page', () => {
     expect(client.getQueryState(camerasQueryKey(F))?.isInvalidated).toBe(true);
     expect(client.getQueryState(cameraEventsQueryKey(F, CAM))?.isInvalidated).toBe(true);
     expect(client.getQueryState(camerasQueryKey('other-mill'))?.isInvalidated).toBe(false);
+  });
+});
+
+describe('a truck in the list of what it saw', () => {
+  const row = (entry: CameraEvent['entry'], messages: Record<string, string> | null = null) => render(
+    <EventRow factoryId={F} boardId={CAM} event={{ ...events[0], entry }} />, undefined, messages,
+  ).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  const RJ = { number: 'RJ14 GA 1234', size: '10', stone: 'Makrana White', blocks: 3, by: 'Ravi', at: '2026-11-20T10:07:00.000Z' };
+
+  it('says what its workers said of it, and who and when', () => {
+    expect(row(RJ)).toBe('A truck 20 Nov, 03:29 pm RJ14 GA 1234 · 10 wheels · Makrana White · 3 blocks Ravi · 20 Nov, 03:37 pm');
+    expect(row({ ...RJ, size: 'trailer', stone: null, blocks: 0, by: null })).toBe('A truck 20 Nov, 03:29 pm RJ14 GA 1234 · Trailer · 0 blocks');
+    expect(row({ ...RJ, blocks: 1 })).toContain('· 1 block Ravi');
+    expect(row(RJ, hi)).toContain('RJ14 GA 1234 · 10 चक्का · Makrana White · 3 ब्लॉक');
+  });
+
+  it('nothing more when nobody has, or from a server that does not say', () => {
+    for (const none of [null, undefined]) expect(row(none)).toBe('A truck 20 Nov, 03:29 pm');
   });
 });
 

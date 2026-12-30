@@ -53,6 +53,15 @@ fieldset{margin:0;padding:0;border:0;min-width:0;display:grid;gap:8px}
 legend{margin-bottom:12px}
 label{display:flex;align-items:center;gap:12px;min-height:52px;padding:10px 16px;border:1px solid #e2e8f0;border-radius:12px;font-weight:500}
 label:has(input:checked){border-color:#2563eb;background:#eff6ff}
+.ask{margin-top:18px}
+.name{display:block;min-height:0;margin:0 0 8px;padding:0;border:0;font-size:15px;font-weight:600;line-height:1.35}
+.two{grid-template-columns:1fr 1fr}.two .name,.two .wrong{grid-column:1/-1}
+input[type=text],input[type=number]{display:block;width:100%;min-height:52px;padding:10px 16px;border:1px solid #cbd5e1;border-radius:12px;background:#fff;color:inherit;font:inherit}
+input[type=text]:focus,input[type=number]:focus{outline:2px solid #2563eb;outline-offset:-1px}
+.tip{margin-top:6px;color:#64748b;font-size:13px}
+.wrong{margin-top:6px;color:#b45309;font-size:14px;font-weight:500}
+.photo{display:block;width:100%;height:auto;margin-top:14px;border-radius:12px;background:#e2e8f0}
+.quiet{display:block;margin-top:14px;padding:10px;color:#2563eb;font-weight:600;text-align:center;text-decoration:none}
 input[type=radio]{width:20px;height:20px;margin:0;flex:none;accent-color:#2563eb}
 button,.button{display:block;width:100%;min-height:52px;margin-top:16px;padding:12px 16px;border:0;border-radius:12px;background:#2563eb;color:#fff;font:inherit;font-weight:600;text-align:center;text-decoration:none}
 button:active,.button:active{background:#1d4ed8}

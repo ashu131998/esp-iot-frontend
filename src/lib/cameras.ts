@@ -14,6 +14,7 @@
  */
 import type { Tone } from '@/components/ui/simple';
 import type { Translate, TranslatePlural } from '@/lib/i18n/translate';
+import type { TruckEntry } from '@/lib/truck-entry';
 
 export type PictureKind = 'alert' | 'snap' | 'periodic' | 'motion';
 
@@ -177,6 +178,8 @@ export interface CameraEvent {
    * sure, or gave no answer: the truck is our own model's word alone, to be looked at. Absent or null: nothing checked it.
    */
   checked?: 'yes' | 'unsure' | 'failed' | null;
+  /** A truck's: what its workers said of it, from the page behind their WhatsApp message (lib/link-pages/truck.ts); null: nobody has. */
+  entry?: TruckEntry | null;
 }
 
 /** A truck that only our own model saw (the checking model was not sure, or gave no answer): somebody should look. */

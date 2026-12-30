@@ -1,8 +1,8 @@
 import type { Messages } from '../../translate';
 
 /**
- * Hindi for the pages behind a WhatsApp message's button (lib/link-pages) and for a machine's WhatsApp alerts on its own
- * page (see lib/i18n/README.md). Key = the exact English text.
+ * Hindi for the pages behind a WhatsApp message's button (lib/link-pages) and for whom a machine's stops and a monitor's
+ * trucks are told to on WhatsApp (see lib/i18n/README.md). Key = the exact English text.
  */
 export const links: Messages = {
   'Running again': 'फिर चल रही है',
@@ -28,4 +28,28 @@ export const links: Messages = {
   'No workers yet. Add them in the Team app first.': 'अभी कोई कारीगर नहीं। पहले टीम ऐप में जोड़ें।',
   'Choose at least one worker.': 'कम से कम एक कारीगर चुनें।',
   "Who gets this machine's WhatsApp alerts is chosen on the machine's own page.": 'इस मशीन के WhatsApp अलर्ट किसे मिलें, यह मशीन के अपने पेज पर चुना जाता है।',
+  // a truck that came in: its page, its line in the monitor's list, and who is told
+  'Truck entry': 'ट्रक एंट्री',
+  'Came in': 'आने का समय',
+  'Photo of the truck': 'ट्रक की फ़ोटो',
+  'What came in?': 'क्या आया?',
+  'Truck number': 'ट्रक नंबर',
+  'Truck size': 'ट्रक का साइज़',
+  'Stone name': 'पत्थर का नाम',
+  'Number of blocks': 'ब्लॉक की संख्या',
+  '0 if the truck is empty': 'ट्रक खाली हो तो 0',
+  '{count} wheels': '{count} चक्का',
+  'Trailer': 'ट्रेलर',
+  '{count} block': '{count} ब्लॉक',
+  '{count} blocks': '{count} ब्लॉक',
+  "Write the truck's number as it is on its plate.": 'ट्रक का नंबर वैसा ही लिखें जैसा प्लेट पर है।',
+  'Pick the size of the truck.': 'ट्रक का साइज़ चुनें।',
+  'Write the name of the stone.': 'पत्थर का नाम लिखें।',
+  'Write how many blocks it has, 0 to 99.': 'लिखें कि इसमें कितने ब्लॉक हैं, 0 से 99।',
+  'Saved. Thank you.': 'दर्ज हो गया। धन्यवाद।',
+  'The details are saved.': 'जानकारी दर्ज है।',
+  'Someone gave them before you.': 'यह जानकारी आपसे पहले किसी ने दे दी थी।',
+  'You can go back to WhatsApp.': 'अब आप WhatsApp पर वापस जा सकते हैं।',
+  'Something wrong? Correct it': 'कुछ गलत है? सुधारें',
+  'When a truck comes in. The message has a link to give its details.': 'जब कोई ट्रक आए। संदेश में उसकी जानकारी देने का लिंक होता है।',
 };

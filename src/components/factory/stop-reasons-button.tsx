@@ -45,7 +45,7 @@ export function StopReasonsButton({ factoryId, machineId, machine, reasons }: { 
   );
 }
 
-/** Each reason in a box of its own: typed over to change it, its bin takes it out, one more is added below. Saved together. */
+/** Each reason in a box of its own: typed over to change it, its bin takes it out; one more is added before "Other". Saved together. */
 export function StopReasonsSheet({ factoryId, machineId, machine, reasons, onSaved, onClose }: {
   factoryId: string;
   machineId: string;
@@ -89,7 +89,7 @@ export function StopReasonsSheet({ factoryId, machineId, machine, reasons, onSav
                   aria-label={row.title === null ? t('New reason') : t('Reason')}
                   aria-invalid={wrong || undefined}
                   placeholder={t('New reason')}
-                  className={cn('h-11 text-base sm:text-sm', wrong && 'border-amber-500')}
+                  className={cn('h-11 scroll-mb-28 text-base sm:text-sm', wrong && 'border-amber-500')}
                   onChange={(e) => setRows(rows.map((r) => (r.key === row.key ? { ...r, text: e.target.value } : r)))}
                 />
                 <button
@@ -106,19 +106,19 @@ export function StopReasonsSheet({ factoryId, machineId, machine, reasons, onSav
             );
           })}
         </ul>
-        <Button type="button" variant="secondary" size="sm" onClick={add} disabled={save.isPending || rows.length >= REASONS_MAX}>
-          <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-          {t('Add a reason')}
-        </Button>
 
         {/* in view however long the list is: at the sheet's very bottom, over its padding (ui/sheet.tsx) */}
         <div
-          className="sticky -bottom-[calc(1rem+env(safe-area-inset-bottom))] -mx-4 -mb-[calc(1rem+env(safe-area-inset-bottom))] border-t bg-white px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 sm:-bottom-6 sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-3"
+          className="sticky -bottom-[calc(1rem+env(safe-area-inset-bottom))] -mx-4 -mb-[calc(1rem+env(safe-area-inset-bottom))] border-t bg-white px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 sm:-bottom-6 sm:-mx-6 sm:-mb-6 sm:rounded-b-2xl sm:px-6 sm:pb-3"
           data-sheet-foot
         >
           {save.isError && <p className="mb-2 text-sm text-red-600" role="alert">{t('Could not save. Try again.')}</p>}
+          {problem && <p className="mb-2 text-sm text-amber-700">{problemWords(problem, t)}</p>}
           <div className="flex items-center justify-end gap-2">
-            {problem && <p className="mr-auto text-sm text-amber-700">{problemWords(problem, t)}</p>}
+            <Button type="button" variant="ghost" className="-ml-2 mr-auto px-2" onClick={add} disabled={save.isPending || rows.length >= REASONS_MAX}>
+              <Plus className="mr-1 h-4 w-4" aria-hidden="true" />
+              {t('Add a reason')}
+            </Button>
             <Button type="button" variant="secondary" onClick={onClose} disabled={save.isPending}>{t('Cancel')}</Button>
             <Button type="button" onClick={() => save.mutate()} disabled={save.isPending || problem !== null || !reasonsChanged(rows, reasons, t)}>
               {save.isPending ? t('Saving…') : t('Save')}

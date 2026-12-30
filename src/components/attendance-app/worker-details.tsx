@@ -26,7 +26,7 @@ import { cn } from '@/lib/utils';
  * already, or typed. A shift is one of the factory's shifts. Their machine (the owner, 2026-12-28: "add machine also
  * while onboarding or manange the worker", "give a dropdown for machine") is one of a constant list, the same for every
  * client (query-api machine-kinds.js); it puts them first where a machine's WhatsApp alerts are given out, on its own page
- * (components/factory/machine-alerts-button.tsx). Their working hours (the owner, 2026-12-29: "one employe having 8 hour,
+ * (components/factory/whatsapp-alerts.tsx). Their working hours (the owner, 2026-12-29: "one employe having 8 hour,
  * other 12 hours", "shift belongs to factory, work hour belong to worker") are from one time to another, chosen from
  * those the factory defined; the shift itself stays the factory's.
  *

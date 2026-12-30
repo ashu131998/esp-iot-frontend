@@ -1,16 +1,16 @@
 /**
- * A machine's WhatsApp alerts as its page holds them (lib/machine-alerts.ts): the owner, 2026-12-30, "for all the machine
- * there is no requirement of enabling whatsapp alerts", "all machine as well as all workers".
+ * What is told on WhatsApp and to whom, as the page holds it (lib/whatsapp-alerts.ts): the owner, 2026-12-30, "for all the
+ * machine there is no requirement of enabling whatsapp alerts", "all machine as well as all workers".
  */
 import { describe, expect, it } from 'vitest';
 
-import { alertsChanged, alertsFormOf, nobodyChosen, toldCount, withWorker, workerGroups, type AlertWorker, type MachineAlerts } from '@/lib/machine-alerts';
+import { alertsChanged, alertsFormOf, nobodyChosen, toldCount, withWorker, workerGroups, type AlertWorker, type WhatsAppAlerts } from '@/lib/whatsapp-alerts';
 
 const worker = (id: string, more: Partial<AlertWorker> = {}): AlertWorker => ({
   worker_id: id, name: id, department: null, shift: null, works_here: false, number_ok: true, chosen: false, ...more,
 });
-const alerts = (more: Partial<MachineAlerts> = {}): MachineAlerts => ({
-  machine_id: 'cutter-1', machine: 'Cutter 1', available: true, on: true,
+const alerts = (more: Partial<WhatsAppAlerts> = {}): WhatsAppAlerts => ({
+  available: true, on: true,
   workers: [worker('ravi', { works_here: true, chosen: true }), worker('sita', { chosen: true }), worker('amit')], ...more,
 });
 

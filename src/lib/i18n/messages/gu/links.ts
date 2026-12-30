@@ -1,8 +1,8 @@
 import type { Messages } from '../../translate';
 
 /**
- * Gujarati for the pages behind a WhatsApp message's button (lib/link-pages) and for a machine's WhatsApp alerts on its own
- * page (see lib/i18n/README.md). Key = the exact English text.
+ * Gujarati for the pages behind a WhatsApp message's button (lib/link-pages) and for whom a machine's stops and a monitor's
+ * trucks are told to on WhatsApp (see lib/i18n/README.md). Key = the exact English text.
  */
 export const links: Messages = {
   'Running again': 'ફરી ચાલુ છે',
@@ -28,4 +28,28 @@ export const links: Messages = {
   'No workers yet. Add them in the Team app first.': 'હજી કોઈ કારીગર નથી. પહેલા ટીમ એપમાં ઉમેરો.',
   'Choose at least one worker.': 'ઓછામાં ઓછો એક કારીગર પસંદ કરો.',
   "Who gets this machine's WhatsApp alerts is chosen on the machine's own page.": 'આ મશીનના WhatsApp અલર્ટ કોને મળે, તે મશીનના પોતાના પેજ પર પસંદ થાય છે.',
+  // a truck that came in: its page, its line in the monitor's list, and who is told
+  'Truck entry': 'ટ્રક એન્ટ્રી',
+  'Came in': 'આવવાનો સમય',
+  'Photo of the truck': 'ટ્રકનો ફોટો',
+  'What came in?': 'શું આવ્યું?',
+  'Truck number': 'ટ્રક નંબર',
+  'Truck size': 'ટ્રકની સાઇઝ',
+  'Stone name': 'પથ્થરનું નામ',
+  'Number of blocks': 'બ્લોકની સંખ્યા',
+  '0 if the truck is empty': 'ટ્રક ખાલી હોય તો 0',
+  '{count} wheels': '{count} પૈડાં',
+  'Trailer': 'ટ્રેલર',
+  '{count} block': '{count} બ્લોક',
+  '{count} blocks': '{count} બ્લોક',
+  "Write the truck's number as it is on its plate.": 'ટ્રકનો નંબર પ્લેટ પર છે તેવો જ લખો.',
+  'Pick the size of the truck.': 'ટ્રકની સાઇઝ પસંદ કરો.',
+  'Write the name of the stone.': 'પથ્થરનું નામ લખો.',
+  'Write how many blocks it has, 0 to 99.': 'તેમાં કેટલા બ્લોક છે તે લખો, 0 થી 99.',
+  'Saved. Thank you.': 'નોંધાઈ ગયું. આભાર.',
+  'The details are saved.': 'વિગતો નોંધાયેલી છે.',
+  'Someone gave them before you.': 'આ વિગતો તમારા પહેલાં કોઈએ આપી દીધી હતી.',
+  'You can go back to WhatsApp.': 'હવે તમે WhatsApp પર પાછા જઈ શકો છો.',
+  'Something wrong? Correct it': 'કંઈ ખોટું છે? સુધારો',
+  'When a truck comes in. The message has a link to give its details.': 'જ્યારે કોઈ ટ્રક આવે. સંદેશમાં તેની વિગતો આપવાની લિંક હોય છે.',
 };

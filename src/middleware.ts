@@ -107,15 +107,15 @@ function isInternalWritePath(pathname: string): boolean {
 }
 
 /**
- * The pages behind a WhatsApp message's button (link.floorbeat.in/stop/<link>, lib/link-pages): served from the app's
- * /link/… inside, with nobody signed in and no cookie set or read; they carry their own headers. Nothing else is at that
- * address (the website instead), and they are at no other.
+ * The pages behind a WhatsApp message's button (link.floorbeat.in/stop/<link>, /truck/<link> and its photo: lib/link-pages):
+ * served from the app's /link/… inside, with nobody signed in and no cookie set or read; they carry their own headers.
+ * Nothing else is at that address (the website instead), and they are at no other.
  */
 function linkAddress(req: NextRequest): NextResponse | null {
   const { pathname } = req.nextUrl;
   if (isLinkHost(requestHost(req), process.env.FACTORY_HOST_SUFFIX, process.env.LINK_HOST)) {
     const url = req.nextUrl.clone();
-    if (/^\/stop\/[^/]+\/?$/.test(pathname)) {
+    if (/^\/(stop\/[^/]+|truck\/[^/]+(\/photo)?)\/?$/.test(pathname)) {
       url.pathname = `/link${pathname}`;
       return NextResponse.rewrite(url);
     }

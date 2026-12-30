@@ -1327,6 +1327,13 @@ export const api = {
       { method: 'POST', body: JSON.stringify({}) },
     ),
   /** A camera's events (something in front of it, clear again), newest first, with their pictures. */
+  /** The WhatsApp alerts of the trucks a lidar monitor sees: as a machine's of its stops. */
+  truckAlerts: (factoryId: string, boardId: string, options?: ApiRequestOptions) =>
+    request<import('./whatsapp-alerts').WhatsAppAlerts>(`/v1/factories/${encodeURIComponent(factoryId)}/cameras/${encodeURIComponent(boardId)}/whatsapp-alerts`, options),
+  setTruckAlerts: (factoryId: string, boardId: string, form: import('./whatsapp-alerts').AlertsForm) =>
+    request<import('./whatsapp-alerts').WhatsAppAlerts>(
+      `/v1/factories/${encodeURIComponent(factoryId)}/cameras/${encodeURIComponent(boardId)}/whatsapp-alerts`, { method: 'PUT', body: JSON.stringify(form) },
+    ),
   cameraEvents: (factoryId: string, boardId: string, params?: { limit?: number }, options?: ApiRequestOptions) =>
     request<{ events: CameraEvent[] }>(
       `/v1/factories/${encodeURIComponent(factoryId)}/cameras/${encodeURIComponent(boardId)}/events${qs(params)}`, options,
@@ -1342,9 +1349,9 @@ export const api = {
     request<{ block: Block }>(
       `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/blocks`, { method: 'POST', body: JSON.stringify(block) },
     ),
-  /** Set a machine's WhatsApp alerts (lib/machine-alerts.ts): on or off and who gets them, both as they are to be. */
-  setMachineAlerts: (factoryId: string, machineId: string, form: import('./machine-alerts').MachineAlertsForm) =>
-    request<import('./machine-alerts').MachineAlerts>(
+  /** Set a machine's WhatsApp alerts (lib/whatsapp-alerts.ts): on or off and who gets them, both as they are to be. */
+  setMachineAlerts: (factoryId: string, machineId: string, form: import('./whatsapp-alerts').AlertsForm) =>
+    request<import('./whatsapp-alerts').WhatsAppAlerts>(
       `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/whatsapp-alerts`, { method: 'PUT', body: JSON.stringify(form) },
     ),
   /** Change a block: that it is produced and since when, its size typed in by hand, deleted or put back. */

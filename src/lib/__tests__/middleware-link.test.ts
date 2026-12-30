@@ -43,13 +43,20 @@ describe('the address', () => {
     }
   });
 
+  it('so is a truck\'s, and its photo', async () => {
+    for (const path of [`/truck/${LINK}`, `/truck/${LINK}/photo`]) {
+      const seen = await visit(`https://link.floorbeat.in${path}`);
+      expect([seen.serves, seen.cookies], path).toEqual([`https://link.floorbeat.in/link${path}`, null]);
+    }
+  });
+
   it('the same for somebody who is signed in to the app in that browser', async () => {
     const seen = await visit(`https://link.floorbeat.in/stop/${LINK}`, { cookie: 'esp_access=x; esp_refresh=y' });
     expect(seen.serves).toBe(`https://link.floorbeat.in/link/stop/${LINK}`);
   });
 
   it('anything else there goes to the website; without one, not found', async () => {
-    for (const path of ['/', '/stop', '/stop/', `/stop/${LINK}/more`, '/internal', '/factories/mill', `/link/stop/${LINK}`, '/login']) {
+    for (const path of ['/', '/stop', '/stop/', `/stop/${LINK}/more`, `/stop/${LINK}/photo`, '/truck/', `/truck/${LINK}/photo/more`, `/truck/${LINK}/more`, '/internal', '/factories/mill', `/link/stop/${LINK}`, '/login']) {
       const seen = await visit(`https://link.floorbeat.in${path}`);
       expect([seen.status, seen.to], path).toEqual([307, 'https://floorbeat.in/']);
     }

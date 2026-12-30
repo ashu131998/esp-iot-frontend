@@ -6,10 +6,10 @@ import { QuerySuspense } from '@/components/ui/query-suspense';
 import { StatGridSkeleton, TableSkeleton } from '@/components/ui/page-skeletons';
 import { MachineStatusClient } from '@/components/factory/machine-status-client';
 import { CalibrateButton } from '@/components/factory/calibrate-button';
-import { MachineAlertsButton } from '@/components/factory/machine-alerts-button';
 import { GangsawBlocks } from '@/components/factory/gangsaw-blocks';
 import { MachineConfigCard } from '@/components/factory/machine-config-card';
 import { StopReasonsButton } from '@/components/factory/stop-reasons-button';
+import { MachineAlertsButton } from '@/components/factory/whatsapp-alerts';
 import { hasBlocks } from '@/lib/blocks';
 import { getT } from '@/lib/i18n/server';
 import { NavDim } from '@/lib/navigation-context';
@@ -88,7 +88,7 @@ export default async function MachineDetailPage({
           </div>
           <div className="flex flex-col items-end gap-2 shrink-0">
             <div className="flex flex-col items-end gap-2 sm:flex-row">
-              <MachineAlertsButton factoryId={factoryId} alerts={alerts} />
+              <MachineAlertsButton factoryId={factoryId} machineId={machineId} machine={machine.name} alerts={alerts} />
               <StopReasonsButton factoryId={factoryId} machineId={machineId} machine={machine.name} reasons={reasonsOfMachine(stopReasons, machineId)} />
               <CalibrateButton factoryId={factoryId} machineId={machineId} />
             </div>

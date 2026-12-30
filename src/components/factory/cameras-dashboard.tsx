@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { LiveView } from '@/components/cam/live-view';
 import { AddMonitorSheet } from '@/components/factory/add-monitor';
 import { CameraSettingsSheet } from '@/components/factory/camera-settings';
+import { TruckAlertsRow } from '@/components/factory/whatsapp-alerts';
 import { Button } from '@/components/ui/button';
 import { StatGridSkeleton } from '@/components/ui/page-skeletons';
 import { QuerySuspense } from '@/components/ui/query-suspense';
@@ -22,6 +23,7 @@ import { useLineName } from '@/lib/factory-refs-context';
 import { formatDateTime } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
 import { useRefetchInterval, useSetRefreshInfo } from '@/lib/refresh-context';
+import { truckLine } from '@/lib/truck-entry';
 import { useCameraSnap } from '@/lib/use-camera-snap';
 import { cn } from '@/lib/utils';
 
@@ -312,6 +314,7 @@ function CameraEvents({ factoryId, camera }: { factoryId: string; camera: Camera
       count={data ? events.length : undefined}
       hint={t('Alert pictures are kept 3 months')}
     >
+      <TruckAlertsRow factoryId={factoryId} boardId={camera.board_id} monitor={cameraTitle(camera, t)} />
       {events.length === 0
         ? <ListEmpty>{data ? t('Nothing yet: it has not seen a truck.') : t('Loading…')}</ListEmpty>
         : events.map((e) => <EventRow key={e.id} factoryId={factoryId} boardId={camera.board_id} event={e} />)}
@@ -319,8 +322,9 @@ function CameraEvents({ factoryId, camera }: { factoryId: string; camera: Camera
   );
 }
 
-function EventRow({ factoryId, boardId, event }: { factoryId: string; boardId: string; event: CameraEvent }) {
-  const { t, locale } = useT();
+export function EventRow({ factoryId, boardId, event }: { factoryId: string; boardId: string; event: CameraEvent }) {
+  const { t, tn, locale } = useT();
+  const { entry } = event;
   const href = event.picture_id ? pictureUrl(factoryId, boardId, event.picture_id) : null;
   return (
     <div className="flex items-center gap-3 px-4 py-3">
@@ -328,6 +332,13 @@ function EventRow({ factoryId, boardId, event }: { factoryId: string; boardId: s
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium text-foreground">{eventWords(event, t)}</p>
         <p className="text-sm text-muted">{formatDateTime(event.occurred_at, locale)}</p>
+        {/* what its workers said of it, from their WhatsApp message */}
+        {entry && (
+          <>
+            <p className="mt-1 text-sm font-medium text-foreground">{truckLine(entry, t, tn)}</p>
+            {entry.by && <p className="text-xs text-muted">{[entry.by, entry.at && formatDateTime(entry.at, locale)].filter(Boolean).join(' · ')}</p>}
+          </>
+        )}
       </div>
       {href && (
         <a href={href} target="_blank" rel="noopener" className="shrink-0" title={t('Open the picture')}>

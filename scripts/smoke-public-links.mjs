@@ -105,6 +105,7 @@ const CHECKS = [
   { part: 'app', name: 'the app\'s alerts while signed out', url: `${DASHBOARD}/inbox`, status: 200, endsAt: `${DASHBOARD}/inbox`, contains: SIGN_IN },
   // a WhatsApp message's button opens a small page with no sign-in; one that is not a link of ours says so there
   { part: 'app', name: 'a WhatsApp link that is not ours', url: `${LINK}/stop/not-a-link-of-ours`, status: 404, endsAt: `${LINK}/stop/not-a-link-of-ours`, contains: 'This link does not open anything' },
+  { part: 'app', name: 'a WhatsApp link of a truck that is not ours', url: `${LINK}/truck/not-a-link-of-ours`, status: 404, endsAt: `${LINK}/truck/not-a-link-of-ours`, contains: 'This link does not open anything' },
   { part: 'app', name: 'the WhatsApp links\' address by itself: the website', url: `${LINK}/`, firstHop: `${SITE}/`, status: 200 },
   { part: 'site', name: 'app download page', url: `${SITE}/app`, status: 200, contains: 'Download FloorBeat for Android' },
   { part: 'site', name: 'Android APK download (the one app)', url: `${SITE}/downloads/floorbeat.apk`, status: 200 },

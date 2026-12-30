@@ -9,6 +9,7 @@ import { formatDateTime } from '@/lib/format';
 import type { Locale } from '@/lib/i18n/locale';
 import type { Translator } from '@/lib/i18n/translate';
 
+import type { JustDone } from './answer';
 import { TICK, html, linkPage, type Html } from './html';
 
 /** What the server says of the stop (GET /v1/public/stops/:link). */
@@ -25,9 +26,6 @@ export interface StopPage {
   language: Locale;
   open_until: string;
 }
-
-/** What just happened, for the words under the reason: this person gave it ('saved'), or somebody had before them ('before'). */
-export type JustDone = 'saved' | 'before' | null;
 
 const minutesOf = (from: string, to: string) => (new Date(to).getTime() - new Date(from).getTime()) / 60_000;
 
@@ -54,19 +52,4 @@ function why(stop: StopPage, { t }: Translator, just: JustDone): Html {
 
 export function stopPageHtml(stop: StopPage, tr: Translator, just: JustDone = null): string {
   return linkPage({ title: `${stop.machine} · FloorBeat`, locale: tr.locale, body: html`${facts(stop, tr)}${why(stop, tr, just)}` });
-}
-
-/** Why there is no page: the link is over, or is not one of ours, or the server could not be asked (then it can be tried again). */
-export type NoPage = 'over' | 'unknown' | 'trouble';
-
-export function noPageHtml(why: NoPage, { t, locale }: Translator): string {
-  const [title, words] = why === 'over'
-    ? [t('This link is over'), t('A link from WhatsApp works for one day.')]
-    : why === 'unknown'
-      ? [t('This link does not open anything'), t('Open it again from the WhatsApp message.')]
-      : [t('Could not open the page'), t('Check the internet connection, then try again.')];
-  return linkPage({
-    title: 'FloorBeat', locale,
-    body: html`<section><h1>${title}</h1><p class="muted next">${words}</p>${why === 'trouble' && html`<a class="button" href="">${t('Try again')}</a>`}</section>`,
-  });
 }

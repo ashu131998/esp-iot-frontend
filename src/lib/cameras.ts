@@ -172,7 +172,15 @@ export interface CameraEvent {
   ev: number | null;
   occurred_at: string;
   picture_id: number | null;
+  /**
+   * A truck: what the checking model made of it when it came. `yes`: it saw a truck too. `unsure`, `failed`: it was not
+   * sure, or gave no answer: the truck is our own model's word alone, to be looked at. Absent or null: nothing checked it.
+   */
+  checked?: 'yes' | 'unsure' | 'failed' | null;
 }
+
+/** A truck that only our own model saw (the checking model was not sure, or gave no answer): somebody should look. */
+export const toBeChecked = (e: Pick<CameraEvent, 'state' | 'checked'>): boolean => e.state === 'truck' && (e.checked === 'unsure' || e.checked === 'failed');
 
 /**
  * What the settings pop-up sends: the camera's settings, the machine it is at, whether what it sees alerts, and its
@@ -211,9 +219,9 @@ export function pictureKindWord(p: Pick<CamPicture, 'kind' | 'state' | 'preview'
   }
 }
 
-export function eventWords(e: { state: string | null }, t: Translate): string {
+export function eventWords(e: { state: string | null; checked?: CameraEvent['checked'] }, t: Translate): string {
   switch (e.state) {
-    case 'truck': return t('A truck');
+    case 'truck': return toBeChecked({ state: 'truck', checked: e.checked }) ? t('A truck (please check)') : t('A truck');
     case 'hand': return t('A hand in front of the camera');
     case 'blocked': return t('Something in front of the camera');
     default: return t('The view is clear again');

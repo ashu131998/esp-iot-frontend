@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Field, Input, Select } from '@/components/ui/input';
+import { AI_MODELS_KEY } from '@/lib/ai-models';
 import { ApiError, api } from '@/lib/api';
 
 const NEW = '__new__';
@@ -36,6 +37,7 @@ export function CompanyCard({ factoryId, initial }: { factoryId: string; initial
         : `No longer under a company.${res.admins.length > 0 ? ` Its admin${res.admins.length === 1 ? '' : 's'} (${res.admins.join(', ')}) sign in here only.` : ''}`);
       void qc.invalidateQueries({ queryKey: ['admin-companies'] });
       void qc.invalidateQueries({ queryKey: ['admin-factories'] });
+      void qc.invalidateQueries({ queryKey: [AI_MODELS_KEY] });   // the setting is the company's: another company, another setting
     },
     onError: () => setNote(null),
   });

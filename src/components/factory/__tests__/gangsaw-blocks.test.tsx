@@ -267,6 +267,23 @@ describe('several blocks on one trolley (the owner, 2026-12-29: "mark it in the 
     expect(row).toContain('aria-label="Delete"');
   });
 
+  it('counting it failed altogether (the owner, 2026-12-30: "i want things in table even if llm or something fails, just add please check"): in the table all the same', () => {
+    const none = { length_mm: null, width_mm: null, height_mm: null, measured: false, camera_size: null };
+    const why = 'Please check: This trolley could not be counted: count by eye.';
+    // the laser saw something as high as a block: a block of the queue, with its number
+    const one = table({ queue: [block(20, { ...none, height_mm: 1900, problem: 'not_placed', check: ['not_joined', 'not_judged', 'count_failed'] })] });
+    expect(words(one)).toContain('1 block in the queue');
+    expect(words(list(one)[0])).toContain('No. 1');
+    expect(words(list(one)[0])).toContain('Not measured');
+    expect(words(list(one)[0])).toContain(why);
+    expect(words(list(one)[0])).not.toContain('The photos could not be joined');
+    // it saw nothing that high: nobody has looked, so it is not "no block seen"
+    const [row] = list(table({ queue: [block(21, { ...none, empty: true, check: ['count_failed'] })] })).map(words);
+    expect(row).toContain('Not counted');
+    expect(row).toContain(why);
+    expect(row).not.toContain('No block seen');
+  });
+
   it('a rough size is marked', () => {
     expect(words(list(table({ queue: [block(20, { about: true })] }))[0])).toContain('≈ 14.0');
   });

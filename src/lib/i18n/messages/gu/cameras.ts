@@ -54,6 +54,7 @@ export const cameras: Messages = {
   "A hand on the lens, a cover, or something big right in front of it. Watch it live on the Cameras page.": "લેન્સ પર હાથ, કોઈ ઢાંકણ, અથવા સામે કોઈ મોટી વસ્તુ. કેમેરા પેજ પર તેને લાઇવ જુઓ.",
   "Movement": "હલનચલન",
   "A truck": "એક ટ્રક",
+  "A truck (please check)": "એક ટ્રક (કૃપા કરી તપાસો)",
   "A hand in front of the camera": "કેમેરાની સામે એક હાથ",
   "Alert when it sees a truck": "ટ્રક દેખાય ત્યારે અલર્ટ",
   "An AI model looks at its pictures of whatever moves: a truck at the gate. The factory's admins get it in the app and by email, with the picture.": "એક AI મૉડલ દરેક હલનચલનની તસવીર જુએ છે: ગેટ પર ટ્રક. ફેક્ટરીના એડમિનને ઍપમાં અને ઈમેલથી તસવીર સાથે મળે છે.",

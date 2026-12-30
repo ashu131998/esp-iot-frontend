@@ -1117,6 +1117,16 @@ export const api = {
       { method: 'PUT', body: JSON.stringify(body), ...options },
     ),
 
+  /** Which AI models may see the camera pictures of a factory's organisation. Staff read it. */
+  adminAiModels: (factoryId: string, options?: ApiRequestOptions) =>
+    request<import('./ai-models').AiModels>(`/v1/admin/factories/${factoryId}/ai-models`, options),
+
+  /** Switch some of them on or off, for every plant of the organisation. Our super admin only. */
+  adminSetAiModels: (factoryId: string, switches: Record<string, boolean>, options?: ApiRequestOptions) =>
+    request<import('./ai-models').AiModels>(`/v1/admin/factories/${factoryId}/ai-models`, {
+      method: 'PATCH', body: JSON.stringify(switches), ...options,
+    }),
+
   adminSetFactoryReferral: (factoryId: string, referredBy: string | null, options?: ApiRequestOptions) =>
     request<{ factory_id: string; referred_by: string | null }>(
       `/v1/admin/factories/${factoryId}/referral`,

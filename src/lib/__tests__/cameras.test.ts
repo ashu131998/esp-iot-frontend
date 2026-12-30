@@ -6,7 +6,7 @@ import {
   measureProblemWord, measuredThingWord,
   measurementWords, mmToIn, outlinePoints, pictureEveryWord, pictureKindWord, pictureUrl, sizeWord, sizesWord, summaryWords,
   canSetWhite, whiteFixed, whiteOf, whiteProblemWord, whiteWords,
-  type CamMeasure, type CamMeasurement, type Camera,
+  type CamMeasure, type CamMeasurement, type Camera, toBeChecked,
 } from '@/lib/cameras';
 import { gu } from '@/lib/i18n/messages/gu';
 import { hi } from '@/lib/i18n/messages/hi';
@@ -33,6 +33,11 @@ describe('the Lidar monitoring page words (called Cameras until 2026-12-29)', ()
 
   it('what the AI model saw: a truck (amber); a hand (red), told until 2026-12-24 and still listed; an event picture says which', () => {
     expect([eventWords({ state: 'truck' }, t), eventWords({ state: 'hand' }, t)]).toEqual(['A truck', 'A hand in front of the camera']);
+    // a truck the checking model was not sure of, or gave no answer about (2026-12-30): our own model's word alone
+    expect(['yes', 'unsure', 'failed', null, undefined].map((checked) => eventWords({ state: 'truck', checked: checked as never }, t)))
+      .toEqual(['A truck', 'A truck (please check)', 'A truck (please check)', 'A truck', 'A truck']);
+    expect([toBeChecked({ state: 'truck', checked: 'failed' }), toBeChecked({ state: 'truck', checked: 'yes' }), toBeChecked({ state: 'blocked', checked: 'failed' })]).toEqual([true, false, false]);
+    expect(eventWords({ state: 'blocked', checked: 'failed' }, t)).toBe('Something in front of the camera');
     expect([EVENT_TONE({ state: 'truck' }), EVENT_TONE({ state: 'hand' })]).toEqual(['warn', 'bad']);
     expect(pictureKindWord({ kind: 'alert', state: 'truck' }, t)).toBe('A truck');
     expect(pictureKindWord({ kind: 'alert', state: 'hand' }, t)).toBe('A hand in front of the camera');

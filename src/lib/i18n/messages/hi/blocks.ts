@@ -2,10 +2,21 @@ import type { Messages } from '../../translate';
 
 /** Hindi for a gangsaw's table of blocks on its machine page (see lib/i18n/README.md). Key = the exact English text. */
 export const blocks: Messages = {
+  'Add block': 'ब्लॉक जोड़ें',
+  'Add a block to this trolley': 'इस ट्रॉली में एक ब्लॉक जोड़ें',
+  'Added by hand': 'हाथ से जोड़ा गया',
+  'Added by hand, without a photo.': 'हाथ से जोड़ा गया, बिना फ़ोटो के।',
+  'Added by hand. The photo shows its trolley.': 'हाथ से जोड़ा गया। फ़ोटो उसकी ट्रॉली की है।',
+  'The size can be filled in later.': 'नाप बाद में भी भरी जा सकती है।',
+  'Came on': 'कब आया',
+  'Give the day and time it came.': 'आने का दिन और समय भरें।',
+  'It cannot have come in the future.': 'आने का समय आगे का नहीं हो सकता।',
+  'It cannot be produced before it came.': 'आने से पहले यह तैयार नहीं हो सकता।',
+  'That is more than a year ago: check the date.': 'यह एक साल से भी पुराना है: तारीख़ जाँचें।',
   'No block seen': 'कोई ब्लॉक नहीं दिखा',
   'Not counted': 'गिनती नहीं हुई',
   'This trolley could not be counted: count by eye.': 'इस ट्रॉली की गिनती नहीं हो पाई: आँख से गिनें।',
-  'This trolley could not be counted. If it carries a block, type in its size. If it was empty, delete this row.': 'इस ट्रॉली की गिनती नहीं हो पाई। अगर इस पर ब्लॉक है, तो उसकी नाप लिखें। अगर यह ख़ाली थी, तो इसे यहाँ से हटाएँ।',
+  'This trolley could not be counted. Add the blocks it carries. If it was empty, delete this row.': 'इस ट्रॉली की गिनती नहीं हो पाई। इस पर जो ब्लॉक हैं, उन्हें जोड़ें। अगर यह ख़ाली थी, तो इसे यहाँ से हटाएँ।',
   'No block was seen on this trolley. If it was empty, delete this row.': 'इस ट्रॉली पर कोई ब्लॉक नहीं दिखा। अगर यह ख़ाली थी, तो इसे यहाँ से हटाएँ।',
   'The whole trolley': 'पूरी ट्रॉली',
   'Block {n} of {count}': '{count} में से ब्लॉक {n}',

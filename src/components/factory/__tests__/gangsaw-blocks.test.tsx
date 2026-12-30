@@ -17,7 +17,7 @@ import { hi } from '@/lib/i18n/messages/hi';
 const auth = { canWriteFactory: true };
 vi.mock('@/lib/auth-context', () => ({ useAuth: () => auth }));
 
-const { BlockDelete, BlockDetails, BlockEdit, BlocksCard } = await import('@/components/factory/gangsaw-blocks');
+const { BlockAdd, BlockDelete, BlockDetails, BlockEdit, BlocksCard } = await import('@/components/factory/gangsaw-blocks');
 
 const F = 'mill-01', G = 'g1';
 const photo = (id: number, taken: string) => ({ id, taken_at: taken, width: 1600, height: 1200, corners: [[185, 83], [877, 129], [858, 1040], [150, 1055]] as [number, number][] });
@@ -151,7 +151,7 @@ describe('the table', () => {
   });
 });
 
-const doing = { factoryId: F, canWrite: true, busy: null as string | null, change: () => {}, open: () => {} };
+const doing = { factoryId: F, canWrite: true, busy: null as string | null, change: () => {}, open: () => {}, addTo: () => {} };
 
 describe('a block opened', () => {
   const opened = (b: Block, more: Partial<typeof doing> = {}, error: string | null = null) => render(<BlockDetails block={b} place={1} doing={{ ...doing, ...more }} error={error} />);
@@ -167,9 +167,9 @@ describe('a block opened', () => {
 
   it('what can be done with it: in the queue, produced, deleted; a worker: nothing', () => {
     const buttons = (html: string) => [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => words(m[1]));
-    expect(buttons(opened(block(11)))).toEqual(['Mark as produced', 'Edit', 'Delete']);
+    expect(buttons(opened(block(11)))).toEqual(['Mark as produced', 'Edit', 'Delete', 'Add a block to this trolley']);
     const produced = opened(made(11, '2026-12-28T12:00:00.000Z'));
-    expect(buttons(produced)).toEqual(['Back to the queue', 'Edit', 'Delete']);
+    expect(buttons(produced)).toEqual(['Back to the queue', 'Edit', 'Delete', 'Add a block to this trolley']);
     expect(words(produced)).toMatch(/Produced ?28 Dec, 0?5:30 pm/);
     const gone = opened(deleted(11, { state: 'produced', produced_at: '2026-12-28T12:00:00.000Z' }));
     expect(buttons(gone)).toEqual(['Put back']);
@@ -181,7 +181,7 @@ describe('a block opened', () => {
   it('while it is being saved the buttons wait; a refusal is said', () => {
     const busy = opened(block(11), { busy: 'cam-1/11' });
     expect(busy).toContain('Saving…');
-    expect(busy.match(/<button[^>]*disabled=""/g)).toHaveLength(3);
+    expect(busy.match(/<button[^>]*disabled=""/g)).toHaveLength(4);
     expect(opened(block(11), {}, 'No such block at this gangsaw')).toContain('No such block at this gangsaw');
   });
 
@@ -251,7 +251,7 @@ describe('several blocks on one trolley (the owner, 2026-12-29: "mark it in the 
     const one = block(20, { n: 2, of: 3, photo: joined, about: true, check: ['judge_not_sure'] });
     expect(list(table({ queue: [one] }))[0]).toContain('data-block-cut');
     expect(list(table())[0]).not.toContain('data-block-cut');
-    const doing = { factoryId: F, canWrite: true, busy: null, change: () => {}, open: () => {} };
+    const doing = { factoryId: F, canWrite: true, busy: null, change: () => {}, open: () => {}, addTo: () => {} };
     const html = render(<BlockDetails block={one} place={1} doing={doing} error={null} />);
     expect(html.match(/<img/g)).toHaveLength(2);
     expect(words(html)).toContain('The whole trolley');
@@ -293,7 +293,7 @@ describe('marble that is cut already (the owner, 2026-12-30: never in the queue)
   const list = (html: string) => rows(html).filter((r) => r.includes('data-block'));
   const none = { length_mm: null, width_mm: null, height_mm: null, measured: false, camera_size: null };
   const asked = (n: number, more: Partial<Block> = {}) => block(30, { n, of: 2, check: ['photos_missing', 'maybe_cut'], ...more });
-  const doing = { factoryId: F, canWrite: true, busy: null as string | null, change: () => {}, open: () => {} };
+  const doing = { factoryId: F, canWrite: true, busy: null as string | null, change: () => {}, open: () => {}, addTo: () => {} };
   const buttons = (html: string) => [...html.matchAll(/<button[^>]*>(?:<svg.*?<\/svg>)?([^<]*)/g)].map((m) => m[1]);
 
   it('a trolley that just passed is no row and no number until its photos are read: one line says so', () => {
@@ -365,5 +365,127 @@ describe('marble that is cut already (the owner, 2026-12-30: never in the queue)
     expect(words(taken)).not.toMatch(/No block was seen|Length|Mark as produced/);
     // one of its blocks was produced before that: it is what it was
     expect(words(render(<BlockDetails block={asked(1, { state: 'produced', produced_at: '2026-12-30T04:00:00.000Z', cut_at: '2026-12-30T05:00:00.000Z', check: [] })} place={null} doing={doing} error={null} />))).toContain('Back to the queue');
+  });
+});
+
+describe('a block added by hand (the owner, 2026-12-30: "we cant always rely on automation")', () => {
+  const list = (html: string) => rows(html).filter((r) => r.includes('data-block'));
+  const doing = { factoryId: F, canWrite: true, busy: null as string | null, change: () => {}, open: () => {}, addTo: () => {} };
+  const none = { photo: null, measured: false, camera_size: null, edited: true };
+  const byHand = (number: number, more: Partial<Block> = {}) => block(number, { camera_id: 'hand', by_hand: true, trolley: null, passed_at: '2026-12-28T12:00:00.000Z', length_mm: 2540, width_mm: 1524, height_mm: null, ...none, ...more });
+  const onTrolley = (more: Partial<Block> = {}) => byHand(8, { trolley: { camera_id: 'cam-1', number: 11 }, photo: { ...photo(500, '2026-12-28T08:59:27.000Z'), corners: null, camera_id: 'cam-1', joined: true }, ...more });
+  const add = (on: Block | null, more = {}, locale: 'en' | 'hi' | 'gu' = 'en') => render(<BlockAdd on={on} doing={doing} saving={false} error={null} onAdd={() => {}} onCancel={() => {}} {...more} />, null, locale);
+  const chosen = (html: string) => /aria-pressed="true"[^>]*>([^<]*)</.exec(html)?.[1];
+  const held = (html: string) => / disabled=""/.test(/<button[^>]*type="submit"[^>]*>/.exec(html)![0]);
+
+  it('the button stands above the table, with a camera or without, for who may change it; a worker has none', () => {
+    expect(words(table())).toContain('Add block');
+    expect(words(table({ cameras: [], queue: [], produced: [], produced_total: 0 }))).toContain('Add block');
+    asWorker(() => expect(words(table())).not.toContain('Add block'));
+    expect(words(table({}, 'hi'))).toContain('ब्लॉक जोड़ें');
+    expect(words(table({}, 'gu'))).toContain('બ્લોક ઉમેરો');
+  });
+
+  it('in the table like any other, with its number; that it was added by hand, and when it came instead of a photo\'s time', () => {
+    const html = table({ queue: [block(11), byHand(7), block(12)] });
+    const [, row] = list(html);
+    expect(html).toContain('3 blocks in the queue');
+    expect(row).toContain('data-block="hand/7"');
+    expect(words(row)).toMatch(/Came on28 Dec, 0?5:30 pm/);
+    expect(words(row)).toContain('No. 2');
+    expect(words(row)).toContain('Added by hand');
+    expect(words(row)).not.toContain('Edited');
+    expect([...row.matchAll(/tabular-nums">([^<]*)</g)].map((m) => m[1])).toEqual(['100.0', '60.0', '—']);
+    expect(row).toContain('Mark as produced');
+    const phone = html.slice(html.indexOf('</table>'));
+    expect(words(phone)).toMatch(/28 Dec, 0?5:30 pm · Added by hand/);
+    expect(words(table({ queue: [byHand(7, { length_mm: null, width_mm: null, edited: false })] }))).toContain('Not measured');
+    // produced already, and nobody said when it came: nothing is made up
+    const made = table({ queue: [], produced: [byHand(6, { state: 'produced', produced_at: '2026-12-28T13:00:00.000Z', passed_at: null })], produced_total: 1 });
+    expect(words(list(made)[0])).not.toContain('Came on');
+    expect(words(made.slice(made.indexOf('</table>')))).toContain('No photo · Added by hand');
+  });
+
+  it('opened: its size and when it came, no empty place for a photo there is none of', () => {
+    const html = render(<BlockDetails block={byHand(7)} place={2} doing={doing} error={null} />);
+    expect(html).not.toContain('<figure');
+    expect(html).not.toContain('<img');
+    expect(words(html)).toContain('Added by hand, without a photo.');
+    expect(words(html)).toMatch(/Came on.*28 Dec(ember)? 2026, 0?5:30 pm/);
+    expect(words(html)).not.toContain('Photo taken');
+    expect(words(html)).not.toContain('Passed the gate');
+    for (const button of ['Mark as produced', 'Edit', 'Delete']) expect(words(html)).toContain(button);
+    expect(words(html)).not.toContain('Add a block to this trolley');   // it came on none we saw
+  });
+
+  it('one more of a trolley: that trolley\'s photo, from its camera, and more can be added to it', () => {
+    const html = render(<BlockDetails block={onTrolley()} place={3} doing={doing} error={null} />);
+    expect(html).toContain('/api/v1/factories/mill-01/cameras/cam-1/pictures/500');
+    expect(html).not.toContain('/cameras/hand/');
+    expect(words(html)).toContain('Added by hand. The photo shows its trolley.');
+    expect(words(html)).toContain('Passed the gate');
+    expect(words(html)).toContain('Add a block to this trolley');
+  });
+
+  it('a block the camera saw: one more can be added to its trolley, in the queue or produced; not to one that is deleted or cut marble, nor by a worker', () => {
+    const open = (b: Block, more = {}) => words(render(<BlockDetails block={b} place={1} doing={{ ...doing, ...more }} error={null} />));
+    expect(open(block(11))).toContain('Add a block to this trolley');
+    expect(open(made(9, '2026-12-28T06:30:00.000Z'))).toContain('Add a block to this trolley');
+    expect(open(deleted(9))).not.toContain('Add a block');
+    expect(open(block(31, { cut_at: '2026-12-30T05:00:00.000Z', cut_how: 'out' }))).not.toContain('Add a block');
+    expect(open(block(11), { canWrite: false })).not.toContain('Add a block');
+  });
+
+  it('the form: size, waiting or produced, and when it came: now, unless somebody says otherwise; it can be saved as it opens', () => {
+    const html = add(null);
+    for (const word of ['Length (in)', 'Width (in)', 'Height (in)', 'The size can be filled in later.', 'Status', 'Came on', 'Add block', 'Cancel']) expect(words(html)).toContain(word);
+    expect(chosen(html)).toBe('In queue');
+    expect(html.match(/type="datetime-local"/g)).toHaveLength(1);
+    expect(html).toMatch(/type="datetime-local"[^>]* value="\d{4}-\d\d-\d\dT\d\d:\d\d"/);
+    expect(held(html)).toBe(false);
+    expect(html).not.toContain('<img');
+  });
+
+  it('one more of a trolley: which one, whole; when it came is known; of a produced one: produced as well, and since then', () => {
+    const waits = add(block(11, { photo: { ...photo(110, '2026-12-28T08:59:27.000Z'), joined: true, width: 1800, height: 600 } }));
+    expect(words(waits)).toMatch(/The whole trolley · 28 Dec, 0?2:29 pm/);
+    expect(waits).toContain('/pictures/110"');                             // joined: large, to count the blocks on it
+    expect(add(block(11))).toContain('/pictures/110?small=1');
+    expect(chosen(waits)).toBe('In queue');
+    expect(waits).not.toContain('datetime-local');
+    const produced = add(made(9, '2026-12-28T13:30:00.000Z'));
+    expect(chosen(produced)).toBe('Produced');
+    expect(words(produced)).toContain('Produced on');
+    expect(produced).toContain('value="2026-12-28T19:00"');
+  });
+
+  it('a trolley on which nothing was counted: a block is added to it, there is none to be produced; one that is asked about: answered', () => {
+    const buttons = (html: string) => [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => words(m[1])).filter(Boolean);
+    const nothing = (why: string) => block(21, { ...none, edited: false, length_mm: null, width_mm: null, height_mm: null, empty: true, check: [why] });
+    const row = (why: string) => buttons(list(table({ queue: [nothing(why)] }))[0]);
+    expect(row('count_failed')).toEqual(['Add block']);
+    expect(row('rolled_back')).toEqual(['Yes', 'No']);
+    expect(buttons(render(<BlockDetails block={nothing('count_failed')} place={null} doing={doing} error={null} />))).toEqual(['Add a block to this trolley', 'Edit', 'Delete']);
+  });
+
+  it('while it is saved, and when it could not be', () => {
+    expect(held(add(null, { saving: true }))).toBe(true);
+    expect(words(add(null, { saving: true }))).toContain('Saving…');
+    expect(words(add(null, { error: 'No connection' }))).toContain('No connection');
+  });
+
+  it('in Hindi and in Gujarati', () => {
+    expect(words(add(null, {}, 'hi'))).toContain('कब आया');
+    expect(words(add(null, {}, 'gu'))).toContain('ક્યારે આવ્યો');
+    expect(words(table({ queue: [byHand(7)] }, 'hi'))).toContain('हाथ से जोड़ा गया');
+    expect(words(table({ queue: [byHand(7)] }, 'gu'))).toContain('હાથે ઉમેર્યો');
+  });
+
+  it('edited: its size and when it came; of one on a trolley its size only', () => {
+    const own = render(<BlockEdit block={byHand(7)} doing={doing} error={null} onCancel={() => {}} />);
+    expect(words(own)).toContain('Came on');
+    expect(own).toContain('value="2026-12-28T17:30"');
+    expect(own).toContain('value="100"');
+    expect(render(<BlockEdit block={onTrolley()} doing={doing} error={null} onCancel={() => {}} />)).not.toContain('datetime-local');
   });
 });

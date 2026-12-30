@@ -161,12 +161,18 @@ export function sizeOf(b: Pick<Block, 'length_mm' | 'width_mm' | 'height_mm'>): 
 
 /** Where a size would stand and there is none. */
 export function noSizeWord(b: Pick<Block, 'measuring' | 'empty' | 'check'>, t: Translate): string {
-  if (b.empty) return rolledBack(b) ? t('Rolled back out') : t('No block seen');
+  if (b.empty) return rolledBack(b) ? t('Rolled back out') : notCounted(b) ? t('Not counted') : t('No block seen');
   return b.measuring ? t('Measuring…') : t('Not measured');
 }
 
 /** Counted as nothing because it came in and went out again the way it came. */
 const rolledBack = (b: Pick<Block, 'check'>) => (b.check ?? []).includes('rolled_back');
+
+/**
+ * Counting it failed altogether, so nobody has looked at its photos: what stands in its row is what the laser alone says
+ * (the owner, 2026-12-30: "i want things in table even if llm or something fails, just add please check").
+ */
+const notCounted = (b: Pick<Block, 'check'>) => (b.check ?? []).includes('count_failed');
 
 /** How a trolley came to be taken for cut marble. */
 export function cutWord(b: Pick<Block, 'cut_how'>, t: Translate): string {
@@ -192,11 +198,14 @@ export function checkWords(b: Pick<Block, 'check' | 'empty'>, t: Translate): str
       case 'not_high': return t('A counted block may not be one.');
       case 'step_inside': case 'gap_inside': return t('One block may be two.');
       case 'rolled_back': return b.empty ? t('Did this trolley go in?') : t('The trolley rolled back.');
+      case 'count_failed': return t('This trolley could not be counted: count by eye.');
       default: return t('The count is not sure.');
     }
   };
   const check = b.check ?? [];
-  return [...new Set([...check.filter((w) => w === 'maybe_cut'), ...check].map(word))];
+  // not counted at all: the count's other reasons (not joined, not sure) would only say it again
+  const why = notCounted(b) ? ['count_failed'] : check;
+  return [...new Set([...check.filter((w) => w === 'maybe_cut'), ...why].map(word))];
 }
 
 /**
@@ -226,10 +235,12 @@ export function photoWord(b: Pick<Block, 'measured' | 'measuring' | 'empty' | 'c
     return size ? t('Size typed in by hand. From this photo the lidar monitor measured {size}.', { size }) : t('Size typed in by hand: the lidar monitor has none.');
   }
   if (b.empty && rolledBack(b)) return t('This trolley seems to have come in and rolled back out, so its blocks are not counted.');
+  if (b.empty && notCounted(b)) return t('This trolley could not be counted. If it carries a block, type in its size. If it was empty, delete this row.');
   if (b.empty) return t('No block was seen on this trolley. If it was empty, delete this row.');
   if (b.measured && b.about) return t('The size was measured from this photo, roughly.');
   if (b.measured) return t('The size was measured from this photo.');
   if (b.measuring) return t('Its photos are still being measured. This takes a few minutes.');
+  if (notCounted(b)) return t('No size: no photo of it was measured.');
   switch (b.problem) {
     case 'not_placed': return t('No size: the block was not found in the picture.');
     case 'not_whole': return t('No size: none of its photos shows the whole block.');

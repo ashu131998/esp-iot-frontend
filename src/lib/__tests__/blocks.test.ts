@@ -147,6 +147,17 @@ describe('why a trolley\'s count should be looked at', () => {
     expect(checkWords({ check: ['rolled_back'] }, say)).toEqual(['The trolley rolled back.']);
     expect(photoWord({ ...b, problem: 'not_placed' }, say)).toMatch(/not found in the picture/);
   });
+  it('counting it failed altogether: it says so once, with what somebody can answer; never "no block seen", nobody looked', () => {
+    const say = (key: string) => key;
+    const failed = { check: ['not_joined', 'not_judged', 'maybe_cut', 'count_failed'] };
+    expect(checkWords(failed, say)).toEqual(['Block or cut marble?', 'This trolley could not be counted: count by eye.']);
+    expect(checkWords({ empty: true, check: ['count_failed'] }, say)).toEqual(['This trolley could not be counted: count by eye.']);
+    expect(noSizeWord({ measuring: false, empty: true, check: ['count_failed'] }, say)).toBe('Not counted');
+    expect(noSizeWord({ measuring: false, ...failed }, say)).toBe('Not measured');
+    const b = { measured: false, measuring: false, problem: 'not_placed', edited: false, camera_size: null };
+    expect(photoWord({ ...b, empty: true, check: ['count_failed'] }, say)).toMatch(/^This trolley could not be counted\. If it carries a block, type in its size\. If it was empty, delete this row\.$/);
+    expect(photoWord({ ...b, ...failed }, say)).toBe('No size: no photo of it was measured.');   // not "not found in the picture": it was never looked for
+  });
 });
 
 describe('the queue as the page shows it (the owner, 2026-12-30: cut marble never in it)', () => {

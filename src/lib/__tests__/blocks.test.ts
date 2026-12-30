@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '@/lib/api';
 import {
-  atBox, blockChange, blockCut, blockKey, checkWords, formOf, formProblem, gateWord, hasBlocks, noSizeWord, photoWord, producedOf, sizeOf,
-  type Block, type BlockForm, type BlocksResponse, asksCut, queueOf, cutWord, questionOf
+  addProblem, asksTime, atBox, blockChange, blockCut, blockKey, checkWords, formOf, formProblem, gateWord, hasBlocks, newBlock, newForm, noSizeWord, photoWord, producedOf, sizeOf, trolleyOf,
+  type AddForm, type Block, type BlockForm, type BlocksResponse, asksCut, queueOf, cutWord, questionOf
 } from '@/lib/blocks';
 import { englishTranslator } from '@/lib/i18n/translate';
 
@@ -63,8 +63,8 @@ describe('editing a block', () => {
   const change = (b: Block, more: Partial<BlockForm> = {}) => blockChange(b, form(b, more));
 
   it('the form opens with its size in inches and, of a produced one, when it was produced by the factory\'s clock', () => {
-    expect(formOf(block(1))).toEqual({ length: '14', width: '10.2', height: '11.8', at: '2026-12-28T17:30' });   // 12:00 UTC
-    expect(formOf(unmeasured())).toEqual({ length: '', width: '', height: '', at: '' });
+    expect(formOf(block(1))).toEqual({ length: '14', width: '10.2', height: '11.8', at: '2026-12-28T17:30', came: '' });   // 12:00 UTC
+    expect(formOf(unmeasured())).toEqual({ length: '', width: '', height: '', at: '', came: '' });
     expect([atBox('2026-12-28T18:30:00.000Z'), atBox('2026-12-28T18:29:59.000Z'), atBox(null)]).toEqual(['2026-12-29T00:00', '2026-12-28T23:59', '']);
     expect([sizeOf(block(1)), sizeOf(unmeasured()), sizeOf({ length_mm: 5, width_mm: null, height_mm: 3 })]).toEqual([{ length_mm: 355, width_mm: 258, height_mm: 300 }, null, null]);
   });
@@ -155,7 +155,7 @@ describe('why a trolley\'s count should be looked at', () => {
     expect(noSizeWord({ measuring: false, empty: true, check: ['count_failed'] }, say)).toBe('Not counted');
     expect(noSizeWord({ measuring: false, ...failed }, say)).toBe('Not measured');
     const b = { measured: false, measuring: false, problem: 'not_placed', edited: false, camera_size: null };
-    expect(photoWord({ ...b, empty: true, check: ['count_failed'] }, say)).toMatch(/^This trolley could not be counted\. If it carries a block, type in its size\. If it was empty, delete this row\.$/);
+    expect(photoWord({ ...b, empty: true, check: ['count_failed'] }, say)).toBe('This trolley could not be counted. Add the blocks it carries. If it was empty, delete this row.');
     expect(photoWord({ ...b, ...failed }, say)).toBe('No size: no photo of it was measured.');   // not "not found in the picture": it was never looked for
   });
 });
@@ -209,5 +209,94 @@ describe('a block cut out of its trolley\'s picture', () => {
 
   it('a photo of its own, or no corners: nothing to cut', () => {
     for (const p of [null, photo(1, 1, 2, 2, { joined: false }), photo(1, 1, 2, 2, { corners: null }), photo(1, 1, 2, 2, { width: null }), photo(5, 5, 5, 5)]) expect(blockCut(p)).toBeNull();
+  });
+});
+
+describe('a block added by hand (the owner, 2026-12-30: "add block is necessary to even add full block")', () => {
+  const now = Date.parse('2026-12-30T09:30:00Z');       // 3:00 pm at the factory
+  const opened = '2026-12-30T15:00';
+  const KEY = 'a-key-of-its-own';
+  const empty: AddForm = newForm(null, opened);
+  const size = { length: '100', width: '60.5', height: '' };
+  const waiting = block(11, { state: 'queue', produced_at: null });
+  const byHand = (more: Partial<Block> = {}) => unmeasured({ camera_id: 'hand', number: 7, by_hand: true, trolley: null, passed_at: '2026-12-30T08:00:00.000Z', problem: null, ...more });
+
+  it('the form opens waiting, and it came now; one more of a trolley as the block it was opened at', () => {
+    expect(empty).toEqual({ length: '', width: '', height: '', state: 'queue', time: opened });
+    expect(newForm(waiting, opened)).toEqual(empty);
+    expect(newForm(block(9), opened)).toMatchObject({ state: 'produced', time: '2026-12-28T17:30' });
+  });
+
+  it('when it came is not asked of one more of a trolley that passed, since when it is produced is', () => {
+    expect([asksTime({ state: 'queue' }, null), asksTime({ state: 'produced' }, null), asksTime({ state: 'queue' }, waiting), asksTime({ state: 'produced' }, waiting)]).toEqual([true, true, false, true]);
+  });
+
+  it('which trolley that is: the block\'s own, or the one it was added to; none for one that came on none we saw', () => {
+    expect(trolleyOf(waiting)).toEqual({ camera_id: 'cam-1', number: 11 });
+    expect(trolleyOf(byHand({ trolley: { camera_id: 'cam-1', number: 11 } }))).toEqual({ camera_id: 'cam-1', number: 11 });
+    expect(trolleyOf(byHand())).toBe(null);
+  });
+
+  it('what is sent: its size in millimetres; a time only when somebody set one, so "now" is when it is saved', () => {
+    expect(newBlock(empty, null, KEY, opened)).toEqual({ key: KEY, state: 'queue', size: null });
+    expect(newBlock({ ...empty, ...size, time: '2026-12-29T18:00' }, null, KEY, opened)).toEqual({
+      key: KEY, state: 'queue', size: { length_mm: 2540, width_mm: 1537, height_mm: null }, came: '2026-12-29T12:30:00.000Z',
+    });
+    expect(newBlock({ ...empty, ...size, height: '55', state: 'produced' }, null, KEY, opened)).toEqual({ key: KEY, state: 'produced', size: { length_mm: 2540, width_mm: 1537, height_mm: 1397 } });
+    expect(newBlock({ ...empty, state: 'produced', time: '2026-12-29T18:00' }, null, KEY, opened)).toEqual({ key: KEY, state: 'produced', size: null, at: '2026-12-29T12:30:00.000Z' });
+  });
+
+  it('one more of a trolley: which, and never when it came', () => {
+    expect(newBlock({ ...newForm(waiting, opened), time: '2026-12-29T18:00' }, waiting, KEY, opened)).toEqual({ key: KEY, state: 'queue', size: null, trolley: { camera_id: 'cam-1', number: 11 } });
+    expect(newBlock(newForm(block(9), opened), block(9), KEY, opened)).toEqual({ key: KEY, state: 'produced', size: null, trolley: { camera_id: 'cam-1', number: 9 }, at: '2026-12-28T12:00:00.000Z' });
+  });
+
+  it('what cannot be added, and why; without a size it can', () => {
+    const why = (more: Partial<AddForm>, on: Block | null = null) => addProblem({ ...empty, ...more }, on, t, now);
+    expect([why({}), why(size), why({ state: 'produced' }), why({}, waiting)]).toEqual([null, null, null, null]);
+    expect(why({ length: '100' })).toBe('Give both its length and its width.');
+    expect(why({ height: '40' })).toBe('Give both its length and its width.');
+    expect(why({ ...size, width: 'wide' })).toBe('A size is a number of inches.');
+    expect(why({ time: '' })).toBe('Give the day and time it came.');
+    expect(why({ time: '2026-12-30T15:01' })).toBe('It cannot have come in the future.');
+    expect(why({ time: '2025-12-28T15:00' })).toBe('That is more than a year ago: check the date.');
+    expect(why({ state: 'produced', time: '' })).toBe('Give the day and time it was produced.');
+    expect(why({ state: 'produced', time: '2027-01-01T00:00' })).toBe('It cannot be produced in the future.');
+    expect(why({ state: 'produced', time: '2016-12-30T10:00' })).toBe('That is more than a year ago: check the date.');
+    expect(why({ state: 'produced', time: '2026-12-28T14:00' }, waiting)).toBe('It cannot be produced before it passed the gate.');   // it passed at 2:29 pm
+    expect(why({ time: '' }, waiting)).toBe(null);                                                                                    // not asked
+  });
+
+  it('edited like any other, and when it came with it: only of one that waits and came on no trolley we saw', () => {
+    const own = byHand();
+    const form = formOf(own);
+    expect(form).toEqual({ length: '', width: '', height: '', at: '', came: '2026-12-30T13:30' });
+    expect([formProblem(own, form, t, now), blockChange(own, form)]).toEqual([null, null]);
+    expect(blockChange(own, { ...form, came: '2026-12-30T12:00' })).toEqual({ came: '2026-12-30T06:30:00.000Z' });
+    expect(blockChange(own, { ...form, ...size })).toEqual({ size: { length_mm: 2540, width_mm: 1537, height_mm: null } });
+    expect(formProblem(own, { ...form, came: '' }, t, now)).toBe('Give the day and time it came.');
+    expect(formProblem(own, { ...form, came: '2026-12-30T15:01' }, t, now)).toBe('It cannot have come in the future.');
+    // nobody has said when it came (added as produced, then put back): it can stay so, or be said now
+    const unknown = byHand({ passed_at: null });
+    expect(formProblem(unknown, { ...formOf(unknown), ...size }, t, now)).toBe(null);
+    expect(blockChange(unknown, { ...formOf(unknown), came: '2026-12-30T12:00' })).toEqual({ came: '2026-12-30T06:30:00.000Z' });
+    expect(formOf(byHand({ trolley: { camera_id: 'cam-1', number: 11 } })).came).toBe('');
+    expect(formOf(waiting).came).toBe('');
+    // produced: not before it came
+    const made = byHand({ state: 'produced', produced_at: '2026-12-30T09:00:00.000Z' });
+    expect(formProblem(made, { ...formOf(made), at: '2026-12-30T13:00' }, t, now)).toBe('It cannot be produced before it came.');
+    expect(formProblem({ ...made, trolley: { camera_id: 'cam-1', number: 11 } }, { ...formOf(made), at: '2026-12-30T13:00' }, t, now)).toBe('It cannot be produced before it passed the gate.');
+  });
+
+  it('at its photo: it was added by hand, and the photo is its trolley\'s; no photo: said so', () => {
+    expect(photoWord(byHand(), t)).toBe('Added by hand, without a photo.');
+    expect(photoWord(byHand({ photo: { id: 1, taken_at: '2026-12-30T08:00:00.000Z', width: 1, height: 1, corners: null } }), t)).toBe('Added by hand. The photo shows its trolley.');
+  });
+
+  it('is asked of the server, for one machine', async () => {
+    const fetched = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"block":{}}', { status: 201, headers: { 'content-type': 'application/json' } }));
+    await api.addBlock('mill 1', 'g1', newBlock({ ...empty, ...size }, null, KEY, opened));
+    const [url, init] = fetched.mock.calls[0];
+    expect([url, init?.method, JSON.parse(String(init?.body))]).toEqual(['/api/v1/factories/mill%201/machines/g1/blocks', 'POST', { key: KEY, state: 'queue', size: { length_mm: 2540, width_mm: 1537, height_mm: null } }]);
   });
 });

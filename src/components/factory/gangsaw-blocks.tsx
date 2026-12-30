@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQueryClient, useSuspenseInfiniteQuery } from '@tanstack/react-query';
-import { Check, CheckCircle2, ImageOff, Pencil, Trash2, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Check, CheckCircle2, ImageOff, Pencil, Plus, Trash2, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -17,12 +17,14 @@ import { TBody, TD, TH, THead, TR } from '@/components/ui/table';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
-  atBox, blockChange, blockCut, blockKey, blocksQueryKey, checkWords, cutWord, formOf, formProblem, gateWord, noSizeWord, photoWord, producedOf, questionOf, queueOf, sizeBoxes, sizeOf,
-  trolleyWord, type Block, type BlockChange, type BlockForm,
+  addProblem, asksTime, atBox, blockChange, blockCut, blockKey, blocksQueryKey, cameByHand, checkWords, cutWord, formOf, formProblem, gateWord, newBlock, newForm, noSizeWord, photoWord,
+  producedOf, questionOf, queueOf, sizeBoxes, sizeOf, trolleyOf, trolleyWord, type AddForm, type Block, type BlockChange, type BlockForm, type NewBlock,
 } from '@/lib/blocks';
 import { inches, outlinePoints, pictureUrl, sizesWord } from '@/lib/cameras';
 import { formatDateTime, formatDayMonth, formatFullDate, formatTime, formatTimeWithSeconds } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
+import type { Translate } from '@/lib/i18n/translate';
+import { newClientId } from '@/lib/ims/client-id';
 import { SCROLL_STEP, nextOffset } from '@/lib/infinite';
 import { useRefetchInterval } from '@/lib/refresh-context';
 import { cn } from '@/lib/utils';
@@ -37,7 +39,8 @@ const REFRESH_MS = 30_000;
  * row, that it is produced, edits it and deletes it ("add option to delete, edit in each row"); a deleted one can be put
  * back from the end of the table. Cut marble never belongs in the queue (the owner, 2026-12-30): where the count is not sure
  * of it the row asks, with one tap to answer; and all that were taken for it are listed at the end, so that a mistake is
- * seen and put back.
+ * seen and put back. And a block can be added by hand ("we cant always rely on automation"): from above the table one no
+ * camera told of, and from an opened block one more of its trolley.
  */
 export function GangsawBlocks({ factoryId, machineId }: { factoryId: string; machineId: string }) {
   return (
@@ -58,6 +61,8 @@ interface Doing {
   busy: string | null;
   change: (block: Block, change: BlockChange) => void;
   open: (block: Block, popup: Popup) => void;
+  /** One more block of this one's trolley: the form for it. */
+  addTo: (block: Block) => void;
 }
 
 export function BlocksCard({ factoryId, machineId }: { factoryId: string; machineId: string }) {
@@ -66,6 +71,8 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
   const queryClient = useQueryClient();
   const refetchInterval = useRefetchInterval(REFRESH_MS);
   const [popup, setPopup] = useState<{ key: string; is: Popup } | null>(null);
+  // the form a block is added with, and at which block it was opened (one more of its trolley); null: at none
+  const [adding, setAdding] = useState<{ on: Block | null } | null>(null);
   const [showDeleted, setShowDeleted] = useState(false);
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery({
     queryKey: blocksQueryKey(factoryId, machineId),
@@ -85,6 +92,15 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
     },
   });
 
+  const add = useMutation({
+    mutationFn: (block: NewBlock) => api.addBlock(factoryId, machineId, block),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: blocksQueryKey(factoryId, machineId) });
+      setAdding(null);
+    },
+  });
+  const openAdd = (on: Block | null) => { add.reset(); setPopup(null); setAdding({ on }); };
+
   const { cameras, deleted = [], deleted_total: deletedTotal = 0, cut = [], cut_total: cutTotal = 0 } = data.pages[0];
   const { rows: queue, count: waiting, passing } = queueOf(data.pages[0].queue);
   const produced = producedOf(data.pages);
@@ -98,6 +114,7 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
     busy: save.isPending ? blockKey(save.variables.block) : null,
     change: (block, change) => save.mutate({ block, change }),
     open: (block, is) => { save.reset(); setPopup({ key: blockKey(block), is }); },
+    addTo: openAdd,
   };
   const error = save.isError ? (save.error as Error).message : null;
 
@@ -106,6 +123,7 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
       <CardHeader
         title={t('Blocks')}
         description={`${tn(waiting, '{count} block in the queue', '{count} blocks in the queue', { count: waiting })} · ${t('{count} produced', { count: producedTotal })}`}
+        action={canWriteFactory && <Button onClick={() => openAdd(null)}><Plus className="mr-1.5 h-4 w-4" aria-hidden />{t('Add block')}</Button>}
       />
       {passing > 0 && (
         <p className="mb-3 rounded-lg bg-slate-50 px-3 py-2 text-sm text-muted" data-passing>
@@ -194,6 +212,11 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
           <BlockDelete block={opened} doing={doing} error={error} onCancel={close} />
         </Sheet>
       )}
+      {adding && (
+        <Sheet title={adding.on ? t('Add a block to this trolley') : t('Add block')} onClose={() => setAdding(null)}>
+          <BlockAdd on={adding.on} doing={doing} saving={add.isPending} error={add.isError ? (add.error as Error).message : null} onAdd={add.mutate} onCancel={() => setAdding(null)} />
+        </Sheet>
+      )}
     </Card>
   );
 }
@@ -230,7 +253,7 @@ function BlockRow({ block, place = null, first = true, doing }: { block: Block; 
   return (
     <TR data-block={blockKey(block)}>
       <TD><PhotoButton block={block} doing={doing} /></TD>
-      <TD>{block.photo ? <When iso={block.photo.taken_at} /> : '—'}</TD>
+      <TD>{block.photo ? <When iso={block.photo.taken_at} /> : block.by_hand && block.passed_at ? <><span className="block text-xs text-muted">{t('Came on')}</span><When iso={block.passed_at} /></> : '—'}</TD>
       {sizeOf(block) ? (
         [block.length_mm, block.width_mm, block.height_mm].map((mm, i) => (
           <TD key={i} className="whitespace-nowrap text-right font-medium tabular-nums">{block.about && mm !== null && '≈ '}{inches(mm) ?? '—'}</TD>
@@ -239,8 +262,10 @@ function BlockRow({ block, place = null, first = true, doing }: { block: Block; 
         <td colSpan={3} className="px-2 py-3 text-center text-muted sm:px-3">{noSizeWord(block, t)}</td>
       )}
       <TD>
-        <Status block={block} place={place} />
-        {block.edited && <span className="ml-1.5 text-xs text-muted">{t('Edited')}</span>}
+        <span className="flex flex-wrap items-center gap-x-1.5">
+          <Status block={block} place={place} />
+          {handWord(block, t) && <span className="whitespace-nowrap text-xs text-muted">{handWord(block, t)}</span>}
+        </span>
         <TrolleyNote block={block} why={first} />
         {first && <TrolleyQuestion block={block} doing={doing} />}
       </TD>
@@ -248,6 +273,9 @@ function BlockRow({ block, place = null, first = true, doing }: { block: Block; 
     </TR>
   );
 }
+
+/** What of it is by somebody's hand: the block itself, or its size; null: nothing. */
+const handWord = (block: Block, t: Translate) => (block.by_hand ? t('Added by hand') : block.edited ? t('Edited') : null);
 
 /** Which of several on its trolley it is (`which`); and, where the count is not sure, that somebody should look, and why (`why`). */
 function TrolleyNote({ block, which: sayWhich = true, why: sayWhy = true }: { block: Block; which?: boolean; why?: boolean }) {
@@ -282,13 +310,22 @@ function TrolleyQuestion({ block, doing }: { block: Block; doing: Doing }) {
   );
 }
 
-/** What can be done with a row: produced (in the queue), edit, delete. On a small laptop the first is its tick alone. */
+/**
+ * What can be done with a row: produced (in the queue), edit, delete. On a small laptop the first is its tick alone. A
+ * trolley on which nothing was counted is no block to be produced: a block is added to it, or its question is answered.
+ */
 function RowButtons({ block, doing }: { block: Block; doing: Doing }) {
   const { t } = useT();
   const busy = doing.busy !== null;
   return (
     <div className="flex items-center justify-end gap-1">
-      {block.state === 'queue' && (
+      {block.state === 'queue' && block.empty && !questionOf(block, t) && (
+        <Button size="sm" variant="secondary" className="whitespace-nowrap px-2 xl:px-3" title={t('Add a block to this trolley')} disabled={busy} onClick={() => doing.addTo(block)}>
+          <Plus className="h-4 w-4 xl:mr-1" aria-hidden />
+          <span className="sr-only xl:not-sr-only xl:whitespace-nowrap">{t('Add block')}</span>
+        </Button>
+      )}
+      {block.state === 'queue' && !block.empty && (
         <Button
           size="sm" variant="secondary" className="whitespace-nowrap px-2 xl:px-3" title={t('Mark as produced')} disabled={busy}
           onClick={() => doing.change(block, { state: 'produced' })}
@@ -328,7 +365,7 @@ function PhoneBlock({ block, place = null, first = true, doing }: { block: Block
   return <div>{row}<div className="-mt-1 pb-3 pl-[5.75rem] pr-4"><TrolleyQuestion block={block} doing={doing} /></div></div>;
 }
 
-/** Its size, when the photo was taken, and whether its size was typed in by hand. */
+/** Its size, when the photo was taken (when it came, of one added by hand without one), and what of it is by hand. */
 function BlockWords({ block, why }: { block: Block; why?: boolean }) {
   const { t, locale } = useT();
   const size = sizesWord(block, t);
@@ -336,7 +373,7 @@ function BlockWords({ block, why }: { block: Block; why?: boolean }) {
     <span className="min-w-0 flex-1">
       <span className={cn('block tabular-nums', size ? 'font-medium text-foreground' : 'text-muted')}>{size && block.about && '≈ '}{size ?? noSizeWord(block, t)}</span>
       <span className="block text-sm text-muted">
-        {block.photo ? formatDateTime(block.photo.taken_at, locale) : t('No photo')}{block.edited && ` · ${t('Edited')}`}
+        {[block.photo ? formatDateTime(block.photo.taken_at, locale) : block.by_hand && block.passed_at ? formatDateTime(block.passed_at, locale) : t('No photo'), handWord(block, t)].filter(Boolean).join(' · ')}
       </span>
       <TrolleyNote block={block} why={why} />
     </span>
@@ -406,7 +443,7 @@ export function BlockPhoto({ factoryId, block, small = false, whole = false }: {
       {/* The JPEG is behind the sign-in on our own API: next/image's optimizer could not fetch it. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={pictureUrl(factoryId, block.camera_id, photo.id, { small })}
+        src={pictureUrl(factoryId, photo.camera_id ?? block.camera_id, photo.id, { small })}
         alt={small ? '' : whole ? t('The whole trolley') : t('The photo of the block')}
         width={w} height={h} loading="lazy"
         className={cut ? 'h-full w-full max-w-none' : small ? 'h-full w-full object-contain' : 'block h-auto w-full'}
@@ -431,18 +468,28 @@ export function BlockDetails({ block, place, doing, error }: { block: Block; pla
   const exactly = (iso: string) => `${formatFullDate(iso, locale)}, ${formatTimeWithSeconds(iso, locale)}`;
   const busy = doing.busy !== null;
   const asCut = leftAsCut(block);
+  // added by hand, to no trolley: there is no photo, so no place for one
+  const bare = block.by_hand === true && !block.photo;
+  const trolley = trolleyOf(block);
+  // nothing was counted on this trolley: there is no block to be produced yet
+  const nothing = block.empty === true && block.state === 'queue';
+  const addToIt = trolley && (
+    <Button variant={nothing ? 'primary' : 'secondary'} disabled={busy} onClick={() => doing.addTo(block)}><Plus className="mr-1.5 h-4 w-4 shrink-0" />{t('Add a block to this trolley')}</Button>
+  );
   return (
-    <div className="grid gap-5 text-sm sm:grid-cols-[3fr_2fr]">
-      <figure>
-        <BlockPhoto factoryId={doing.factoryId} block={block} />
-        {blockCut(block.photo) && (
-          <div className="mt-2">
-            <BlockPhoto factoryId={doing.factoryId} block={block} whole />
-            <p className="mt-1 text-xs text-muted">{t('The whole trolley')}</p>
-          </div>
-        )}
-        <figcaption className="mt-2 text-muted">{photoWord(block, t)}</figcaption>
-      </figure>
+    <div className={cn('grid gap-5 text-sm', !bare && 'sm:grid-cols-[3fr_2fr]')}>
+      {bare ? <p className="text-muted">{photoWord(block, t)}</p> : (
+        <figure>
+          <BlockPhoto factoryId={doing.factoryId} block={block} />
+          {blockCut(block.photo) && (
+            <div className="mt-2">
+              <BlockPhoto factoryId={doing.factoryId} block={block} whole />
+              <p className="mt-1 text-xs text-muted">{t('The whole trolley')}</p>
+            </div>
+          )}
+          <figcaption className="mt-2 text-muted">{photoWord(block, t)}</figcaption>
+        </figure>
+      )}
       <div className="space-y-4">
         {(block.check ?? []).length > 0 && (
           <div>
@@ -461,10 +508,14 @@ export function BlockDetails({ block, place, doing, error }: { block: Block; pla
           </dl>
         )}
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
-          <dt className="text-muted">{t('Photo taken')}</dt>
-          <dd>{block.photo ? exactly(block.photo.taken_at) : '—'}</dd>
-          <dt className="text-muted">{t('Passed the gate')}</dt>
-          <dd>{block.passed_at ? exactly(block.passed_at) : '—'}</dd>
+          {!bare && (
+            <>
+              <dt className="text-muted">{t('Photo taken')}</dt>
+              <dd>{block.photo ? exactly(block.photo.taken_at) : '—'}</dd>
+            </>
+          )}
+          <dt className="text-muted">{trolley ? t('Passed the gate') : t('Came on')}</dt>
+          <dd>{block.passed_at ? (trolley ? exactly(block.passed_at) : `${formatFullDate(block.passed_at, locale)}, ${formatTime(block.passed_at, locale)}`) : '—'}</dd>
           {(block.state === 'produced' || (place !== null && !block.deleted_at)) && (
             <>
               <dt className="text-muted">{block.state === 'produced' ? t('Produced') : t('In queue')}</dt>
@@ -492,7 +543,7 @@ export function BlockDetails({ block, place, doing, error }: { block: Block; pla
                 <Button disabled={busy} onClick={() => doing.change(block, asCut ? { cut: false } : { deleted: false })}>{busy ? t('Saving…') : t('Put back')}</Button>
               ) : (
                 <>
-                  {block.state === 'queue' ? (
+                  {nothing ? addToIt : block.state === 'queue' ? (
                     <Button disabled={busy} onClick={() => doing.change(block, { state: 'produced' })}>
                       <Check className="mr-1.5 h-4 w-4" />{busy ? t('Saving…') : t('Mark as produced')}
                     </Button>
@@ -501,6 +552,7 @@ export function BlockDetails({ block, place, doing, error }: { block: Block; pla
                   )}
                   <Button variant="secondary" disabled={busy} onClick={() => doing.open(block, 'edit')}><Pencil className="mr-1.5 h-4 w-4" />{t('Edit')}</Button>
                   <Button variant="secondary" disabled={busy} onClick={() => doing.open(block, 'delete')}><Trash2 className="mr-1.5 h-4 w-4" />{t('Delete')}</Button>
+                  {!nothing && addToIt}
                 </>
               )}
             </div>
@@ -508,6 +560,75 @@ export function BlockDetails({ block, place, doing, error }: { block: Block; pla
         )}
       </div>
     </div>
+  );
+}
+
+/** The three boxes of a size, in inches. */
+function SizeInputs({ form, set }: { form: Pick<BlockForm, 'length' | 'width' | 'height'>; set: (part: Partial<Pick<BlockForm, 'length' | 'width' | 'height'>>) => void }) {
+  const { t } = useT();
+  return (
+    <div className="grid grid-cols-3 gap-3">
+      {([['length', t('Length (in)')], ['width', t('Width (in)')], ['height', t('Height (in)')]] as const).map(([k, label]) => (
+        <label key={k} className="space-y-1">
+          <span className="block font-medium text-foreground">{label}</span>
+          <Input type="number" inputMode="decimal" min="0.4" max="393.7" step="any" value={form[k]} onChange={(e) => set({ [k]: e.target.value })} />
+        </label>
+      ))}
+    </div>
+  );
+}
+
+/** A day and a time, by the factory's clock, that is over. */
+function TimeInput({ label, value, min, max, onChange }: { label: string; value: string; min?: string; max: string; onChange: (value: string) => void }) {
+  return (
+    <label className="block space-y-1">
+      <span className="block font-medium text-foreground">{label}</span>
+      <Input type="datetime-local" className="sm:w-64" min={min} max={max} value={value} onChange={(e) => onChange(e.target.value)} />
+    </label>
+  );
+}
+
+/**
+ * Adding a block by hand: its size in inches (it can wait), whether it waits or is produced already, and since when; one
+ * more of a trolley that passed (`on`: the block it was opened at) came with that, so only when it was produced is asked.
+ */
+export function BlockAdd({ on, doing, saving, error, onAdd, onCancel }: { on: Block | null; doing: Doing; saving: boolean; error: string | null; onAdd: (block: NewBlock) => void; onCancel: () => void }) {
+  const { t } = useT();
+  const [opened] = useState(() => atBox(new Date().toISOString()));
+  // this block's own: should the answer get lost and it be sent again, it is there once
+  const [key] = useState(newClientId);
+  const [form, setForm] = useState<AddForm>(() => newForm(on, opened));
+  const set = (part: Partial<AddForm>) => setForm((f) => ({ ...f, ...part }));
+  const problem = addProblem(form, on, t);
+  return (
+    <form className="space-y-4 text-sm" onSubmit={(e) => { e.preventDefault(); if (!problem && !saving) onAdd(newBlock(form, on, key, opened)); }}>
+      {on && <WhichTrolley block={on} doing={doing} />}
+      <div className="space-y-1.5">
+        <SizeInputs form={form} set={set} />
+        <p className="text-muted">{t('The size can be filled in later.')}</p>
+      </div>
+      <div className="space-y-1">
+        <span className="block font-medium text-foreground">{t('Status')}</span>
+        <div role="group" aria-label={t('Status')} className="flex gap-2">
+          {([['queue', t('In queue')], ['produced', t('Produced')]] as const).map(([state, word]) => (
+            <button
+              key={state} type="button" aria-pressed={form.state === state} onClick={() => set({ state })}
+              className={cn('inline-flex h-10 items-center rounded-lg border px-4 font-medium transition-colors', form.state === state ? 'border-primary text-foreground ring-1 ring-primary' : 'text-muted hover:text-foreground')}
+            >
+              {word}
+            </button>
+          ))}
+        </div>
+      </div>
+      {asksTime(form, on) && (
+        <TimeInput label={form.state === 'produced' ? t('Produced on') : t('Came on')} value={form.time} max={opened} onChange={(time) => set({ time })} />
+      )}
+      {(problem ?? error) && <p className="text-red-600" role="alert">{problem ?? error}</p>}
+      <div className="flex gap-2">
+        <Button type="submit" disabled={problem !== null || saving}>{saving ? t('Saving…') : t('Add block')}</Button>
+        <Button type="button" variant="ghost" onClick={onCancel}>{t('Cancel')}</Button>
+      </div>
+    </form>
   );
 }
 
@@ -521,9 +642,24 @@ function WhichBlock({ block, doing }: { block: Block; doing: Doing }) {
   );
 }
 
+/** Which trolley a block is added to, and when that passed. Its joined picture, wide and low, is shown large: the blocks are counted on it by eye. */
+function WhichTrolley({ block, doing }: { block: Block; doing: Doing }) {
+  const { t, locale } = useT();
+  const large = block.photo?.joined === true;
+  const when = block.passed_at ?? block.photo?.taken_at;
+  return (
+    <div className={cn('rounded-xl bg-slate-50 p-3', !large && 'flex items-center gap-3')} data-trolley>
+      <BlockPhoto factoryId={doing.factoryId} block={block} small={!large} whole />
+      <p className={cn('min-w-0', large && 'mt-2')}>
+        <span className="font-medium text-foreground">{t('The whole trolley')}</span> <span className="text-muted">· {when ? formatDateTime(when, locale) : t('No photo')}</span>
+      </p>
+    </div>
+  );
+}
+
 /**
- * Editing a block: its size, typed in by hand in inches (the camera's own stays kept, and is one tap away), and of a
- * produced one the day and time it was produced.
+ * Editing a block: its size, typed in by hand in inches (the camera's own stays kept, and is one tap away), of a produced
+ * one the day and time it was produced, and of one added by hand when it came.
  */
 export function BlockEdit({ block, doing, error, onCancel }: { block: Block; doing: Doing; error: string | null; onCancel: () => void }) {
   const { t } = useT();
@@ -539,26 +675,15 @@ export function BlockEdit({ block, doing, error, onCancel }: { block: Block; doi
   return (
     <form className="space-y-4 text-sm" onSubmit={(e) => { e.preventDefault(); if (change && !busy) doing.change(block, change); }}>
       <WhichBlock block={block} doing={doing} />
-      <div className="grid grid-cols-3 gap-3">
-        {([['length', t('Length (in)')], ['width', t('Width (in)')], ['height', t('Height (in)')]] as const).map(([k, label]) => (
-          <label key={k} className="space-y-1">
-            <span className="block font-medium text-foreground">{label}</span>
-            <Input type="number" inputMode="decimal" min="0.4" max="393.7" step="any" value={form[k]} onChange={(e) => set({ [k]: e.target.value })} />
-          </label>
-        ))}
-      </div>
+      <SizeInputs form={form} set={set} />
       {own && (
         <p className="text-muted">
           {t('The lidar monitor measured {size}.', { size: sizesWord(own, t) ?? '' })}
           {!isOwn && <button type="button" className="ml-1.5 font-medium text-primary hover:underline" onClick={() => set(ownBoxes)}>{t('Use it')}</button>}
         </p>
       )}
-      {block.state === 'produced' && (
-        <label className="block space-y-1">
-          <span className="block font-medium text-foreground">{t('Produced on')}</span>
-          <Input type="datetime-local" className="sm:w-64" min={atBox(block.passed_at) || undefined} max={latest} value={form.at} onChange={(e) => set({ at: e.target.value })} />
-        </label>
-      )}
+      {block.state === 'produced' && <TimeInput label={t('Produced on')} min={atBox(block.passed_at) || undefined} max={latest} value={form.at} onChange={(at) => set({ at })} />}
+      {cameByHand(block) && <TimeInput label={t('Came on')} max={latest} value={form.came} onChange={(came) => set({ came })} />}
       {(problem ?? error) && <p className="text-red-600">{problem ?? error}</p>}
       <div className="flex gap-2">
         <Button type="submit" disabled={!change || busy}>{busy ? t('Saving…') : t('Save')}</Button>

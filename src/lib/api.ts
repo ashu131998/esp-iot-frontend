@@ -70,7 +70,7 @@ import type {
   WorkerDays, WorkerShiftDays,
   WorkerFinger,
 } from '@/lib/attendance';
-import type { Block, BlockChange, BlocksResponse } from '@/lib/blocks';
+import type { Block, BlockChange, BlocksResponse, NewBlock } from '@/lib/blocks';
 import type { CameraEvent, CamerasResponse, CamMeasure, CamMeasurement, CamSettings, CamSettingsBody, CamWhite } from '@/lib/cameras';
 import type { PeriodBody, SubscriptionPeriod, SubscriptionResponse } from '@/lib/subscriptions';
 import type {
@@ -1330,6 +1330,11 @@ export const api = {
   machineBlocks: (factoryId: string, machineId: string, params?: { limit?: number; offset?: number }, options?: ApiRequestOptions) =>
     request<BlocksResponse>(
       `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/blocks${qs(params)}`, options,
+    ),
+  /** Add a block by hand: one no camera told of, or one more of a trolley that passed. */
+  addBlock: (factoryId: string, machineId: string, block: NewBlock) =>
+    request<{ block: Block }>(
+      `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/blocks`, { method: 'POST', body: JSON.stringify(block) },
     ),
   /** Change a block: that it is produced and since when, its size typed in by hand, deleted or put back. */
   changeBlock: (factoryId: string, machineId: string, block: Pick<Block, 'camera_id' | 'number' | 'n'>, change: BlockChange) =>

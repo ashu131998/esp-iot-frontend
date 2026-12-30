@@ -9,6 +9,9 @@
  * once its photos are read, and where the count is not sure which it is, somebody says so with one tap, for the whole
  * trolley. All that were taken for cut marble in the last days are listed at the end of the table, to be put back.
  *
+ * A block can be added by hand (the owner, 2026-12-30: "add block is necessary to even add full block, we cant always rely
+ * on automation"): one no camera told of, with a camera or without, or one more of a trolley that passed.
+ *
  * Pure, so tested: the words of the table, and what an edit sends.
  */
 import { inToMm, mmToIn, sizesWord } from '@/lib/cameras';
@@ -22,6 +25,8 @@ export interface BlockSize { length_mm: number; width_mm: number; height_mm: num
 
 export interface BlockPhoto {
   id: number;
+  /** The camera it is from: of a block added by hand to a trolley, that trolley's (a server from before leaves it out: the block's own). */
+  camera_id?: string;
   /** When it was taken, by the camera's own clock. */
   taken_at: string;
   /** Its size in pixels: the corners are in these. */
@@ -34,9 +39,13 @@ export interface BlockPhoto {
 }
 
 export interface Block {
-  /** Which it is: the camera's own number for it, on that camera. */
+  /** Which it is: the camera's own number for it, on that camera; one added by hand has a number of its own, on `hand`. */
   camera_id: string;
   number: number;
+  /** Somebody added it. */
+  by_hand?: boolean;
+  /** Added to this trolley, which passed a camera: it came with that, and the photo is that trolley's. null: to none. */
+  trolley?: TrolleyId | null;
   /** Several on one trolley (the owner, 2026-12-29): which of them, the first under the gate 1, and of how many. A server from before leaves them out: one. */
   n?: number;
   of?: number;
@@ -48,7 +57,7 @@ export interface Block {
   check?: string[];
   /** The size is rough. */
   about?: boolean;
-  /** When its end had passed the camera; null: the camera had no clock then. */
+  /** When its end had passed the camera, or when it came as somebody said who added it; null: not known. */
   passed_at: string | null;
   /** The photo the camera's size came from; when it gave none (`measured` false) one from the middle, to see what it was. */
   photo: BlockPhoto | null;
@@ -75,11 +84,30 @@ export interface Block {
   cut_how?: 'said' | 'out' | 'cut' | null;
 }
 
+/** A trolley that passed: the camera, and that camera's number for it. */
+export interface TrolleyId { camera_id: string; number: number }
+
+/** A block somebody adds; what is left out is now, or not known. */
+export interface NewBlock {
+  /** The page's own for this block: sent twice, it is there once. */
+  key: string;
+  size: BlockSize | null;
+  state: BlockState;
+  /** Since when it is produced (ISO). */
+  at?: string;
+  /** When it came (ISO): its place in the queue. */
+  came?: string;
+  /** It is one more of this trolley, and came with it. */
+  trolley?: TrolleyId;
+}
+
 /** What is changed of a block: only what is in it. */
 export interface BlockChange {
   state?: BlockState;
   /** Since when it is produced (ISO). */
   at?: string;
+  /** When it came (ISO): only of one added by hand, to no trolley that passed. */
+  came?: string;
   /** Typed in by hand; null: the camera's own again. */
   size?: BlockSize | null;
   deleted?: boolean;
@@ -227,7 +255,8 @@ export function blockCut(photo: BlockPhoto | null, aspect = 4 / 3): { left: numb
 }
 
 /** What the photo is to the block's size, as a sentence: the one it was measured from, or why the camera has no size. */
-export function photoWord(b: Pick<Block, 'measured' | 'measuring' | 'empty' | 'check' | 'about' | 'problem' | 'edited' | 'camera_size' | 'cut_how'>, t: Translate): string {
+export function photoWord(b: Pick<Block, 'measured' | 'measuring' | 'empty' | 'check' | 'about' | 'problem' | 'edited' | 'camera_size' | 'cut_how'> & Partial<Pick<Block, 'by_hand' | 'photo'>>, t: Translate): string {
+  if (b.by_hand) return b.photo ? t('Added by hand. The photo shows its trolley.') : t('Added by hand, without a photo.');
   if (b.cut_how === 'out') return t('This trolley rolled out, so it was taken for cut marble. If it carries a block, put it back.');
   if (b.cut_how === 'cut') return t('This trolley came back in with marble that had rolled out before, so it was taken for cut marble. If it carries a block, put it back.');
   if (b.edited) {
@@ -235,7 +264,7 @@ export function photoWord(b: Pick<Block, 'measured' | 'measuring' | 'empty' | 'c
     return size ? t('Size typed in by hand. From this photo the lidar monitor measured {size}.', { size }) : t('Size typed in by hand: the lidar monitor has none.');
   }
   if (b.empty && rolledBack(b)) return t('This trolley seems to have come in and rolled back out, so its blocks are not counted.');
-  if (b.empty && notCounted(b)) return t('This trolley could not be counted. If it carries a block, type in its size. If it was empty, delete this row.');
+  if (b.empty && notCounted(b)) return t('This trolley could not be counted. Add the blocks it carries. If it was empty, delete this row.');
   if (b.empty) return t('No block was seen on this trolley. If it was empty, delete this row.');
   if (b.measured && b.about) return t('The size was measured from this photo, roughly.');
   if (b.measured) return t('The size was measured from this photo.');
@@ -251,8 +280,11 @@ export function photoWord(b: Pick<Block, 'measured' | 'measuring' | 'empty' | 'c
 
 // --- editing -----------------------------------------------------------------------------------------------------
 
-/** The edit form's boxes, as typed: the sizes in inches, and (of a produced block) the day and time by the factory's clock. */
-export interface BlockForm { length: string; width: string; height: string; at: string }
+/**
+ * The edit form's boxes, as typed: the sizes in inches, and by the factory's clock the day and time a produced block was
+ * produced (`at`) and one added by hand came (`came`: '' where that is not asked, or not known).
+ */
+export interface BlockForm { length: string; width: string; height: string; at: string; came: string }
 
 /** A time as a day-and-time box has it, by the factory's clock: "2026-12-28T17:30"; '' for none. */
 export function atBox(iso: string | null): string {
@@ -268,26 +300,49 @@ const boxTime = (at: string): Date | null => {
   return d && !Number.isNaN(d.getTime()) ? d : null;
 };
 
+/** Is when it came for somebody to say? Of one added by hand, to no trolley that passed, while it waits. */
+export const cameByHand = (b: Pick<Block, 'by_hand' | 'trolley' | 'state'>): boolean => b.by_hand === true && !b.trolley && b.state === 'queue';
+
 export function formOf(b: Block): BlockForm {
-  return { ...sizeBoxes(sizeOf(b)), at: atBox(b.produced_at) };
+  return { ...sizeBoxes(sizeOf(b)), at: atBox(b.produced_at), came: cameByHand(b) ? atBox(b.passed_at) : '' };
 }
 /** The three boxes of a size. */
 export function sizeBoxes(size: BlockSize | null): Pick<BlockForm, 'length' | 'width' | 'height'> {
   return { length: mmToIn(size?.length_mm), width: mmToIn(size?.width_mm), height: mmToIn(size?.height_mm) };
 }
 
-/** Why the form cannot be saved, in words; null when it can. */
-export function formProblem(b: Block, form: BlockForm, t: Translate, now = Date.now()): string | null {
+type SizeBoxes = Pick<BlockForm, 'length' | 'width' | 'height'>;
+/** Why these are no size, in words: null when they are one, or all empty. */
+function sizeProblem(form: SizeBoxes, t: Translate): string | null {
   const boxes = [form.length, form.width, form.height].map((x) => x.trim());
   if (boxes.some((x) => x !== '' && inToMm(x) === null)) return t('A size is a number of inches.');
   if (boxes.some((x) => x !== '') && (boxes[0] === '' || boxes[1] === '')) return t('Give both its length and its width.');
-  if (boxes.every((x) => x === '') && sizeOf(b)) return t('Give both its length and its width.');
-  if (b.state !== 'produced') return null;
-  const at = boxTime(form.at);
+  return null;
+}
+const noSize = (form: SizeBoxes) => [form.length, form.width, form.height].every((x) => x.trim() === '');
+/** Why this is no time it can have come. */
+function cameProblem(box: string, t: Translate, now: number): string | null {
+  const came = boxTime(box);
+  if (!came) return t('Give the day and time it came.');
+  return came.getTime() > now ? t('It cannot have come in the future.') : null;
+}
+/** Why this is no time it can have been produced: `came`, when it came as far as is known. */
+function producedProblem(box: string, came: string | null, t: Translate, now: number, early: string): string | null {
+  const at = boxTime(box);
   if (!at) return t('Give the day and time it was produced.');
   if (at.getTime() > now) return t('It cannot be produced in the future.');
-  if (b.passed_at && at.getTime() + 60_000 <= new Date(b.passed_at).getTime()) return t('It cannot be produced before it passed the gate.');
-  return null;
+  return came && at.getTime() + 60_000 <= new Date(came).getTime() ? early : null;
+}
+
+/** Why the form cannot be saved, in words; null when it can. */
+export function formProblem(b: Block, form: BlockForm, t: Translate, now = Date.now()): string | null {
+  const size = sizeProblem(form, t) ?? (noSize(form) && sizeOf(b) ? t('Give both its length and its width.') : null);
+  if (size) return size;
+  if (b.state === 'produced') {
+    return producedProblem(form.at, b.passed_at, t, now, b.by_hand && !b.trolley ? t('It cannot be produced before it came.') : t('It cannot be produced before it passed the gate.'));
+  }
+  // one nobody has said of when it came can stay so
+  return cameByHand(b) && !(form.came === '' && b.passed_at === null) ? cameProblem(form.came, t, now) : null;
 }
 
 /**
@@ -311,7 +366,53 @@ export function blockChange(b: Block, form: BlockForm): BlockChange | null {
     const at = boxTime(form.at);
     if (at) change.at = at.toISOString();
   }
+  if (cameByHand(b) && form.came !== atBox(b.passed_at)) {
+    const came = boxTime(form.came);
+    if (came) change.came = came.toISOString();
+  }
   return Object.keys(change).length > 0 ? change : null;
+}
+
+// --- adding ------------------------------------------------------------------------------------------------------
+
+/** The form a block is added with, as typed. `time`: when it came, or, of one that is produced, since when it is. */
+export interface AddForm { length: string; width: string; height: string; state: BlockState; time: string }
+
+/** The trolley of a block that passed a camera, or of one that was added to such a trolley; null: it came on none we saw. */
+export function trolleyOf(b: Pick<Block, 'camera_id' | 'number' | 'by_hand' | 'trolley'>): TrolleyId | null {
+  return b.by_hand ? b.trolley ?? null : { camera_id: b.camera_id, number: b.number };
+}
+
+/** Is the time asked? When one more of a trolley that passed came is known. */
+export const asksTime = (form: Pick<AddForm, 'state'>, on: Block | null): boolean => on === null || form.state === 'produced';
+
+/**
+ * The form as it opens, at `now` (a time box's words): waiting, and it came now. For one more of a trolley (`on`: the block
+ * it was opened at) as that block is: produced when that is, and since then.
+ */
+export function newForm(on: Block | null, now: string): AddForm {
+  const made = on?.state === 'produced' && on.produced_at;
+  return { length: '', width: '', height: '', state: made ? 'produced' : 'queue', time: made ? atBox(on.produced_at) : now };
+}
+
+/** Why it cannot be added, in words; null when it can. Its size may be left out: all three boxes, not one of them. */
+export function addProblem(form: AddForm, on: Block | null, t: Translate, now = Date.now()): string | null {
+  const size = sizeProblem(form, t);
+  if (size || !asksTime(form, on)) return size;
+  const wrong = form.state === 'queue' ? cameProblem(form.time, t, now) : producedProblem(form.time, on?.passed_at ?? null, t, now, t('It cannot be produced before it passed the gate.'));
+  if (wrong) return wrong;
+  return boxTime(form.time)!.getTime() < now - 366 * 24 * 3600_000 ? t('That is more than a year ago: check the date.') : null;
+}
+
+/** What is sent of it (`key`: this block's own, made when the form opened). A time left as it stood then is the server's now. */
+export function newBlock(form: AddForm, on: Block | null, key: string, opened: string): NewBlock {
+  const [length_mm, width_mm] = [inToMm(form.length), inToMm(form.width)];
+  const trolley = on && trolleyOf(on);
+  const time = asksTime(form, on) && form.time !== opened ? boxTime(form.time)?.toISOString() : undefined;
+  return {
+    key, state: form.state, size: length_mm === null || width_mm === null ? null : { length_mm, width_mm, height_mm: inToMm(form.height) },
+    ...(time ? (form.state === 'produced' ? { at: time } : { came: time }) : null), ...(trolley ? { trolley } : null),
+  };
 }
 
 /**

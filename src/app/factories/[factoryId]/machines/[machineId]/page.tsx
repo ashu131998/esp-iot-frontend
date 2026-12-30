@@ -6,6 +6,7 @@ import { QuerySuspense } from '@/components/ui/query-suspense';
 import { StatGridSkeleton, TableSkeleton } from '@/components/ui/page-skeletons';
 import { MachineStatusClient } from '@/components/factory/machine-status-client';
 import { CalibrateButton } from '@/components/factory/calibrate-button';
+import { MachineAlertsButton } from '@/components/factory/machine-alerts-button';
 import { GangsawBlocks } from '@/components/factory/gangsaw-blocks';
 import { MachineConfigCard } from '@/components/factory/machine-config-card';
 import { hasBlocks } from '@/lib/blocks';
@@ -29,7 +30,7 @@ export default async function MachineDetailPage({
 
   const factory = await serverApi.factory(factoryId);
 
-  const [{ lines }, { machines }, configsData, profilesData] = await Promise.all([
+  const [{ lines }, { machines }, configsData, profilesData, alerts] = await Promise.all([
     serverApi.lines(factoryId),
     serverApi.machines(factoryId),
     serverApi.configurations(factoryId, 200, 0, machineId).catch(() => ({
@@ -38,6 +39,8 @@ export default async function MachineDetailPage({
     serverApi.configProfiles(factoryId, machineId).catch(() => ({
       profiles: [] as import('@/lib/types').MachineConfigProfile[],
     })),
+    // its WhatsApp alerts: only for those who can change them (the server refuses the others), so without them the page goes on
+    serverApi.machineAlerts(factoryId, machineId).catch(() => null),
   ]);
 
   const machine = machines.find((m) => m.machine_id === machineId);
@@ -81,7 +84,10 @@ export default async function MachineDetailPage({
             )}
           </div>
           <div className="flex flex-col items-end gap-2 shrink-0">
-            <CalibrateButton factoryId={factoryId} machineId={machineId} />
+            <div className="flex flex-col items-end gap-2 sm:flex-row">
+              <MachineAlertsButton factoryId={factoryId} alerts={alerts} />
+              <CalibrateButton factoryId={factoryId} machineId={machineId} />
+            </div>
             {machine.target_cycle_time_sec && (
               <Badge className="bg-green-50 text-green-700">
                 {t('Target Cycle: {seconds}s', { seconds: machine.target_cycle_time_sec })}

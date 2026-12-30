@@ -25,8 +25,8 @@ import { cn } from '@/lib/utils';
  * that changes it later. A profile and a department are the factory's own words: chosen from the ones it uses
  * already, or typed. A shift is one of the factory's shifts. Their machine (the owner, 2026-12-28: "add machine also
  * while onboarding or manange the worker", "give a dropdown for machine") is one of a constant list, the same for every
- * client: when a machine of that kind stops, and when it runs again, its workers are told on WhatsApp (query-api
- * machine-kinds.js, notify/machine-messages.js). Their working hours (the owner, 2026-12-29: "one employe having 8 hour,
+ * client (query-api machine-kinds.js); it puts them first where a machine's WhatsApp alerts are given out, on its own page
+ * (components/factory/machine-alerts-button.tsx). Their working hours (the owner, 2026-12-29: "one employe having 8 hour,
  * other 12 hours", "shift belongs to factory, work hour belong to worker") are from one time to another, chosen from
  * those the factory defined; the shift itself stays the factory's.
  *
@@ -142,11 +142,10 @@ function WordField({ label, value, onChange, options, none, placeholder, transla
 }
 
 /** The machine a worker works on: the list every client has, in its own order, as the department's list is; "No machine" first. */
-function MachineField({ form, onChange, kinds, phone, messages }: {
+function MachineField({ form, onChange, kinds, messages }: {
   form: DetailsForm;
   onChange: (form: DetailsForm) => void;
   kinds: readonly MachineKind[];
-  phone: string;
   messages: boolean | undefined;
 }) {
   const { t } = useT();
@@ -156,24 +155,10 @@ function MachineField({ form, onChange, kinds, phone, messages }: {
         <option value="">{t('No machine')}</option>
         {kinds.map((k) => <option key={k.id} value={k.id}>{t(k.name)}</option>)}
       </Select>
-      <MachineNote form={form} phone={phone} messages={messages} />
+      {machineMessageNote(form, messages) && (
+        <p className="mt-2 text-xs text-muted" data-machine-note>{t('Who gets this machine\'s WhatsApp alerts is chosen on the machine\'s own page.')}</p>
+      )}
     </Field>
-  );
-}
-
-/** What choosing a machine brings the worker: the WhatsApp message, and when; or that there is no number for it to go to. */
-function MachineNote({ form, phone, messages }: { form: DetailsForm; phone: string; messages: boolean | undefined }) {
-  const { t } = useT();
-  const note = machineMessageNote(form, phone, messages);
-  if (!note) return null;
-  return (
-    <p className={cn('mt-2 text-xs', note === 'no_number' ? 'text-amber-700' : 'text-muted')} data-machine-note={note}>
-      {note === 'no_number'
-        ? t('Add their mobile number: without it WhatsApp cannot tell them when this machine stops.')
-        : note === 'shift'
-          ? t('During their shift, WhatsApp tells them when this machine stops and when it runs again.')
-          : t('With no shift set, WhatsApp tells them at any hour when this machine stops and when it runs again.')}
-    </p>
   );
 }
 
@@ -237,10 +222,9 @@ function WorkTimesField({ form, onChange, shifts, choices }: {
 
 /**
  * The fields: profile, department, machine, shift, working hours. `saved`: what the worker has now, so the lists always hold it.
- * `phone`, `messages`: the number the form holds, and whether a machine's workers are told of its stops from here (what
- * is said under the machine).
+ * `messages`: whether a machine's stops can be told on WhatsApp from here (what is said under the machine).
  */
-export function DetailsFields({ form, onChange, shifts, kinds, hours, messages, phone = '', profiles, departments, saved = null }: {
+export function DetailsFields({ form, onChange, shifts, kinds, hours, messages, profiles, departments, saved = null }: {
   form: DetailsForm;
   onChange: (form: DetailsForm) => void;
   shifts: readonly TeamShift[] | undefined;
@@ -248,7 +232,6 @@ export function DetailsFields({ form, onChange, shifts, kinds, hours, messages, 
   /** The working hours that can be given (AttendanceWorkers.work_times_choices); none: they are not asked about. */
   hours?: readonly string[];
   messages?: boolean;
-  phone?: string;
   profiles: readonly string[] | undefined;
   departments: readonly string[] | undefined;
   saved?: WorkerDetails | null;
@@ -274,7 +257,7 @@ export function DetailsFields({ form, onChange, shifts, kinds, hours, messages, 
         placeholder={t('New department')}
       />
       {form.machine_kind !== undefined && kinds && (
-        <MachineField form={form} onChange={onChange} kinds={kinds} phone={phone} messages={messages} />
+        <MachineField form={form} onChange={onChange} kinds={kinds} messages={messages} />
       )}
       {shiftList.length > 0 && (
         <Field label={t('Shift')}>
@@ -289,7 +272,7 @@ export function DetailsFields({ form, onChange, shifts, kinds, hours, messages, 
 /**
  * A worker's profile, department, machine, shift, working hours and mobile number, changed by the factory's admins. Saved together;
  * what was not touched is sent as it is, so nothing else of the worker changes. The number is where the reminder to
- * punch (components/attendance-app/reminder.tsx) and their machine's messages go.
+ * punch (components/attendance-app/reminder.tsx) and a machine's WhatsApp alerts go.
  */
 export function EditDetailsSheet({ worker, shifts, kinds, hours, messages, profiles, departments, onClose }: {
   worker: TeamWorker;
@@ -298,7 +281,7 @@ export function EditDetailsSheet({ worker, shifts, kinds, hours, messages, profi
   kinds?: readonly MachineKind[];
   /** The working hours that can be given (AttendanceWorkers.work_times_choices). */
   hours?: readonly string[];
-  /** Whether a machine's workers are told of its stops from here (AttendanceWorkers.machine_messages). */
+  /** Whether a machine's stops can be told on WhatsApp from here (AttendanceWorkers.machine_messages). */
   messages?: boolean;
   profiles: readonly string[] | undefined;
   departments: readonly string[] | undefined;
@@ -327,7 +310,6 @@ export function EditDetailsSheet({ worker, shifts, kinds, hours, messages, profi
           kinds={kinds}
           hours={hours}
           messages={messages}
-          phone={phone}
           profiles={profiles}
           departments={departments}
           saved={worker}

@@ -26,7 +26,7 @@ import { TBody, TD, TH, THead, TR } from '@/components/ui/table';
 import { api } from '@/lib/api';
 import {
   NO_FILTER, PASSWORD_MIN, attendanceKeys, canRegisterFinger, departmentsOf, detailsFormOf, detailsValid, filterWorkers, fingerCounts,
-  fingerNumber, fingersBeingRemoved, hasSimulatedTerminal, isActive, machineName, machinePhoneNotes, newWorkerBody,
+  fingerNumber, fingersBeingRemoved, hasSimulatedTerminal, isActive, machineName, newWorkerBody,
   operatorLoginValid, phoneNote, phoneNotes, retryAttendance, rolesOf, shiftMark, shiftTimes, shiftsInUse, timesText, validFilter, type AppRole,
   type AttendanceWorkers, type DetailsForm, type ShiftDayRange, type TeamShift,
   type TeamWorker, type Terminal, type WorkerFilter, type WorkerFinger,
@@ -111,7 +111,7 @@ export function TeamWorkers() {
           base={base}
           filter={filter}
           onFilter={setFilter}
-          noPhone={canWriteFactory ? new Set([...phoneNotes(reminding), ...machinePhoneNotes(data)]) : NOBODY}
+          noPhone={canWriteFactory ? phoneNotes(reminding) : NOBODY}
           onAdd={canManagePeople ? () => setOpen({ kind: 'add' }) : null}
           canManage={canWriteFactory}
         />
@@ -143,8 +143,8 @@ export function WorkerLists({ data, base, filter, onFilter, noPhone = NOBODY, on
   filter: WorkerFilter;
   onFilter: (filter: WorkerFilter) => void;
   /**
-   * The workers whose rows say something of their mobile number (lib/attendance.ts phoneNotes, machinePhoneNotes): the
-   * reminder to punch, or their machine's messages, would be theirs but for it.
+   * The workers whose rows say something of their mobile number (lib/attendance.ts phoneNotes): the reminder to punch
+   * would be theirs but for it.
    */
   noPhone?: ReadonlySet<string>;
   /** null: the person only reads. */
@@ -443,7 +443,6 @@ export function AddWorkerSheet({ here, onClose }: { here: AttendanceWorkers; onC
           kinds={here.machine_kinds}
           hours={elsewhere ? undefined : here.work_times_choices}
           messages={here.machine_messages}
-          phone={form.phone}
           profiles={here.profiles}
           departments={elsewhere ? undefined : here.departments}
         />
@@ -515,13 +514,11 @@ export function AppRoleFields({ role, onRole, login, onLogin }: {
  * Removing and leaving each ask once more before they are sent: a removed finger has to be registered again at the
  * terminal.
  */
-export function ManageWorkerSheet({ worker, shifts, kinds, numberNote = null, shiftDays, presence = false, canLeave = true, simulated, inline = false, onEdit, onDayShift, onRegister, onClose }: {
+export function ManageWorkerSheet({ worker, shifts, kinds, shiftDays, presence = false, canLeave = true, simulated, inline = false, onEdit, onDayShift, onRegister, onClose }: {
   worker: TeamWorker;
   shifts: readonly TeamShift[] | undefined;
   /** The list of machines; none (a server from before it): nothing is said of the worker's. */
   kinds?: readonly MachineKind[];
-  /** Why their machine's messages cannot reach them (lib/attendance.ts phoneNote): no number, or one that cannot be dialled. */
-  numberNote?: 'none' | 'check' | null;
   /** The days whose shift can be set now; none from a server that does not take a day's shift yet. */
   shiftDays?: ShiftDayRange;
   /** Whether the factory has presence punches: only then is the worker's "punch alert" there to set. */
@@ -621,12 +618,7 @@ export function ManageWorkerSheet({ worker, shifts, kinds, numberNote = null, sh
           <dl className="divide-y divide-gray-100 overflow-hidden rounded-xl border">
             {detail(t('Profile'), worker.role ? t(worker.role) : null)}
             {detail(t('Department'), worker.department || null)}
-            {kinds && detail(t('Machine'), machine ? (
-              <span data-details-machine>
-                {t(machine)}
-                {numberNote && <span className="block text-xs font-normal text-amber-700" data-phone-note={numberNote}>{numberNote === 'none' ? t('No mobile number') : t('Check the mobile number')}</span>}
-              </span>
-            ) : null)}
+            {kinds && detail(t('Machine'), machine ? t(machine) : null)}
             {detail(t('Shift'), shift ? <ShiftValue mark={shift} /> : null)}
             {worker.work_times !== undefined && detail(t('Working hours'), hours === null ? t('Whole shift') : timesText(hours, t, locale))}
             {worker.login_role === 'operator' && detail(t('Role'), t('Factory operator'))}
@@ -735,7 +727,6 @@ export function WorkerManagePanel({ workerId }: { workerId: string }) {
         worker={worker}
         shifts={data.shifts}
         kinds={data.machine_kinds}
-        numberNote={phoneNote(worker, machinePhoneNotes(data))}
         shiftDays={data.shift_days}
         presence={Boolean(data.checks)}
         canLeave={canManagePeople}

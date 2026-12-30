@@ -218,8 +218,8 @@ export interface AttendanceWorkers {
    */
   machine_kinds?: MachineKind[];
   /**
-   * Whether a machine's workers are told on WhatsApp when it stops and when it runs again (query-api
-   * notify/machine-messages.js): not where WhatsApp is not set up, nor at a demo plant.
+   * Whether workers can be told on WhatsApp when a machine stops and when it runs again: those ticked on the machine's own
+   * page (lib/machine-alerts.ts). Not where WhatsApp is not set up, nor at a demo plant.
    */
   machine_messages?: boolean;
   /**
@@ -916,20 +916,11 @@ export function machineName(worker: Pick<TeamWorker, 'machine_kind'>, kinds: rea
 }
 
 /**
- * What the form says of the message a worker gets for the machine chosen: 'shift' (during their shift), 'always' (they
- * are on no shift, so at any hour), 'no_number' (it has no number to go to). null: nothing is sent from here, or no
- * machine is chosen.
+ * Whether the form says, under the machine chosen, where its WhatsApp alerts are given out: on the machine's own page
+ * (the owner, 2026-12-30: not every worker is to have them). Not where none go out from, nor with no machine chosen.
  */
-export function machineMessageNote(form: DetailsForm, phone: string, messages: boolean | undefined): 'shift' | 'always' | 'no_number' | null {
-  if (!messages || !form.machine_kind) return null;
-  if (!phone.trim()) return 'no_number';
-  return form.shift_id ? 'shift' : 'always';
-}
-
-/** The workers who are told of a machine's stops, or would be: those here with a machine, but whose number WhatsApp cannot dial. */
-export function machinePhoneNotes(data: Pick<AttendanceWorkers, 'workers' | 'machine_messages'>): ReadonlySet<string> {
-  if (!data.machine_messages) return new Set();
-  return new Set(data.workers.filter((w) => isActive(w) && w.machine_kind && w.number_ok === false).map((w) => w.worker_id));
+export function machineMessageNote(form: DetailsForm, messages: boolean | undefined): boolean {
+  return Boolean(messages && form.machine_kind);
 }
 
 /** The last line of a list of words: a new one is typed. (No word is this: a word is saved without the space around it.) */

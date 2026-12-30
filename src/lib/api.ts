@@ -1336,6 +1336,11 @@ export const api = {
     request<{ block: Block }>(
       `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/blocks`, { method: 'POST', body: JSON.stringify(block) },
     ),
+  /** Set a machine's WhatsApp alerts (lib/machine-alerts.ts): on or off and who gets them, both as they are to be. */
+  setMachineAlerts: (factoryId: string, machineId: string, form: import('./machine-alerts').MachineAlertsForm) =>
+    request<import('./machine-alerts').MachineAlerts>(
+      `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/whatsapp-alerts`, { method: 'PUT', body: JSON.stringify(form) },
+    ),
   /** Change a block: that it is produced and since when, its size typed in by hand, deleted or put back. */
   changeBlock: (factoryId: string, machineId: string, block: Pick<Block, 'camera_id' | 'number' | 'n'>, change: BlockChange) =>
     request<{ block: Block }>(

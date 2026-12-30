@@ -182,6 +182,11 @@ export const serverApi = {
       `/v1/factories/${factoryId}/users${qs({ limit, offset, status })}`,
     ),
   ),
+  machineAlerts: cache((factoryId: string, machineId: string) =>
+    serverRequest<import('@/lib/machine-alerts').MachineAlerts>(
+      `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/whatsapp-alerts`,
+    ),
+  ),
   configProfiles: cache((factoryId: string, machineId?: string) =>
     serverRequest<{ factory_id: string; profiles: MachineConfigProfile[] }>(
       `/v1/factories/${factoryId}/config-profiles${qs({ machine_id: machineId })}`,

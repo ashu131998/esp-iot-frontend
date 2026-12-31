@@ -15,6 +15,7 @@ import {
 } from '@/lib/attendance';
 import { dayKeyToDate, formatDateTime, formatDayMonth, formatTime } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
+import { humanMinutes } from '@/lib/plain-words';
 import { JUST_FETCHED_MS } from '@/lib/query-freshness';
 import { cn } from '@/lib/utils';
 
@@ -317,9 +318,11 @@ export function ReasonSheet({ title, what, label, danger = false, body, onClose 
  * An admin's word on a presence punch the terminal recorded as missed (To fix; the owner, 2026-12-25: "in this
  * include presence-punch also"): present all the same (it shows as made, by hand, and its penalty is gone), or not
  * (it stays missed, with its penalty). Either way it leaves the list, and no hours change: a presence punch is shown,
- * never counted. A worker's day opens it too, for one made late as well as one missed.
+ * never counted. A worker's day opens it too, for one made late as well as one missed; and there the word can be taken
+ * back (`present` false): the penalty somebody took away counts again.
  */
 export function CheckReviewSheet({ item, present, listed = true, onClose }: {
+  /** `late`: made late. `penalty_min`: what it costs or, where that was taken away, had cost. */
   item: Pick<CheckMissed, 'worker_id' | 'name' | 'due_at' | 'penalty_min'> & { late?: boolean };
   present: boolean;
   /** Opened from To fix, whose list it then leaves; a worker's day opens it too. */
@@ -337,18 +340,22 @@ export function CheckReviewSheet({ item, present, listed = true, onClose }: {
     },
   });
   const time = formatDateTime(item.due_at, locale);
-  const label = present ? t('Was present') : t('Not present');
+  const back = !present && !listed;
+  const label = present ? t('Was present') : back ? t('Put the penalty back') : t('Not present');
   return (
     <Sheet title={label} onClose={onClose}>
-      <div className="space-y-4" data-check-review={present ? 'present' : 'absent'}>
+      <div className="space-y-4" data-check-review={present ? 'present' : back ? 'back' : 'absent'}>
         <div>
           <p className="font-medium text-foreground">{item.name}</p>
           <p className="text-sm text-muted">
             {/* one made late is made already: only its penalty goes */}
             {item.late
               ? t('The presence punch at {time} was made late.', { time })
-              : present ? t('The presence punch at {time} will show as made, by hand.', { time }) : t('The presence punch at {time} stays missed.', { time })}
-            {(item.penalty_min ?? 0) > 0 && <>{' '}{present ? t('Its penalty is removed.') : t('Its penalty stays.')}</>}
+              : present ? t('The presence punch at {time} will show as made, by hand.', { time })
+                : back ? t('The presence punch at {time} will show as not present.', { time }) : t('The presence punch at {time} stays missed.', { time })}
+            {(item.penalty_min ?? 0) > 0 && (
+              <>{' '}{present ? t('Its penalty is removed.') : back ? t('Its penalty of {time} counts again.', { time: humanMinutes(item.penalty_min ?? 0, t) }) : t('Its penalty stays.')}</>
+            )}
             {' '}{listed ? t('It leaves this list. Hours do not change.') : t('Hours do not change.')}
           </p>
         </div>

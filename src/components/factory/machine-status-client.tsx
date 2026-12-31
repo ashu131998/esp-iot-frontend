@@ -23,6 +23,7 @@ import { useRefetchInterval, useSetRefreshInfo } from '@/lib/refresh-context';
 import { formatAlertVia, formatNumber, formatPercent, formatUnits } from '@/lib/utils';
 import { expandUptimeMachines } from '@/lib/uptime-streams';
 import type { UptimeSegment, UptimeStatus } from '@/lib/types';
+import { whoDid } from '@/lib/who';
 
 const REFRESH_INTERVAL_MS = 60_000;
 // Summary cards per row, by how many are shown (literal class names for Tailwind).
@@ -150,6 +151,8 @@ export function MachineStatusClient({
   const latestReport = reportsData?.reports?.[0];
   const openReport = latestReport && !latestReport.resolved_at ? latestReport : null;
   const currentConfig = selectionsData?.selections?.[0];
+  const giver = whoDid(latestReport?.reported_by_name, t);
+  const chooser = whoDid(currentConfig?.selected_by_name, t);
 
   return (
     <div className="space-y-6">
@@ -218,8 +221,8 @@ export function MachineStatusClient({
                       <p className="mt-1 text-muted">
                         {openReport.reason_label
                           ? t('Reported reason: {reason}', { reason: reasonWords(openReport.reason_label, t) }) +
-                            (openReport.reported_by_name
-                              ? ` (${t('{name} via {via}', { name: openReport.reported_by_name, via: t(formatAlertVia(openReport.reported_via)) })})`
+                            (giver
+                              ? ` (${t('{name} via {via}', { name: giver, via: t(formatAlertVia(openReport.reported_via)) })})`
                               : '')
                           : t('The assigned worker has been asked for the reason on the mobile app — no reply yet.')}
                       </p>
@@ -228,7 +231,7 @@ export function MachineStatusClient({
                       <p className="mt-1 text-muted">
                         {t('Last stoppage: {reason}{by}, resolved at {time}.', {
                           reason: reasonWords(latestReport.reason_label, t),
-                          by: latestReport.reported_by_name ? ` (${t('reported by {name}', { name: latestReport.reported_by_name })})` : '',
+                          by: giver ? ` (${t('reported by {name}', { name: giver })})` : '',
                           time: formatTime(latestReport.resolved_at, locale),
                         })}
                       </p>
@@ -241,8 +244,8 @@ export function MachineStatusClient({
                         <span className="font-medium text-foreground">
                           {currentConfig.profile_name ?? currentConfig.profile_id}
                         </span>
-                        {currentConfig.selected_by_name
-                          ? ` ${t('— selected by {name} via {via}', { name: currentConfig.selected_by_name, via: t(formatAlertVia(currentConfig.selected_via)) })}`
+                        {chooser
+                          ? ` ${t('— selected by {name} via {via}', { name: chooser, via: t(formatAlertVia(currentConfig.selected_via)) })}`
                           : ''}
                       </p>
                     )}

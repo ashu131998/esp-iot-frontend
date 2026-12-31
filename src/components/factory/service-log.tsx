@@ -14,6 +14,7 @@ import { formatDateTime } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
 import { SERVICE_KIND_WORD } from '@/lib/maintenance';
 import { useFactoryDateRange } from '@/lib/use-factory-date-range';
+import { whoDid } from '@/lib/who';
 
 /** The services recorded, newest first; admins add and remove. */
 export function ServiceLog({ factoryId }: { factoryId: string }) {
@@ -69,7 +70,7 @@ export function ServiceLog({ factoryId }: { factoryId: string }) {
                 <TD className={PHONE_HIDDEN}>{lineName(e.line_id)}</TD>
                 <TD>{kindWord(e.kind)}</TD>
                 <TD className={`${PHONE_HIDDEN} max-w-xs text-xs text-muted`}>{e.note ?? ''}</TD>
-                <TD className={`${PHONE_HIDDEN} text-xs text-muted`}>{e.created_by ?? ''}</TD>
+                <TD className={`${PHONE_HIDDEN} text-xs text-muted`}>{whoDid(e.created_by, t) ?? ''}</TD>
                 {canWriteFactory && (
                   <TD>
                     <Button type="button" size="sm" variant="ghost" disabled={remove.isPending} onClick={() => { if (window.confirm(t('Remove this entry?'))) remove.mutate(e.id); }}>

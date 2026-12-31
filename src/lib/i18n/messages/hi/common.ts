@@ -5,6 +5,8 @@ import type { Messages } from '../../translate';
  * Key = the exact English text in the code (see lib/i18n/README.md).
  */
 export const common: Messages = {
+  // who did something, where they sign in with an email address (lib/who.ts)
+  'Admin': 'एडमिन',
   // Machine states — the only three a factory sees
   'Running': 'चल रही है',
   'Stopped': 'रुकी हुई है',

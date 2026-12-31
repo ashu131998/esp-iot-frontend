@@ -96,7 +96,7 @@ export function LineMachineConfig({
   profiles?: MachineConfigProfile[];
 }) {
   const router = useRouter();
-  const { t, tn, locale } = useT();
+  const { t, locale } = useT();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<CreateConfigurationInput>({
     machine_id: machines[0]?.machine_id ?? '',

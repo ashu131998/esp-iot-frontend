@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api';
 import {
   addProblem, asksTime, atBox, blockChange, blockCut, blockKey, checkWords, formOf, formProblem, gateWord, hasBlocks, newBlock, newForm, noSizeWord, photoWord, producedOf, sizeOf, trolleyOf,
-  type AddForm, type Block, type BlockForm, type BlocksResponse, asksCut, queueOf, cutWord, questionOf
+  type AddForm, type Block, type BlockForm, type BlocksResponse, asksCut, queueOf, cutWord, questionOf, loadWord, startsTrolley
 } from '@/lib/blocks';
 import { englishTranslator } from '@/lib/i18n/translate';
 
@@ -187,6 +187,21 @@ describe('the queue as the page shows it (the owner, 2026-12-30: cut marble neve
   });
   it('asked which it is only where the count says it may be cut marble', () => {
     expect([asksCut({ check: ['photos_missing', 'maybe_cut'] }), asksCut({ check: ['photos_missing'] }), asksCut({})]).toEqual([true, false, false]);
+  });
+});
+
+describe('a trolley\'s whole load (the owner, 2026-12-31: "even if trolley is not counted right still ill get combined length and breadth right?")', () => {
+  const load = { length_mm: 2761, width_mm: 1430, about: false };
+  it('in inches, length and width; a rough one says so', () => {
+    expect(loadWord({ load, of: 2 }, t)).toBe('108.7 × 56.3 in');
+    expect(loadWord({ load: { ...load, about: true }, of: 5 }, t)).toBe('≈ 108.7 × 56.3 in');
+  });
+  it('a block alone on its trolley: its own size says it; not known, or a server from before: nothing, never 0', () => {
+    expect([loadWord({ load, of: 1 }, t), loadWord({ load }, t), loadWord({ load: null, of: 2 }, t), loadWord({ of: 2 }, t)]).toEqual([null, null, null, null]);
+  });
+  it('it stands on the first row of each trolley in a list, whichever block that is', () => {
+    const list = [block(7, { n: 2 }), block(7, { n: 3 }), block(6), block(7, { n: 1 }), block(7, { camera_id: 'cam-2' })];
+    expect(list.map((_, i) => startsTrolley(list, i))).toEqual([true, false, true, true, true]);
   });
 });
 

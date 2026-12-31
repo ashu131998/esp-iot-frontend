@@ -1326,7 +1326,6 @@ export const api = {
       `/v1/factories/${encodeURIComponent(factoryId)}/cameras/${encodeURIComponent(boardId)}/snap`,
       { method: 'POST', body: JSON.stringify({}) },
     ),
-  /** A camera's events (something in front of it, clear again), newest first, with their pictures. */
   /** The WhatsApp alerts of the trucks a lidar monitor sees: as a machine's of its stops. */
   truckAlerts: (factoryId: string, boardId: string, options?: ApiRequestOptions) =>
     request<import('./whatsapp-alerts').WhatsAppAlerts>(`/v1/factories/${encodeURIComponent(factoryId)}/cameras/${encodeURIComponent(boardId)}/whatsapp-alerts`, options),
@@ -1334,6 +1333,7 @@ export const api = {
     request<import('./whatsapp-alerts').WhatsAppAlerts>(
       `/v1/factories/${encodeURIComponent(factoryId)}/cameras/${encodeURIComponent(boardId)}/whatsapp-alerts`, { method: 'PUT', body: JSON.stringify(form) },
     ),
+  /** A camera's events (something in front of it, clear again), newest first, with their pictures. */
   cameraEvents: (factoryId: string, boardId: string, params?: { limit?: number }, options?: ApiRequestOptions) =>
     request<{ events: CameraEvent[] }>(
       `/v1/factories/${encodeURIComponent(factoryId)}/cameras/${encodeURIComponent(boardId)}/events${qs(params)}`, options,

@@ -20,9 +20,10 @@ import { useT } from '@/lib/i18n/context';
 
 /**
  * A camera's settings (the factory's admins): what it is for (lib/camera-use.ts: a gangsaw's trolleys or trucks, and only
- * what goes with that is asked), the machine it is at (alerts name it), whether a truck it sees raises an alert, how it is mounted, how often it sends a picture; and measuring: whether it measures what lies under it,
- * what that is, the distance to it, and the scale (set once from a thing of known length). Saved in one go, but for
- * the scale and the white (its colours, set once from a white sheet), each set on its own.
+ * what goes with that is asked), the machine it is at (alerts name it), whether a truck it sees raises an alert, how
+ * it is mounted, how often it sends a picture; and measuring: whether it measures what lies under it, what that is, the
+ * distance to it, and the scale (set once from a thing of known length). Saved in one go, but for the scale and the
+ * white (its colours, set once from a white sheet), each set on its own.
  *
  * Above a gate (the owner, 2026-12-29: "this should on the dashboard"): a monitor on the wall above a gate, looking
  * straight down, is said to be one here, with the side of the picture the wall is on and its laser's reading of the

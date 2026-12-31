@@ -189,7 +189,7 @@ function DayFilter({ choice, day, today, locale, onChoose }: {
         {t('Yesterday')}
       </button>
       {/* The phone's own calendar, over the whole button; no day after today. */}
-      <label className={cn(chip(picked), 'relative cursor-pointer')} aria-current={picked ? 'date' : undefined}>
+      <label className={cn(chip(picked), 'relative flex-[1.35] cursor-pointer')} aria-current={picked ? 'date' : undefined}>
         <CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span className="truncate">{picked ? formatDayMonth(dayKeyToDate(day), locale) : t('Pick a day')}</span>
         <input

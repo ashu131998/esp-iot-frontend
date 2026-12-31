@@ -2,6 +2,7 @@
  * What the dashboard's pies show, as slices (charts/donut-chart.tsx): machines by running time, a
  * period's running / stopped time, energy by line or machine, stops by reason. Pure, so each split is tested.
  */
+import { reasonWords } from '@/lib/alerts-app/view';
 import { SLICE_COLORS, type Slice } from '@/components/charts/donut-chart';
 import { RUN_BAD_PCT, RUN_WARN_PCT } from '@/lib/plain-words';
 
@@ -76,7 +77,7 @@ export function reasonSlices(
   const top = sorted.slice(0, keep);
   const rest = sorted.slice(keep).reduce((s, r) => s + r.stops, 0);
   const slices: Slice[] = top.map((r, i) => ({
-    label: r.label ?? t('No reason given'), value: r.stops, color: SLICE_COLORS.series[i % SLICE_COLORS.series.length],
+    label: r.label ? reasonWords(r.label, t) : t('No reason given'), value: r.stops, color: SLICE_COLORS.series[i % SLICE_COLORS.series.length],
   }));
   if (rest > 0) slices.push({ label: t('Other reasons'), value: rest, color: SLICE_COLORS.idle });
   return slices;

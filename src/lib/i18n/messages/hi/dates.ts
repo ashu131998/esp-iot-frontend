@@ -19,4 +19,7 @@ export const dates: Messages = {
   'From time': 'शुरू का समय',
   'To time': 'अंत का समय',
   'Time-of-day filtering is unavailable for dates older than 3 days — only daily aggregates are stored for that period.': '3 दिन से पुरानी तारीखों के लिए समय चुनना उपलब्ध नहीं — उस अवधि के लिए सिर्फ़ दिन के कुल आँकड़े रखे जाते हैं।',
+  'Previous month': 'पिछला महीना',
+  'Next month': 'अगला महीना',
+  'Year': 'साल',
 };

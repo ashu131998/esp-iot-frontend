@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { GiveReasonSheet } from '@/components/alerts/reason-choice';
 import { StopFollowUpTiles } from '@/components/results/stop-follow-up-tiles';
 import { ListEmpty, ListGroup, ListRow, SummaryCard, type Tone } from '@/components/ui/simple';
+import { reasonWords } from '@/lib/alerts-app/view';
 import { DOWNTIME_REPORTS_LIMIT, FOLLOW_UP_DAYS, alertsQueryKeys, stopFollowUpWindow } from '@/lib/alerts-queries';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
@@ -106,7 +107,7 @@ export function DowntimeReportsCard({ factoryId }: { factoryId: string }) {
             const rowTone: Tone | undefined = openRow ? 'bad' : 'good';
             const timeLine = `${formatDateTime(r.down_since, locale)} · ${humanMinutes(downMinutes(r, dataUpdatedAt), t)}`;
             const reasonLine = r.reason_label
-              ? `${r.reason_label}${r.reported_by_name ? ` · ${r.reported_by_name}` : ''}`
+              ? `${reasonWords(r.reason_label, t)}${r.reported_by_name ? ` · ${r.reported_by_name}` : ''}`
               : null;
             const fixedLine = r.fixed_at
               ? (r.fixed_by_name ? t('Fixed by {name}', { name: r.fixed_by_name }) : t('Fixed'))

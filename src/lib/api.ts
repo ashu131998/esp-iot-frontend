@@ -763,9 +763,15 @@ export const api = {
     }>(`/v1/factories/${factoryId}/board-alerts/test`, { method: 'POST', body: '{}', ...options }),
 
   downtimeReasons: (factoryId: string, options?: ApiRequestOptions) =>
-    request<{ reasons: DowntimeReason[] }>(
+    request<import('./stop-reasons').FactoryStopReasons>(
       `/v1/factories/${factoryId}/downtime-reasons`,
       options,
+    ),
+
+  /** Set a machine's own stop reasons (lib/stop-reasons.ts): the whole list, in order, as it is to be. */
+  setStopReasons: (factoryId: string, machineId: string, reasons: string[]) =>
+    request<{ machine_id: string; reasons: DowntimeReason[] }>(
+      `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/stop-reasons`, { method: 'PUT', body: JSON.stringify({ reasons }) },
     ),
 
   downtimeReports: (
@@ -1320,6 +1326,13 @@ export const api = {
       `/v1/factories/${encodeURIComponent(factoryId)}/cameras/${encodeURIComponent(boardId)}/snap`,
       { method: 'POST', body: JSON.stringify({}) },
     ),
+  /** The WhatsApp alerts of the trucks a lidar monitor sees: as a machine's of its stops. */
+  truckAlerts: (factoryId: string, boardId: string, options?: ApiRequestOptions) =>
+    request<import('./whatsapp-alerts').WhatsAppAlerts>(`/v1/factories/${encodeURIComponent(factoryId)}/cameras/${encodeURIComponent(boardId)}/whatsapp-alerts`, options),
+  setTruckAlerts: (factoryId: string, boardId: string, form: import('./whatsapp-alerts').AlertsForm) =>
+    request<import('./whatsapp-alerts').WhatsAppAlerts>(
+      `/v1/factories/${encodeURIComponent(factoryId)}/cameras/${encodeURIComponent(boardId)}/whatsapp-alerts`, { method: 'PUT', body: JSON.stringify(form) },
+    ),
   /** A camera's events (something in front of it, clear again), newest first, with their pictures. */
   cameraEvents: (factoryId: string, boardId: string, params?: { limit?: number }, options?: ApiRequestOptions) =>
     request<{ events: CameraEvent[] }>(
@@ -1335,6 +1348,11 @@ export const api = {
   addBlock: (factoryId: string, machineId: string, block: NewBlock) =>
     request<{ block: Block }>(
       `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/blocks`, { method: 'POST', body: JSON.stringify(block) },
+    ),
+  /** Set a machine's WhatsApp alerts (lib/whatsapp-alerts.ts): on or off and who gets them, both as they are to be. */
+  setMachineAlerts: (factoryId: string, machineId: string, form: import('./whatsapp-alerts').AlertsForm) =>
+    request<import('./whatsapp-alerts').WhatsAppAlerts>(
+      `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/whatsapp-alerts`, { method: 'PUT', body: JSON.stringify(form) },
     ),
   /** Change a block: that it is produced and since when, its size typed in by hand, deleted or put back. */
   changeBlock: (factoryId: string, machineId: string, block: Pick<Block, 'camera_id' | 'number' | 'n'>, change: BlockChange) =>
@@ -1389,8 +1407,9 @@ export const api = {
 
   adminBoardClaim: (
     boardId: string,
-    // `machine`: the one it is put on (null: on none yet); left out for what is on none (a camera, a rescue box, the gate's terminal)
-    body: { factory_id: string; settings?: BoardSettings; machine?: ClaimMachine },
+    // `machine`: the one it is put on (null: on none yet); left out for what is on none (a camera, a rescue box, the gate's
+    // terminal). `use`: what a camera is for (lib/camera-use.ts)
+    body: { factory_id: string; settings?: BoardSettings; machine?: ClaimMachine; use?: import('./camera-use').CameraUse | null },
     options?: ApiRequestOptions,
   ) =>
     request<{ ok: boolean; cfg_version: number; factory_id: string; line_id: string; machine?: { machine_id: string; name: string; created: boolean } }>(

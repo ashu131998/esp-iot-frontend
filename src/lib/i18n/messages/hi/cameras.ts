@@ -158,4 +158,10 @@ export const cameras: Messages = {
   "Towards the wall, and under it": "दीवार की ओर, और उसके नीचे से",
   "Out from under the wall, away from it": "दीवार के नीचे से निकलकर, उससे दूर",
   "A trolley rolling the other way is rolling out: that is cut marble, and it is not put in the queue.": "उल्टी ओर जाती ट्रॉली बाहर जा रही है: वह कटा हुआ मार्बल है, और उसे कतार में नहीं रखा जाता।",
+  // what a camera is for (lib/camera-use.ts)
+  "What this camera is for": "यह कैमरा किसके लिए है",
+  "Truck": "ट्रक",
+  "Gangsaw trolley": "गैंगसॉ ट्रॉली",
+  "It tells when a truck comes in. It never counts blocks.": "ट्रक आने पर बताता है। ब्लॉक कभी नहीं गिनता।",
+  "It counts and measures the blocks on each trolley. It never tells of a truck.": "हर ट्रॉली के ब्लॉक गिनता और नापता है। ट्रक के बारे में कभी नहीं बताता।",
 };

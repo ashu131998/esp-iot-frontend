@@ -13,11 +13,12 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '@/lib/api';
 import {
-  NO_FILTER, PROFILE_OPTIONS, attendanceKeys, monthKeyAt, type AttendanceToday, type AttendanceWorkers, type Leave, type Leaves, type MonthSheet, type PresencePunch,
-  type PunchEvent,
-  type PunchReminder, type ShiftToday, type TeamShift, type TeamWorker, type Terminal, type ToFix, type TodayRow, type TodayStatus,
+  NO_FILTER, PROFILE_OPTIONS, attendanceKeys, monthKeyAt, type AttendanceToday, type AttendanceWorkers, type DayRow, type Leave, type Leaves, type MonthSheet,
+  type PresencePunch, type PunchEvent,
+  type PunchReminder, type ShiftToday, type Stay, type TeamShift, type TeamWorker, type Terminal, type ToFix, type TodayRow, type TodayStatus,
   type WorkerDays, type WorkerFilter,
 } from '@/lib/attendance';
+import { dayKeyToDate, formatFullDate } from '@/lib/format';
 import { LocaleProvider } from '@/lib/i18n/context';
 import { gu } from '@/lib/i18n/messages/gu';
 import { hi } from '@/lib/i18n/messages/hi';
@@ -49,10 +50,10 @@ const { DayShiftBlock, DayShiftSheet } = await import('@/components/attendance-a
 const { PresenceList, PresenceMarks, PunchAlertField } = await import('@/components/attendance-app/presence');
 const { AddLeaveSheet, LeaveSheet, TeamLeaves } = await import('@/components/attendance-app/leaves');
 const { RegisterFingerSheet, RegistrationProgress, RegistrationStart } = await import('@/components/attendance-app/register-finger');
-const { WorkerMonth } = await import('@/components/attendance-app/worker-month');
+const { CancelSheet, DaySheet, WorkerMonth } = await import('@/components/attendance-app/worker-month');
 const { TeamToFix } = await import('@/components/attendance-app/to-fix');
 const { TeamMonth } = await import('@/components/attendance-app/month');
-const { AddEntrySheet, AssignPunchSheet, CheckReviewSheet, ReasonSheet } = await import('@/components/attendance-app/correction-sheets');
+const { AddEntrySheet, AssignPunchSheet, ChangeTimeSheet, CheckReviewSheet, ReasonSheet } = await import('@/components/attendance-app/correction-sheets');
 const { LoadProblem, MarkBadges, MonthFilter } = await import('@/components/attendance-app/parts');
 const { MonthSkeleton, TodaySkeleton } = await import('@/components/attendance-app/skeletons');
 
@@ -1053,22 +1054,21 @@ describe('Workers', () => {
           { ...third, machine_kind: null, phone: '12345', number_ok: false },
         ] };
       };
-      const noteOf = (html: string) => /data-machine-note="([a-z_]+)">([^<]*)</.exec(html)?.slice(1) ?? null;
+      const noteOf = (html: string) => /data-machine-note="true">([^<]*)</.exec(html)?.[1].replaceAll('&#x27;', "'") ?? null;
       const edit = (w: TeamWorker, data = onMachines(), messages: Record<string, string> | null = null, locale: 'en' | 'hi' | 'gu' = messages ? 'hi' : 'en') => render(
         <EditDetailsSheet worker={w} shifts={SHIFTS} kinds={data.machine_kinds} messages={data.machine_messages} profiles={data.profiles} departments={data.departments} onClose={noop} />,
         () => {}, messages, locale,
       );
 
-      it('each row says it after the department; a number that cannot be dialled says so', () => {
+      it('each row says it after the department', () => {
         const rows = rowsOf(screen(onMachines()));
         expect(rows.map((r) => [r.id, detailOf(r.html)])).toEqual([
           ['ravi', ['sun', 'Machine Operator · Cutting · Cutter']],
           ['sita', ['moon', 'Accountant · Gangsaw']],
           ['gita', [null, 'Block Cutter · Gangsaw']],                  // her department; she has no machine
         ]);
-        // the messages of Sita's machine have no number to go to; Gita has no machine, so hers is nobody's business here
-        expect(rows.map((r) => /data-phone-note="([a-z]+)"/.exec(r.html)?.[1] ?? null)).toEqual([null, 'none', null]);
-        expect(asViewer(() => screen(onMachines()))).not.toContain('data-phone-note');
+        // who of them gets a machine's WhatsApp alerts is chosen on its own page, and that is where a missing number is told
+        expect(screen(onMachines())).not.toContain('data-phone-note');
       });
 
       it('on a computer a column of its own beside the department; no column from a server that has no list yet', () => {
@@ -1082,31 +1082,28 @@ describe('Workers', () => {
         expect(table(team())).not.toContain('data-worker-machine');
       });
 
-      it('the Manage tab says it under the department, and when their number cannot be dialled', () => {
+      it('the Manage tab says it under the department', () => {
         const data = onMachines();
-        const manage = (w: TeamWorker, numberNote: 'none' | 'check' | null = null, kinds: typeof data.machine_kinds = data.machine_kinds) => render(
-          <ManageWorkerSheet worker={w} shifts={SHIFTS} kinds={kinds} numberNote={numberNote} simulated={false} onEdit={noop} onRegister={noop} onClose={noop} />,
+        const manage = (w: TeamWorker) => render(
+          <ManageWorkerSheet worker={w} shifts={SHIFTS} kinds={data.machine_kinds} simulated={false} onEdit={noop} onRegister={noop} onClose={noop} />,
         );
         expect(detailRows(manage(data.workers[0]))).toEqual([['Profile', null, 'Machine Operator'], ['Department', null, 'Cutting'], ['Machine', null, 'Cutter'], ['Shift', 'sun', '']]);
-        expect(detailRows(manage(data.workers[1], 'none'))[2]).toEqual(['Machine', null, 'GangsawNo mobile number']);
-        expect(detailRows(manage(data.workers[1], 'check'))[2][2]).toContain('Check the mobile number');
+        expect(detailRows(manage(data.workers[1]))[2]).toEqual(['Machine', null, 'Gangsaw']);
         expect(detailRows(manage(data.workers[2]))[2]).toEqual(['Machine', null, 'Not set']);
         expect(detailRows(render(<ManageWorkerSheet worker={ravi} shifts={SHIFTS} simulated={false} onEdit={noop} onRegister={noop} onClose={noop} />)).map((r) => r[0])).toEqual(['Profile', 'Department', 'Shift']);
       });
 
-      it('changing it: a dropdown under the department, the whole list and "No machine", theirs chosen; and what it brings, by their shift and number', () => {
-        const { workers: [first, second, third] } = onMachines();
+      it('changing it: a dropdown under the department, the whole list and "No machine", theirs chosen; and where its WhatsApp alerts are given out', () => {
+        const { workers: [first, , third] } = onMachines();
         const html = edit(first);
         expect(optionsOf(html, 'Machine')).toEqual([['', 'No machine', false], ['cutter', 'Cutter', true], ['gangsaw', 'Gangsaw', false]]);
         expect(chosenOf(html, 'Department')).toBe('Cutting');           // the department is still there, above it
         expect(html.indexOf('aria-label="Machine"')).toBeGreaterThan(html.indexOf('aria-label="Department"'));
         expect(html.indexOf('data-shift-choice')).toBeGreaterThan(html.indexOf('aria-label="Machine"'));
-        expect(noteOf(html)).toEqual(['shift', 'During their shift, WhatsApp tells them when this machine stops and when it runs again.']);
-        expect(noteOf(edit({ ...first, shift_id: null }))).toEqual(['always', 'With no shift set, WhatsApp tells them at any hour when this machine stops and when it runs again.']);
-        expect(noteOf(edit(second))).toEqual(['no_number', 'Add their mobile number: without it WhatsApp cannot tell them when this machine stops.']);
+        expect(noteOf(html)).toBe("Who gets this machine's WhatsApp alerts is chosen on the machine's own page.");
         expect(chosenOf(edit(third), 'Machine')).toBe('No machine');
         expect(noteOf(edit(third))).toBeNull();                         // no machine chosen: nothing to say
-        // where no message goes from (WhatsApp not set up, a demo plant) none is promised; a server with no list: not asked
+        // where no message goes from (WhatsApp not set up, a demo plant) nothing is said of them; a server with no list: not asked
         expect(noteOf(edit(first, onMachines({ machine_messages: false })))).toBeNull();
         expect(edit(first, onMachines({ machine_kinds: undefined }))).not.toContain('aria-label="Machine"');
       });
@@ -1122,9 +1119,9 @@ describe('Workers', () => {
       it('in Hindi and Gujarati', () => {
         const [first] = onMachines().workers;
         expect(optionsOf(edit(first, onMachines(), hi), 'मशीन').map((o) => o[1])).toEqual(['कोई मशीन नहीं', 'कटर', 'गैंगसॉ']);
-        expect(noteOf(edit(first, onMachines(), hi))?.[1]).toBe('यह मशीन रुकने पर और फिर चलने पर WhatsApp इन्हें शिफ्ट के दौरान बताता है।');
+        expect(noteOf(edit(first, onMachines(), hi))).toBe('इस मशीन के WhatsApp अलर्ट किसे मिलें, यह मशीन के अपने पेज पर चुना जाता है।');
         expect(optionsOf(edit(first, onMachines(), gu, 'gu'), 'મશીન').map((o) => o[1])).toEqual(['કોઈ મશીન નહીં', 'કટર', 'ગેંગસો']);
-        expect(noteOf(edit(first, onMachines(), gu, 'gu'))?.[1]).toBe('આ મશીન બંધ થાય અને ફરી ચાલુ થાય ત્યારે WhatsApp તેમને શિફ્ટ દરમિયાન જણાવે છે.');
+        expect(noteOf(edit(first, onMachines(), gu, 'gu'))).toBe('આ મશીનના WhatsApp અલર્ટ કોને મળે, તે મશીનના પોતાના પેજ પર પસંદ થાય છે.');
         expect(detailOf(rowsOf(screen(onMachines(), hi))[0].html)?.[1]).toBe('मशीन ऑपरेटर · Cutting · कटर');   // the factory's own word stays as typed
       });
     });
@@ -1698,6 +1695,9 @@ describe('presence punches (the owner, 2026-12-24: "multiple punces within shift
     it('nothing where there is nothing to say: none asked yet, a factory with none, a server from before them', () => {
       expect(render(<PresenceMarks checks={[]} day={DAY} />)).toBe('');
       expect(render(<PresenceMarks checks={undefined} day={DAY} />)).toBe('');
+      // a factory with no presence punches: what coming late cost is said all the same (2026-12-31)
+      expect(textOf(render(<PresenceMarks checks={undefined} day={DAY} penalty={43} />))).toBe('43 m penalty');
+      expect(render(<PresenceMarks checks={undefined} day={DAY} penalty={0} />)).toBe('');
     });
 
     it('in Hindi and Gujarati', () => {
@@ -2214,6 +2214,139 @@ describe('corrections by hand', () => {
     expect(html).toMatch(/>Add entry<\/button>/);
   });
 
+  describe('the box says what the day has, and changes it rather than adding a second (the owner, 2026-12-31: "in add box i should see current entry time")', () => {
+    const DAY = '2026-12-16';
+    const one = (dir: 'in' | 'out', clock: string, day = DAY, over: Partial<PunchEvent> = {}): PunchEvent => ({
+      at: ist(day, clock), dir, by_hand: false, changed: false, uncertain: false, punch_id: Number(clock.replace(':', '')), correction_id: null, reason: null, by: null, ...over,
+    });
+    const stayOf = (entry: PunchEvent | null, exit: PunchEvent | null, state?: Stay['state']): Stay => ({
+      state: state ?? (entry ? (exit ? 'complete' : 'exit_missing') : 'entry_missing'), day: DAY, minutes: null, in: entry, out: exit,
+    });
+    const known = (...stays: Stay[]): Seed => (c) => c.setQueryData(attendanceKeys.workerDays(F, 'ravi', '2026-12'), { ...month(), month: '2026-12', days: [{ ...month().days[0], day: DAY, stays }] });
+    const box = (seed: Seed, props: { dir?: 'in' | 'out'; stay?: Stay } = {}, messages: Record<string, string> | null = null, locale: 'en' | 'hi' | 'gu' = messages ? 'hi' : 'en') =>
+      render(<AddEntrySheet worker={{ worker_id: 'ravi', name: 'Ravi' }} day={DAY} onClose={() => {}} {...props} />, seed, messages, locale);
+    const options = (html: string) => [...html.matchAll(/<option value="([^"]*)"( selected="")?>([^<]*)<\/option>/g)].map((m) => `${m[2] ? '* ' : ''}${m[3]}`);
+    const lines = (html: string) => [...html.matchAll(/data-on-record="([a-z_]+)">([^<]*)</g)].map((m) => [m[1], m[2]]);
+    const clock = (html: string) => /<input[^>]*type="time"[^>]*value="([^"]*)"/.exec(html)?.[1];
+    const submit = (html: string) => /<button[^>]* bg-primary [^>]*>([^<]*)<\/button>/.exec(html)?.[1];   // not the marked one of Entry | Exit (bg-primary/5)
+
+    it('"Add the exit": the entry\'s time is there to see, and an exit is what will be added', () => {
+      const his = stayOf(one('in', '09:57'), null);
+      const html = box(known(his), { dir: 'out', stay: his });
+      expect(html).toContain('On record, 16 Dec');
+      expect(lines(html)).toEqual([['exit_missing', 'In at 09:57 am, no exit']]);
+      expect(options(html)).toEqual([]);          // nothing to change: no list
+      expect(clock(html)).toBe('');
+      expect(submit(html)).toBe('Add exit');
+    });
+
+    it('"Entry" there: the entry it has is what will be changed, its time in the box; one more only if picked', () => {
+      const his = stayOf(one('in', '09:57'), null);
+      const html = box(known(his), { dir: 'in', stay: his });
+      expect(options(html)).toEqual(['* Change the entry at 09:57 am', 'Add one more entry']);
+      expect(clock(html)).toBe('09:57');
+      expect(submit(html)).toBe('Change entry');
+      expect(html).toContain('Set the new time to save.');
+      expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Change entry<\/button>/);
+      expect(html).toContain('aria-label="Change it, or add one more"');
+    });
+
+    it('an exit the same way; two on the day: it asks which', () => {
+      const [morning, noon] = [stayOf(one('in', '09:00'), one('out', '13:00')), stayOf(one('in', '14:00'), one('out', '18:00'))];
+      expect(options(box(known(morning), { dir: 'out' }))).toEqual(['* Change the exit at 01:00 pm', 'Add one more exit']);
+      const html = box(known(morning, noon), { dir: 'out' });
+      expect(options(html)).toEqual(['* Choose…', 'Change the exit at 01:00 pm', 'Change the exit at 06:00 pm', 'Add one more exit']);
+      expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Add exit<\/button>/);
+    });
+
+    it('what a day can have on record: whole stays, one still inside, an exit with no entry, nothing yet; another day\'s time with its date', () => {
+      const html = box(known(stayOf(null, one('out', '06:00')), stayOf(one('in', '09:00'), one('out', '13:00')), stayOf(one('in', '20:00'), null, 'open')));
+      expect(lines(html)).toEqual([['entry_missing', 'Out at 06:00 am, no entry'], ['complete', '09:00 am to 01:00 pm'], ['open', 'In since 08:00 pm']]);
+      expect(box((c) => c.setQueryData(attendanceKeys.workerDays(F, 'ravi', '2026-12'), { ...month(), month: '2026-12', days: [] }))).toContain('No entry or exit on this day yet.');
+      const night = stayOf(one('in', '20:00'), one('out', '08:02', '2026-12-17'));
+      expect(lines(box(known(night)))).toEqual([['complete', '08:00 pm to 17 Dec, 08:02 am']]);
+    });
+
+    it('not known yet, or it could not be read: it says so, and nothing can be saved', () => {
+      const loading = box(() => {}, { dir: 'in' });
+      expect(loading).toContain('data-record="loading"');
+      expect(loading).toContain('Loading…');
+      expect(loading).toMatch(/<button[^>]*disabled=""[^>]*>Add entry<\/button>/);
+      const off = box(failed(attendanceKeys.workerDays(F, 'ravi', '2026-12'), new ApiError('Bad gateway', 502)), { dir: 'in' });
+      expect(off).toContain('data-record="failed"');
+      expect(off).toContain('Could not load this worker&#x27;s attendance.');
+      expect(off).toMatch(/>Try again<\/button>/);
+      // with no worker named there is nobody to look up yet
+      expect(render(<AddEntrySheet day={DAY} onClose={() => {}} />, (c) => c.setQueryData(attendanceKeys.workers(F), workers()))).not.toContain('data-record');
+    });
+
+    it('in Hindi and Gujarati', () => {
+      const his = stayOf(one('in', '09:57'), null);
+      const hindi = box(known(his), { dir: 'in', stay: his }, hi);
+      expect(options(hindi)).toEqual([`* ${hi['Change the entry at {time}'].replace('{time}', '09:57 am')}`, hi['Add one more entry']]);
+      expect([submit(hindi), hindi.includes(hi['Set the new time to save.'])]).toEqual([hi['Change entry'], true]);
+      const gujarati = box(known(his), { dir: 'in', stay: his }, gu, 'gu');
+      expect(options(gujarati)).toEqual([`* ${gu['Change the entry at {time}'].replace('{time}', '09:57 AM')}`, gu['Add one more entry']]);
+      expect(submit(gujarati)).toBe(gu['Change entry']);
+    });
+
+    it('"Change the time" of one entry or exit: it alone, with its day and time to start from', () => {
+      const sheet = (event: PunchEvent) => render(<ChangeTimeSheet worker={{ worker_id: 'ravi', name: 'Ravi' }} event={event} onClose={() => {}} />);
+      const html = sheet(one('in', '09:57'));
+      expect(html).toContain('data-sheet="Change the time: Ravi"');
+      expect(html).toContain('Entry now: 16 Dec, 09:57 am');
+      expect(html).toMatch(/<input[^>]*type="date"[^>]*value="2026-12-16"/);
+      expect([clock(html), submit(html)]).toEqual(['09:57', 'Change entry']);
+      expect(html).toContain('Set the new time to save.');
+      expect(html).not.toContain('role="radio"');
+      const night = sheet(one('out', '08:02', '2026-12-17'));
+      expect(night).toContain('Exit now: 17 Dec, 08:02 am');
+      expect(night).toMatch(/<input[^>]*type="date"[^>]*value="2026-12-17"/);
+      expect(submit(night)).toBe('Change exit');
+    });
+
+    describe('a day opened', () => {
+      const changed = one('in', '08:00', DAY, { by_hand: true, punch_id: null, correction_id: 7, reason: 'came at eight', by: 'meena', was: ist(DAY, '09:57') });
+      const sheet = (day: Partial<DayRow>, canWrite = true, messages: Record<string, string> | null = null) => render(
+        <DaySheet
+          day={{ ...month().days[0], day: DAY, checks: [], stays: [stayOf(changed, one('out', '18:00'))], ...day }} name="Ravi" canWrite={canWrite}
+          onAdd={() => {}} onChange={() => {}} onTurn={() => {}} onCancel={() => {}} onPresent={() => {}} onClose={() => {}}
+        />, () => {}, messages);
+
+      it('one that was changed says what it was, who changed it and why', () => {
+        const text = textOf(sheet({}));
+        expect(text).toContain('Changed by hand, was 09:57 am');
+        expect(text).toContain('meena: came at eight');
+        expect(textOf(sheet({}, true, hi))).toContain(hi['Changed by hand, was {time}'].replace('{time}', '09:57 am'));
+        expect(text.match(/From the terminal/g)).toHaveLength(1);   // the exit, as it was punched
+      });
+
+      it('the time of each entry and exit can be changed there, by those who can change things', () => {
+        expect(sheet({}).match(/>Change the time<\/button>/g)).toHaveLength(2);
+        expect(sheet({}, false)).not.toContain('Change the time');
+      });
+
+      it('the penalty says what it is made of when they came late', () => {
+        const missed = (clockOf: string): PresencePunch => ({ due_at: ist(DAY, clockOf), state: 'missed', at: null, uncertain: false, penalty_min: 180 });
+        const parts = (html: string) => [...html.matchAll(/data-penalty-part="(\d+)"><span>([^<]*)<\/span><span[^>]*>([^<]*)</g)].map((m) => [m[2], m[3]]);
+        const both = sheet({ late_min: 117, penalty_min: 477, checks: [missed('11:00'), missed('14:00')] });
+        expect(textOf(both)).toContain('Penalty on this day7 h 57 m');
+        expect(parts(both)).toEqual([['Came late', '1 h 57 m'], ['Presence punches', '6 h']]);
+        expect(parts(sheet({ late_min: 43, penalty_min: 43 }))).toEqual([['Came late', '43 m']]);
+        expect(parts(sheet({ late_min: null, penalty_min: 180, checks: [missed('11:00')] }))).toEqual([]);   // the total says it
+        expect(sheet({ late_min: null, penalty_min: 0 })).not.toContain('Penalty on this day');
+      });
+    });
+
+    it('a change that should not count: the time before it counts again, and it says so', () => {
+      const words = (event: PunchEvent) => textOf(render(<CancelSheet event={event} name="Ravi" onClose={() => {}} />)).replaceAll('&#x27;', "'");
+      expect(words(one('in', '08:00', DAY, { by_hand: true, punch_id: null, correction_id: 7, was: ist(DAY, '09:57') })))
+        .toContain("Ravi's change to 16 Dec, 08:00 am will no longer count: the time before it counts again.");
+      expect(words(one('in', '08:00', DAY, { by_hand: true, punch_id: null, correction_id: 7 }))).toContain("Ravi's entry by hand at 16 Dec, 08:00 am will no longer count.");
+      expect(words(one('in', '09:57'))).toContain('It is kept as the terminal recorded it.');
+    });
+  });
+
   it('a correction that needs only its reason says what will happen, and waits for the reason', () => {
     const html = render(<ReasonSheet title="Do not count" what="Ravi's punch will no longer count." label="Do not count" danger body={(reason) => ({ kind: 'cancel', punch_id: 11, reason })} onClose={() => {}} />);
     expect(html).toContain('Ravi&#x27;s punch will no longer count.');
@@ -2244,6 +2377,12 @@ describe('To fix', () => {
     expect(html).toContain('A finger no worker owned then (place 21 on the terminal).');
     expect(html).toContain('Time not certain');
     expect(html).toContain('Finger 2 is no longer on the terminal (since 15 Dec 2026).');
+  });
+
+  it('since when, in the person\'s language', () => {
+    const since = formatFullDate(dayKeyToDate(fix().from_day), 'hi');
+    expect(since).not.toBe(formatFullDate(dayKeyToDate(fix().from_day)));
+    expect(screen(fix(), hi)).toContain(since);
   });
 
   it('an admin has an action for each; anyone else reads the same lists without them', () => {

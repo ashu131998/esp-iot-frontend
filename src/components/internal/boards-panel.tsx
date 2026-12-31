@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { StatusBadge, StatusText } from '@/components/internal/board-status-cells';
 import { LiveSheet } from '@/components/cam/live-view';
+import { CameraUseField } from '@/components/factory/camera-use-field';
 import { BoardWifiSheet } from '@/components/internal/board-wifi-sheet';
 import { DeviceSensorsEditor } from '@/components/sensors/device-sensors-editor';
 import { Badge } from '@/components/ui/badge';
@@ -29,6 +30,8 @@ import {
 } from '@/lib/board-status';
 import { NO_PICK, boardsOnMachines, choiceProblem, claimMachine, machineChoice, type MachinePick, type PickFrom } from '@/lib/machine-kinds';
 import { installsRemoteUpdates, targetLabel, boardTargetOf, updateStatus, versionsFor } from '@/lib/firmware';
+import { cameraUseOf, cameraUseWord, type CameraUse } from '@/lib/camera-use';
+import { englishTranslator } from '@/lib/i18n/translate';
 import { formatDate } from '@/lib/utils';
 
 const BOARDS_KEY = ['admin-boards'];
@@ -219,6 +222,8 @@ export function ClaimBoardDialog({ board, boards, onClose }: { board: AdminBoard
   // an attendance terminal (a fingerprint sensor, no sensor channels): claimed with none unless it already has some
   const terminal = !camera && isTerminal(board);
   const [factoryId, setFactoryId] = useState(unclaimed ? '' : (board.factory_id ?? ''));
+  // what a camera is for: a gangsaw's trolleys, or trucks (the owner, 2026-12-31)
+  const [use, setUse] = useState<CameraUse | null>(() => cameraUseOf(board.settings));
   const [draft, setDraft] = useState<BoardSettings>(() => board.settings ?? (terminal ? terminalBoardSettings() : defaultBoardSettings()));
   const factoriesQuery = useQuery({ queryKey: ['admin-factories'], queryFn: ({ signal }) => api.adminFactories({ signal }) });
   // which machine it is for: asked of a board that measures one. A server from before the question knows no kinds, and
@@ -235,27 +240,27 @@ export function ClaimBoardDialog({ board, boards, onClose }: { board: AdminBoard
     kinds: kindsQuery.data?.kinds ?? [],
     machines: machinesQuery.data?.machines ?? [],
     boardsOn: boardsOnMachines(boards, factoryId, board.board_id),
-    inputs: draft.channels,
+    inputs: camera ? [] : draft.channels,   // a camera's settings have no channels
     now: factoryId === board.factory_id ? board.machines ?? [] : [],
   };
   const choice = machineChoice(pick, from);
   const answered = !asks || (kindsQuery.isSuccess && machinesQuery.isSuccess && choiceProblem(choice, from) === null);
   const claim = useMutation({
-    mutationFn: () => api.adminBoardClaim(board.board_id, { factory_id: factoryId, settings: draft, ...(asks ? { machine: claimMachine(choice) } : {}) }),
+    mutationFn: () => api.adminBoardClaim(board.board_id, { factory_id: factoryId, settings: draft, ...(asks ? { machine: claimMachine(choice) } : {}), ...(camera ? { use } : {}) }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: BOARDS_KEY });
       queryClient.invalidateQueries({ queryKey: ['factory-machines', factoryId] });
       onClose();
     },
   });
-  const ready = Boolean(factoryId) && (camera || settingsProblems(draft, { terminal }).length === 0) && answered;
+  const ready = Boolean(factoryId) && (camera ? use !== null : settingsProblems(draft, { terminal }).length === 0) && answered;
   return (
     <Modal
       open
       onClose={onClose}
       title={`${unclaimed ? 'Claim' : 'Move'} · ${board.board_id}`}
       description={camera
-        ? 'The camera gets its factory and a login of its own, all at once. It shows on the factory\'s Lidar monitoring page.'
+        ? 'The camera gets its factory, what it is for and a login of its own, all at once. It shows on the factory\'s Lidar monitoring page.'
         : asks
           ? 'The board gets its factory, its machine, these settings and a login of its own (firmware 2.1+), all at once.'
           : 'The board gets its factory, these settings and a login of its own (firmware 2.1+), all at once.'}
@@ -276,6 +281,7 @@ export function ClaimBoardDialog({ board, boards, onClose }: { board: AdminBoard
         <BoardMachineFields choice={choice} from={from} onPick={(patch) => setPick((p) => ({ ...p, ...patch }))} />
       )}
       {asks && factoryId && machinesQuery.isError && <p className="mb-4 text-xs text-red-700">Could not load the factory&apos;s machines. Close this and try again.</p>}
+      {camera && <div className="mb-4 max-w-xl"><CameraUseField value={use} onChange={setUse} t={englishTranslator.t} /></div>}
       {camera ? (
         <p className="rounded-md bg-violet-50 p-3 text-xs text-violet-900">
           A camera has no sensor channels to set. After the claim, switch the Lidar monitoring page on for the factory (Pages &amp;
@@ -557,6 +563,11 @@ export function BoardsPanel() {
                     {b.factory_id === UNCLAIMED
                       ? <Badge className="bg-blue-50 text-blue-700">New — not claimed</Badge>
                       : `${b.factory_id ?? '—'} / ${b.line_id ?? '—'}`}
+                    {isCamera(b) && cameraUseOf(b.settings) && (
+                      <span className="block whitespace-nowrap font-medium text-foreground" data-board-use={cameraUseOf(b.settings)}>
+                        {cameraUseWord(cameraUseOf(b.settings) as CameraUse, englishTranslator.t)}
+                      </span>
+                    )}
                     {(b.machines ?? []).map((m) => (
                       <span key={m.machine_id} className="block whitespace-nowrap font-medium text-foreground" data-board-on={m.machine_id}>
                         {m.name} <span className="font-normal text-muted">· {m.slots.join(', ')}</span>

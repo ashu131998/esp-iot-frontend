@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { LiveView } from '@/components/cam/live-view';
 import { AddMonitorSheet } from '@/components/factory/add-monitor';
 import { CameraSettingsSheet } from '@/components/factory/camera-settings';
+import { TruckAlertsRow } from '@/components/factory/whatsapp-alerts';
 import { Button } from '@/components/ui/button';
 import { StatGridSkeleton } from '@/components/ui/page-skeletons';
 import { QuerySuspense } from '@/components/ui/query-suspense';
@@ -14,6 +15,7 @@ import { Sheet } from '@/components/ui/sheet';
 import { ListEmpty, ListGroup, SummaryCard, TONE_DOT, type Tone } from '@/components/ui/simple';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { cameraUseWord } from '@/lib/camera-use';
 import {
   EVENT_TONE, cameraEventsQueryKey, cameraTitle, camerasQueryKey, eventWords, gateOf, laserWord, measureOf, measurementWords, outlinePoints,
   pictureKindWord, pictureUrl, summaryWords, type Camera, type CameraEvent,
@@ -22,6 +24,7 @@ import { useLineName } from '@/lib/factory-refs-context';
 import { formatDateTime } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
 import { useRefetchInterval, useSetRefreshInfo } from '@/lib/refresh-context';
+import { truckLine } from '@/lib/truck-entry';
 import { useCameraSnap } from '@/lib/use-camera-snap';
 import { cn } from '@/lib/utils';
 
@@ -89,11 +92,12 @@ export function CamerasOverview({ factoryId }: { factoryId: string }) {
 }
 
 /**
- * Does a monitor's list of what it saw (a truck) belong on the page? Not for one above a gate with its alert off: it
- * measures the trolleys that roll under it, and their blocks are on its machine's page.
+ * Does a monitor's list of what it saw (a truck) belong on the page? By what it is for: trucks, not trolleys. Where nobody
+ * has said: not for one above a gate with its alert off, which measures the trolleys that roll under it, and their blocks
+ * are on its machine's page.
  */
-export function listsWhatItSaw(camera: Pick<Camera, 'measure' | 'view_alert'>): boolean {
-  return camera.view_alert || !gateOf(camera);
+export function listsWhatItSaw(camera: Pick<Camera, 'measure' | 'view_alert' | 'use'>): boolean {
+  return camera.use ? camera.use === 'truck' : camera.view_alert || !gateOf(camera);
 }
 
 /** A row's dot: red with something in front of it, amber when it is off or its camera reports a fault, else green. */
@@ -149,7 +153,7 @@ function MonitorRow({ factoryId, camera }: { factoryId: string; camera: Camera }
         <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', TONE_DOT[monitorTone(camera)])} />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium text-foreground">{title}</span>
-          <span className="block truncate text-sm text-muted">{lineName(camera.line_id)} · {status}</span>
+          <span className="block truncate text-sm text-muted">{[camera.use && cameraUseWord(camera.use, t), lineName(camera.line_id), status].filter(Boolean).join(' · ')}</span>
         </span>
       </button>
       <Button size="sm" variant="secondary" onClick={() => setWatching(true)} aria-label={t('Watch live')}>
@@ -215,7 +219,7 @@ export function MonitorPanel({ factoryId, camera }: { factoryId: string; camera:
         {snap.error && <p className="text-sm text-red-600">{snap.error.message}</p>}
         <LastPicture factoryId={factoryId} camera={camera} />
         <Measured camera={camera} />
-        {!camera.view_alert && canWriteFactory && !gateOf(camera) && (
+        {!camera.view_alert && canWriteFactory && listsWhatItSaw(camera) && (
           <p className="text-xs text-muted">{t('Its alert is switched off: what it sees is only listed below.')}</p>
         )}
       </div>
@@ -312,6 +316,7 @@ function CameraEvents({ factoryId, camera }: { factoryId: string; camera: Camera
       count={data ? events.length : undefined}
       hint={t('Alert pictures are kept 3 months')}
     >
+      <TruckAlertsRow factoryId={factoryId} boardId={camera.board_id} monitor={cameraTitle(camera, t)} />
       {events.length === 0
         ? <ListEmpty>{data ? t('Nothing yet: it has not seen a truck.') : t('Loading…')}</ListEmpty>
         : events.map((e) => <EventRow key={e.id} factoryId={factoryId} boardId={camera.board_id} event={e} />)}
@@ -319,8 +324,9 @@ function CameraEvents({ factoryId, camera }: { factoryId: string; camera: Camera
   );
 }
 
-function EventRow({ factoryId, boardId, event }: { factoryId: string; boardId: string; event: CameraEvent }) {
-  const { t, locale } = useT();
+export function EventRow({ factoryId, boardId, event }: { factoryId: string; boardId: string; event: CameraEvent }) {
+  const { t, tn, locale } = useT();
+  const { entry } = event;
   const href = event.picture_id ? pictureUrl(factoryId, boardId, event.picture_id) : null;
   return (
     <div className="flex items-center gap-3 px-4 py-3">
@@ -328,6 +334,13 @@ function EventRow({ factoryId, boardId, event }: { factoryId: string; boardId: s
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium text-foreground">{eventWords(event, t)}</p>
         <p className="text-sm text-muted">{formatDateTime(event.occurred_at, locale)}</p>
+        {/* what its workers said of it, from their WhatsApp message */}
+        {entry && (
+          <>
+            <p className="mt-1 text-sm font-medium text-foreground">{truckLine(entry, t, tn)}</p>
+            {entry.by && <p className="text-xs text-muted">{[entry.by, entry.at && formatDateTime(entry.at, locale)].filter(Boolean).join(' · ')}</p>}
+          </>
+        )}
       </div>
       {href && (
         <a href={href} target="_blank" rel="noopener" className="shrink-0" title={t('Open the picture')}>

@@ -138,7 +138,7 @@ export function QualityPanel({
                       </TD>
                       <TD>{r.sample_size ?? '—'}</TD>
                       <TD className={PHONE_HIDDEN}>
-                        <Badge className="bg-blue-50 text-blue-700">{r.source}</Badge>
+                        <Badge className="bg-blue-50 text-blue-700">{r.source === 'manual' ? t('Typed in') : r.source}</Badge>
                       </TD>
                       <TD className={PHONE_HIDDEN}>{formatDate(r.recorded_at, locale)}</TD>
                       <TD className={cn('max-w-xs truncate text-muted', PHONE_HIDDEN)}>{r.notes || '—'}</TD>

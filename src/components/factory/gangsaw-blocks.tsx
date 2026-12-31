@@ -17,8 +17,8 @@ import { TBody, TD, TH, THead, TR } from '@/components/ui/table';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
-  addProblem, asksTime, atBox, blockChange, blockCut, blockKey, blocksQueryKey, cameByHand, checkWords, cutWord, formOf, formProblem, gateWord, newBlock, newForm, noSizeWord, photoWord,
-  producedOf, questionOf, queueOf, sizeBoxes, sizeOf, trolleyOf, trolleyWord, type AddForm, type Block, type BlockChange, type BlockForm, type NewBlock,
+  addProblem, asksTime, atBox, blockChange, blockCut, blockKey, blocksQueryKey, cameByHand, checkWords, cutWord, formOf, formProblem, gateWord, loadWord, newBlock, newForm, noSizeWord, photoWord,
+  producedOf, questionOf, queueOf, sizeBoxes, sizeOf, startsTrolley, trolleyOf, trolleyWord, type AddForm, type Block, type BlockChange, type BlockForm, type NewBlock,
 } from '@/lib/blocks';
 import { inches, outlinePoints, pictureUrl, sizesWord } from '@/lib/cameras';
 import { formatDateTime, formatDayMonth, formatFullDate, formatTime, formatTimeWithSeconds } from '@/lib/format';
@@ -151,7 +151,7 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
         </TBody>
         <TBody>
           <GroupRow title={t('Produced')} count={producedTotal} empty={producedTotal === 0 && t('Nothing produced yet.')} columns={canWriteFactory ? 7 : 6} />
-          {produced.map((b) => <BlockRow key={blockKey(b)} block={b} doing={doing} />)}
+          {produced.map((b, i) => <BlockRow key={blockKey(b)} block={b} load={startsTrolley(produced, i)} doing={doing} />)}
         </TBody>
       </ScrollTable>
 
@@ -159,7 +159,7 @@ export function BlocksCard({ factoryId, machineId }: { factoryId: string; machin
         <PhoneGroup title={t('In queue')} count={waiting} empty={queue.length === 0 && t('No block is waiting.')} />
         {queue.map(({ block, place, first }) => <PhoneBlock key={blockKey(block)} block={block} place={place} first={first} doing={doing} />)}
         <PhoneGroup title={t('Produced')} count={producedTotal} empty={producedTotal === 0 && t('Nothing produced yet.')} />
-        {produced.map((b) => <PhoneBlock key={blockKey(b)} block={b} doing={doing} />)}
+        {produced.map((b, i) => <PhoneBlock key={blockKey(b)} block={b} load={startsTrolley(produced, i)} doing={doing} />)}
       </PhoneRows>
 
       <LoadMore
@@ -247,8 +247,11 @@ function PhoneGroup({ title, count, empty }: { title: string; count: number; emp
   );
 }
 
-/** `first`: the first of its trolley. The reason to check stands there once, and what the whole trolley is asked; the others only say that they are to be checked. */
-function BlockRow({ block, place = null, first = true, doing }: { block: Block; place?: number | null; first?: boolean; doing: Doing }) {
+/**
+ * `first`: the first of its trolley. The reason to check stands there once, and what the whole trolley is asked; the others
+ * only say that they are to be checked. `load`: how large the whole load is stands here (once for a trolley too).
+ */
+function BlockRow({ block, place = null, first = true, load = first, doing }: { block: Block; place?: number | null; first?: boolean; load?: boolean; doing: Doing }) {
   const { t } = useT();
   return (
     <TR data-block={blockKey(block)}>
@@ -266,7 +269,7 @@ function BlockRow({ block, place = null, first = true, doing }: { block: Block; 
           <Status block={block} place={place} />
           {handWord(block, t) && <span className="whitespace-nowrap text-xs text-muted">{handWord(block, t)}</span>}
         </span>
-        <TrolleyNote block={block} why={first} />
+        <TrolleyNote block={block} why={first} load={load} />
         {first && <TrolleyQuestion block={block} doing={doing} />}
       </TD>
       {doing.canWrite && <TD><RowButtons block={block} doing={doing} /></TD>}
@@ -277,15 +280,20 @@ function BlockRow({ block, place = null, first = true, doing }: { block: Block; 
 /** What of it is by somebody's hand: the block itself, or its size; null: nothing. */
 const handWord = (block: Block, t: Translate) => (block.by_hand ? t('Added by hand') : block.edited ? t('Edited') : null);
 
-/** Which of several on its trolley it is (`which`); and, where the count is not sure, that somebody should look, and why (`why`). */
-function TrolleyNote({ block, which: sayWhich = true, why: sayWhy = true }: { block: Block; which?: boolean; why?: boolean }) {
+/**
+ * Which of several on its trolley it is (`which`), and how large they are together (`load`); and, where the count is not
+ * sure, that somebody should look, and why (`why`).
+ */
+function TrolleyNote({ block, which: sayWhich = true, why: sayWhy = true, load: sayLoad = false }: { block: Block; which?: boolean; why?: boolean; load?: boolean }) {
   const { t } = useT();
   const which = sayWhich ? trolleyWord(block, t) : null;
+  const load = sayLoad ? loadWord(block, t) : null;
   const why = checkWords(block, t);
   if (!which && why.length === 0) return null;
   return (
     <span className="mt-1 block max-w-64 text-xs text-muted" data-trolley-note>
       {which}
+      {load && <span className="block tabular-nums" data-whole-load>{t('Whole load: {size}', { size: load })}</span>}
       {why.length > 0 && (
         <span className="block text-amber-800" data-please-check>
           <TriangleAlert className="mr-1 inline h-3.5 w-3.5 align-[-0.15em]" aria-hidden="true" />
@@ -352,12 +360,12 @@ function IconButton({ icon: Icon, label, disabled, onClick }: { icon: LucideIcon
 }
 
 /** On a phone: a block in one row; a tap opens its photo, and under it what can be done with the block. What its trolley is asked is answered under the row. */
-function PhoneBlock({ block, place = null, first = true, doing }: { block: Block; place?: number | null; first?: boolean; doing: Doing }) {
+function PhoneBlock({ block, place = null, first = true, load = first, doing }: { block: Block; place?: number | null; first?: boolean; load?: boolean; doing: Doing }) {
   const { t } = useT();
   const row = (
     <button type="button" data-block={blockKey(block)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-gray-100" onClick={() => doing.open(block, 'photo')}>
       <BlockPhoto factoryId={doing.factoryId} block={block} small />
-      <BlockWords block={block} why={first} />
+      <BlockWords block={block} why={first} load={load} />
       <Status block={block} place={place} brief />
     </button>
   );
@@ -366,7 +374,7 @@ function PhoneBlock({ block, place = null, first = true, doing }: { block: Block
 }
 
 /** Its size, when the photo was taken (when it came, of one added by hand without one), and what of it is by hand. */
-function BlockWords({ block, why }: { block: Block; why?: boolean }) {
+function BlockWords({ block, why, load }: { block: Block; why?: boolean; load?: boolean }) {
   const { t, locale } = useT();
   const size = sizesWord(block, t);
   return (
@@ -375,7 +383,7 @@ function BlockWords({ block, why }: { block: Block; why?: boolean }) {
       <span className="block text-sm text-muted">
         {[block.photo ? formatDateTime(block.photo.taken_at, locale) : block.by_hand && block.passed_at ? formatDateTime(block.passed_at, locale) : t('No photo'), handWord(block, t)].filter(Boolean).join(' · ')}
       </span>
-      <TrolleyNote block={block} why={why} />
+      <TrolleyNote block={block} why={why} load={load} />
     </span>
   );
 }
@@ -516,6 +524,12 @@ export function BlockDetails({ block, place, doing, error }: { block: Block; pla
           )}
           <dt className="text-muted">{trolley ? t('Passed the gate') : t('Came on')}</dt>
           <dd>{block.passed_at ? (trolley ? exactly(block.passed_at) : `${formatFullDate(block.passed_at, locale)}, ${formatTime(block.passed_at, locale)}`) : '—'}</dd>
+          {loadWord(block, t) && (
+            <>
+              <dt className="text-muted">{t('Whole load')}</dt>
+              <dd className="tabular-nums" data-whole-load>{loadWord(block, t)}</dd>
+            </>
+          )}
           {(block.state === 'produced' || (place !== null && !block.deleted_at)) && (
             <>
               <dt className="text-muted">{block.state === 'produced' ? t('Produced') : t('In queue')}</dt>

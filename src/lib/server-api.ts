@@ -5,7 +5,6 @@ import type {
   AlertSettings,
   AvailabilityResponse,
   DateRangeParams,
-  DowntimeReason,
   DowntimeReport,
   EnergyResponse,
   Factory,
@@ -182,6 +181,11 @@ export const serverApi = {
       `/v1/factories/${factoryId}/users${qs({ limit, offset, status })}`,
     ),
   ),
+  machineAlerts: cache((factoryId: string, machineId: string) =>
+    serverRequest<import('@/lib/whatsapp-alerts').WhatsAppAlerts>(
+      `/v1/factories/${encodeURIComponent(factoryId)}/machines/${encodeURIComponent(machineId)}/whatsapp-alerts`,
+    ),
+  ),
   configProfiles: cache((factoryId: string, machineId?: string) =>
     serverRequest<{ factory_id: string; profiles: MachineConfigProfile[] }>(
       `/v1/factories/${factoryId}/config-profiles${qs({ machine_id: machineId })}`,
@@ -202,7 +206,7 @@ export const serverApi = {
     ),
   ),
   downtimeReasons: cache((factoryId: string) =>
-    serverRequest<{ reasons: DowntimeReason[] }>(`/v1/factories/${factoryId}/downtime-reasons`),
+    serverRequest<import('@/lib/stop-reasons').FactoryStopReasons>(`/v1/factories/${factoryId}/downtime-reasons`),
   ),
   stopFollowUp: cache((factoryId: string, from: string, to: string) =>
     serverRequest<StopFollowUp>(

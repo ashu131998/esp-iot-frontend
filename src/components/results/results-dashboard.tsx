@@ -12,6 +12,7 @@ import { Select } from '@/components/ui/input';
 import { StatGridSkeleton } from '@/components/ui/page-skeletons';
 import { Sheet } from '@/components/ui/sheet';
 import { ListGroup, ListRow, NumberTile, NumberTiles, SummaryCard } from '@/components/ui/simple';
+import { reasonWords } from '@/lib/alerts-app/view';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useShown } from '@/lib/factory-refs-context';
@@ -165,7 +166,7 @@ export function ResultsDashboard({
           {data.stops.reasons.slice(0, 5).map((r) => (
             <ListRow
               key={r.code ?? 'none'}
-              title={r.label ?? t('No reason given')}
+              title={r.label ? reasonWords(r.label, t) : t('No reason given')}
               detail={t('{count} stops', { count: r.stops })}
               value={humanMinutes(r.minutes, t)}
               valueHint={t('stopped')}

@@ -116,6 +116,15 @@ describe('ResultsDashboard', () => {
     expect(html).toContain('वापस मिले मशीन-घंटे');
     expect(html).not.toContain('Machine-hours recovered');
   });
+
+  it('why machines stopped is in Hindi too, but for a reason somebody wrote for their own machine', () => {
+    const reasons = [{ code: 'power_cut', label: 'Power cut', stops: 9, minutes: 300 }, { code: 'own_1', label: 'Crane busy', stops: 4, minutes: 90 }, { code: null, label: null, stops: 2, minutes: 40 }];
+    const html = dashboard({ ...ready, stops: { ...ready.stops!, reasons } }, 'hi');
+    expect(html).toContain(hi['Power cut']);
+    expect(html).not.toContain('Power cut');
+    expect(html).toContain('Crane busy');
+    expect(html).toContain(hi['No reason given']);
+  });
 });
 
 describe('SetupChecklistCard', () => {

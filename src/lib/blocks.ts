@@ -49,6 +49,12 @@ export interface Block {
   /** Several on one trolley (the owner, 2026-12-29): which of them, the first under the gate 1, and of how many. A server from before leaves them out: one. */
   n?: number;
   of?: number;
+  /**
+   * Its trolley's whole load as the camera measured it, from the first block's front edge to the last one's back edge,
+   * however many blocks were counted on it (the owner, 2026-12-31: "even if trolley is not counted right still ill get
+   * combined length and breadth right?"). null: not known; a server from before leaves it out.
+   */
+  load?: { length_mm: number; width_mm: number; about: boolean } | null;
   /** Its trolley is still being counted: it is not in the queue yet (queueOf). */
   counting?: boolean;
   /** Counted, and nothing was seen on it; the count is one to look at. */
@@ -157,6 +163,10 @@ export function producedOf(pages: readonly BlocksResponse[]): Block[] {
 /** A row of the queue: its place (null: nothing was seen on that trolley, so it has none), and whether it is the first of its trolley. */
 export interface QueueRow { block: Block; place: number | null; first: boolean }
 
+/** Is this row the first of its trolley in its list? What is said of the whole trolley stands there, once. */
+export const startsTrolley = (rows: readonly Pick<Block, 'camera_id' | 'number'>[], i: number): boolean =>
+  i === 0 || rows[i - 1].number !== rows[i].number || rows[i - 1].camera_id !== rows[i].camera_id;
+
 /**
  * The queue as the page shows it: its rows, how many blocks wait, and how many trolleys have passed whose photos are still
  * being read. Those are not in it yet: they may carry marble that is cut already, or nothing.
@@ -164,10 +174,7 @@ export interface QueueRow { block: Block; place: number | null; first: boolean }
 export function queueOf(queue: readonly Block[]): { rows: QueueRow[]; count: number; passing: number } {
   const known = queue.filter((b) => !b.counting);
   let count = 0;
-  const rows = known.map((block, i) => ({
-    block, place: block.empty ? null : ++count,
-    first: i === 0 || known[i - 1].number !== block.number || known[i - 1].camera_id !== block.camera_id,
-  }));
+  const rows = known.map((block, i) => ({ block, place: block.empty ? null : ++count, first: startsTrolley(known, i) }));
   return { rows, count, passing: queue.length - known.length };
 }
 
@@ -211,6 +218,16 @@ export function cutWord(b: Pick<Block, 'cut_how'>, t: Translate): string {
 /** "Block 2 of 3", of several on one trolley; null for one alone. */
 export function trolleyWord(b: Pick<Block, 'n' | 'of'>, t: Translate): string | null {
   return (b.of ?? 1) > 1 ? t('Block {n} of {count}', { n: b.n ?? 1, count: b.of ?? 1 }) : null;
+}
+
+/**
+ * How large its trolley's whole load is, of several blocks on one ("108.7 × 56.3 in", a rough one with ≈); null when that
+ * is not known, and for a block alone on its trolley: its own size is the whole load's.
+ */
+export function loadWord(b: Pick<Block, 'load' | 'of'>, t: Translate): string | null {
+  if (!b.load || (b.of ?? 1) < 2) return null;
+  const size = sizesWord({ ...b.load, height_mm: null }, t);
+  return size && b.load.about ? `≈ ${size}` : size;
 }
 
 /** Why the count of its trolley should be looked at, in plain words, each once, what somebody can answer first; [] for no reason. */

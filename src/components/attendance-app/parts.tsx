@@ -105,7 +105,7 @@ export function MonthFilter({ choice, month, onChoose, now = new Date() }: {
       <button type="button" aria-pressed={choice.kind === 'last'} className={chip(choice.kind === 'last')} onClick={() => onChoose({ kind: 'last' })}>
         {t('Last month')}
       </button>
-      <label className={cn(chip(picked), 'relative cursor-pointer')} aria-current={picked ? 'date' : undefined}>
+      <label className={cn(chip(picked), 'relative flex-[1.35] cursor-pointer')} aria-current={picked ? 'date' : undefined}>
         <CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span className="truncate">{picked ? monthName(month, locale) : t('Pick a month')}</span>
         <select

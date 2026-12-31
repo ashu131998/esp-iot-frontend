@@ -8,14 +8,16 @@ import { Sheet } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select, Textarea } from '@/components/ui/input';
 import { api } from '@/lib/api';
+import { useFactoryRefsOptional } from '@/lib/factory-refs-context';
 import { useT } from '@/lib/i18n/context';
 import { sortByMachineName } from '@/lib/machine-sort';
-import { DEFAULT_SHIFTS } from '@/lib/shifts';
+import { shiftClock, shiftsOf } from '@/lib/shifts';
 import type {
   CreateScheduleInput,
   Machine,
   MachineConfigProfile,
   ProductionLine,
+  Shift,
   Worker,
 } from '@/lib/types';
 
@@ -30,13 +32,24 @@ const TASK_PRESETS = [
   'Shift supervision',
 ];
 
-const shiftTimes: Record<string, { start: string; end: string }> = {
-  A: { start: '06:00', end: '18:00' },
-  B: { start: '18:00', end: '06:00' },
-};
-
 function todayKey(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+}
+
+/** The form as it opens: the first worker, the first task, the factory's first shift from its start to its end. */
+export function newSchedule(workerId: string, shifts: Shift[], day: string): CreateScheduleInput {
+  const { start, end } = shiftClock(shifts[0]);
+  return {
+    worker_id: workerId, task: TASK_PRESETS[0], shift_id: shifts[0].shift_id, schedule_date: day, start_time: start, end_time: end,
+    machine_ids: [], config_profile_id: '', notes: '',
+  };
+}
+
+/** Another shift picked: the task starts and ends when that one does. */
+export function withShift<T extends Pick<CreateScheduleInput, 'shift_id' | 'start_time' | 'end_time'>>(form: T, shiftId: string, shifts: Shift[]): T {
+  const shift = shifts.find((s) => s.shift_id === shiftId);
+  const times = shift ? shiftClock(shift) : null;
+  return { ...form, shift_id: shiftId, start_time: times?.start ?? form.start_time, end_time: times?.end ?? form.end_time };
 }
 
 /** Every date (YYYY-MM-DD) from start to end inclusive. */
@@ -69,20 +82,13 @@ export function ScheduleForm({
   const router = useRouter();
   const { t } = useT();
   const [open, setOpen] = useState(false);
+  // the factory's own shifts: a task starts and ends when its shift does
+  const own = useFactoryRefsOptional()?.shifts;
+  const shifts = useMemo(() => shiftsOf(own), [own]);
 
   const emptyForm = useMemo<CreateScheduleInput>(
-    () => ({
-      worker_id: workers[0]?.worker_id ?? '',
-      task: TASK_PRESETS[0],
-      shift_id: 'A',
-      schedule_date: todayKey(),
-      start_time: shiftTimes.A.start,
-      end_time: shiftTimes.A.end,
-      machine_ids: [],
-      config_profile_id: '',
-      notes: '',
-    }),
-    [workers],
+    () => newSchedule(workers[0]?.worker_id ?? '', shifts, todayKey()),
+    [workers, shifts],
   );
 
   const [form, setForm] = useState<CreateScheduleInput>(emptyForm);
@@ -115,13 +121,7 @@ export function ScheduleForm({
   }
 
   function onShiftChange(shiftId: string) {
-    const times = shiftTimes[shiftId];
-    setForm((f) => ({
-      ...f,
-      shift_id: shiftId,
-      start_time: times?.start ?? f.start_time,
-      end_time: times?.end ?? f.end_time,
-    }));
+    setForm((f) => withShift(f, shiftId, shifts));
   }
 
   const mutation = useMutation({
@@ -197,7 +197,7 @@ export function ScheduleForm({
 
             <Field label={t('Shift')}>
               <Select value={form.shift_id} onChange={(e) => onShiftChange(e.target.value)}>
-                {DEFAULT_SHIFTS.map((s) => (
+                {shifts.map((s) => (
                   <option key={s.shift_id} value={s.shift_id}>
                     {t(s.name)} ({s.label})
                   </option>

@@ -19,4 +19,7 @@ export const dates: Messages = {
   'From time': 'શરૂનો સમય',
   'To time': 'અંતનો સમય',
   'Time-of-day filtering is unavailable for dates older than 3 days — only daily aggregates are stored for that period.': '3 દિવસથી જૂની તારીખો માટે સમય પસંદ કરી શકાતો નથી — તે સમયગાળા માટે ફક્ત દિવસના કુલ આંકડા જ રાખવામાં આવે છે.',
+  'Previous month': 'પાછલો મહિનો',
+  'Next month': 'આગલો મહિનો',
+  'Year': 'વર્ષ',
 };

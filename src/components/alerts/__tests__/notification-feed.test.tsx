@@ -50,6 +50,13 @@ describe('the WhatsApp messages of a machine in the alert log', () => {
     expect(new Set([good, bad, going]).size).toBe(3);
   });
 
+  it('a truck that came in, told to a worker: by name, with no machine', () => {
+    const html = feed([sent({ type: 'whatsapp_truck_entry', machine_id: null, message: 'Truck entry: a truck came in at the gate, Inani Marbles, at 8:12 pm.' })]);
+    expect(html).toContain('WhatsApp · truck entry');
+    expect(html).toContain('Truck entry: a truck came in at the gate, Inani Marbles, at 8:12 pm. · Ravi · 919800000001 · ');
+    expect(feed([sent({ type: 'whatsapp_truck_entry' })], hi)).toContain('WhatsApp · ट्रक एंट्री');
+  });
+
   it('in Hindi and Gujarati', () => {
     expect(feed([sent({})], hi)).toContain('WhatsApp · मशीन रुकी');
     expect(feed([sent({ type: 'whatsapp_machine_running' })], gu, 'gu')).toContain('WhatsApp · મશીન ફરી ચાલુ');

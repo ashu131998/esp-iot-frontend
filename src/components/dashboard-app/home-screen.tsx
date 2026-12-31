@@ -87,7 +87,7 @@ function HomeTiles({ factoryId, factoryName, logoSrc, tiles, staff, plantCards }
           <span className="hidden sm:inline">{t('Devices')}</span>
           <span className="sr-only sm:hidden">{t('Devices')}</span>
         </AppLink>
-        <SignOutButton factoryId={factoryId} className="shrink-0 text-sm text-muted hover:text-foreground" />
+        <SignOutButton factoryId={factoryId} className="flex shrink-0 items-center gap-1.5 text-sm text-muted hover:text-foreground" />
       </header>
 
       <nav aria-label={t('Apps')} className={cn('mt-6 grid gap-4', tileGrid(tiles.length))}>

@@ -8,11 +8,12 @@ import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
 import { BoardWifiView } from '@/components/wifi/board-wifi-panel';
-import { WifiManager } from '@/components/wifi/wifi-manager';
+import { WifiManager, problemText } from '@/components/wifi/wifi-manager';
 import type { BoardWifi } from '@/lib/board-wifi';
 import { LocaleProvider } from '@/lib/i18n/context';
 import { hi } from '@/lib/i18n/messages/hi';
-import type { WifiPage } from '@/lib/wifi';
+import { makeTranslator } from '@/lib/i18n/translate';
+import { MAX_NETWORKS, listProblem, networkProblem, type WifiPage } from '@/lib/wifi';
 
 const NOW = Date.parse('2026-11-20T10:05:00.000Z');
 const WIFI: BoardWifi = {
@@ -175,5 +176,38 @@ describe('the factory\'s WiFi page, kept simple', () => {
     expect(page({ ...PAGE, boards: [PAGE.boards[0], { ...PAGE.boards[0], board_id: 'revb-2' }] })).toContain('All 2 boards are online');
     expect(page({ ...PAGE, boards: [] })).toContain('No boards in this factory yet');
     expect(page(PAGE, hi)).toContain(hi['Saved networks']);
+  });
+
+  it('a board that is online and has not said its network yet is online, not "Offline" (31 December 2026)', () => {
+    const html = page({ ...PAGE, boards: [{ ...PAGE.boards[0], ssid: null, rssi: null }] });
+    expect(html).toContain('The board is online');
+    expect(html).toContain('>Online</span>');
+    expect(html).not.toContain('Offline');
+  });
+
+  it('the rescue boxes, and what to do with them, in the person\'s language', () => {
+    const none = page(PAGE, hi);
+    expect(none).toContain(hi['No rescue box in this factory yet']);
+    expect(none).not.toContain('If the router is changed');
+    const box = { box_id: 'rescue-1', online: true, last_beat_at: null, ssid: 'Mill', rssi: -58, ap: 'FloorBeat-Rescue-7f3a-1', on_it: 2, served: 0, firmware: '2.5.0', list: 'current' as const, pin: '4821' };
+    const one = page({ ...PAGE, boxes: [box] }, hi);
+    for (const key of ['Nearest box for', 'Has the latest list', 'WiFi list', 'If boards lost their WiFi (the router was changed first)', 'Within about 5 minutes, every board near the box takes the list and joins the new network.']) expect(one).toContain(hi[key]);
+    expect(one).toContain(hi['{count} on it now'].replace('{count}', '2'));
+    for (const left of ['Go near a rescue box', 'Box WiFi names', '>Status<', '>Online<', 'Strong signal']) expect(one).not.toContain(left);
+    const english = page({ ...PAGE, boxes: [box] });
+    for (const text of ['Has the latest list', '0 boards · 2 on it now', 'Go near a rescue box with your phone', 'Mill<span class="text-muted"> · Strong signal']) expect(english).toContain(text);
+  });
+
+  it('what is wrong with a network, in the person\'s language', () => {
+    const { t } = makeTranslator(hi, 'hi');
+    const list = [{ ssid: 'Mill', pass: 'mill-pass-1' }];
+    const said = (ssid: string, pass: string) => problemText(t, networkProblem({ ssid, pass }, list) ?? '');
+    expect(said('', '')).toBe(hi['Enter the WiFi name']);
+    expect(said('x'.repeat(33), '')).toBe(hi['A WiFi name has at most 32 characters']);
+    expect(said('Yard', 'short')).toBe(hi['A WiFi password has 8–63 characters']);
+    expect(said('Yard', 'पासवर्ड-2026')).toBe(hi['Use plain letters, digits and symbols in the password']);
+    expect(said('Mill', '')).toBe(hi['{network} is already in the list'].replace('{network}', 'Mill'));
+    const many = Array.from({ length: MAX_NETWORKS + 1 }, (_, i) => ({ ssid: `n${i}`, pass: '' }));
+    expect(problemText(t, listProblem(many) ?? '')).toBe(hi['At most {count} networks'].replace('{count}', String(MAX_NETWORKS)));
   });
 });

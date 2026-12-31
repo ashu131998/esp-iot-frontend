@@ -27,6 +27,8 @@ const DASHBOARD = (process.env.DASHBOARD_ORIGIN ?? `https://dashboard${SUFFIX}`)
 const STAFF = (process.env.STAFF_ORIGIN ?? 'https://ops.floorbeat.in').replace(/\/$/, '');
 /** The stock app's old address: ims.<suffix>, which leads to the app's Stock. */
 const IMS = (process.env.IMS_ORIGIN ?? `https://ims${SUFFIX}`).replace(/\/$/, '');
+/** The pages behind a WhatsApp message's button: link.<suffix>, with no sign-in. */
+const LINK = (process.env.LINK_ORIGIN ?? `https://link${SUFFIX}`).replace(/\/$/, '');
 /** The factory in the app: its apps (signed out, the app's sign-in in place). */
 const IN_APP = `${DASHBOARD}/factories/${ID}`;
 // The FloorBeat app's sign-in says how it signs in: by a code on WhatsApp where that is on (production since
@@ -101,6 +103,10 @@ const CHECKS = [
   { part: 'app', name: 'dashboard app manifest', url: `${DASHBOARD}/dashboard-app.webmanifest`, status: 200, contains: '"FloorBeat"' },
   { part: 'app', name: 'dashboard app Android asset link (the one app, FloorBeat 3.0.0)', url: `${DASHBOARD}/.well-known/assetlinks.json`, status: 200, contains: 'in.floorbeat.alerts' },
   { part: 'app', name: 'the app\'s alerts while signed out', url: `${DASHBOARD}/inbox`, status: 200, endsAt: `${DASHBOARD}/inbox`, contains: SIGN_IN },
+  // a WhatsApp message's button opens a small page with no sign-in; one that is not a link of ours says so there
+  { part: 'app', name: 'a WhatsApp link that is not ours', url: `${LINK}/stop/not-a-link-of-ours`, status: 404, endsAt: `${LINK}/stop/not-a-link-of-ours`, contains: 'This link does not open anything' },
+  { part: 'app', name: 'a WhatsApp link of a truck that is not ours', url: `${LINK}/truck/not-a-link-of-ours`, status: 404, endsAt: `${LINK}/truck/not-a-link-of-ours`, contains: 'This link does not open anything' },
+  { part: 'app', name: 'the WhatsApp links\' address by itself: the website', url: `${LINK}/`, firstHop: `${SITE}/`, status: 200 },
   { part: 'site', name: 'app download page', url: `${SITE}/app`, status: 200, contains: 'Download FloorBeat for Android' },
   { part: 'site', name: 'Android APK download (the one app)', url: `${SITE}/downloads/floorbeat.apk`, status: 200 },
   // the two apps' downloads from before they became one, in emails and messages already sent

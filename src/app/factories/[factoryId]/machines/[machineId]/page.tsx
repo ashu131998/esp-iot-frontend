@@ -8,10 +8,13 @@ import { MachineStatusClient } from '@/components/factory/machine-status-client'
 import { CalibrateButton } from '@/components/factory/calibrate-button';
 import { GangsawBlocks } from '@/components/factory/gangsaw-blocks';
 import { MachineConfigCard } from '@/components/factory/machine-config-card';
+import { StopReasonsButton } from '@/components/factory/stop-reasons-button';
+import { MachineAlertsButton } from '@/components/factory/whatsapp-alerts';
 import { hasBlocks } from '@/lib/blocks';
 import { getT } from '@/lib/i18n/server';
 import { NavDim } from '@/lib/navigation-context';
 import { serverApi } from '@/lib/server-api';
+import { reasonsOfMachine } from '@/lib/stop-reasons';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +32,7 @@ export default async function MachineDetailPage({
 
   const factory = await serverApi.factory(factoryId);
 
-  const [{ lines }, { machines }, configsData, profilesData] = await Promise.all([
+  const [{ lines }, { machines }, configsData, profilesData, alerts, stopReasons] = await Promise.all([
     serverApi.lines(factoryId),
     serverApi.machines(factoryId),
     serverApi.configurations(factoryId, 200, 0, machineId).catch(() => ({
@@ -38,6 +41,9 @@ export default async function MachineDetailPage({
     serverApi.configProfiles(factoryId, machineId).catch(() => ({
       profiles: [] as import('@/lib/types').MachineConfigProfile[],
     })),
+    // its WhatsApp alerts: only for those who can change them (the server refuses the others), so without them the page goes on
+    serverApi.machineAlerts(factoryId, machineId).catch(() => null),
+    serverApi.downtimeReasons(factoryId).catch(() => null),
   ]);
 
   const machine = machines.find((m) => m.machine_id === machineId);
@@ -81,7 +87,11 @@ export default async function MachineDetailPage({
             )}
           </div>
           <div className="flex flex-col items-end gap-2 shrink-0">
-            <CalibrateButton factoryId={factoryId} machineId={machineId} />
+            <div className="flex flex-col items-end gap-2 sm:flex-row">
+              <MachineAlertsButton factoryId={factoryId} machineId={machineId} machine={machine.name} alerts={alerts} />
+              <StopReasonsButton factoryId={factoryId} machineId={machineId} machine={machine.name} reasons={reasonsOfMachine(stopReasons, machineId)} />
+              <CalibrateButton factoryId={factoryId} machineId={machineId} />
+            </div>
             {machine.target_cycle_time_sec && (
               <Badge className="bg-green-50 text-green-700">
                 {t('Target Cycle: {seconds}s', { seconds: machine.target_cycle_time_sec })}

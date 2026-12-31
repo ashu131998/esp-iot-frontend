@@ -16,8 +16,10 @@ import { nav } from './nav';
 import { pages } from './pages';
 import { plants } from './plants';
 import { results } from './results';
+import { links } from './links';
 import { maintenance } from './maintenance';
 import { sensors } from './sensors';
+import { stop_reasons } from './stop-reasons';
 import { wifi } from './wifi';
 import { support } from './support';
 
@@ -40,6 +42,8 @@ export const HI_NAMESPACES: Record<string, Messages> = {
   results,
   cameras,
   blocks,
+  links,
+  stop_reasons,
   wifi,
   support,
   plants,

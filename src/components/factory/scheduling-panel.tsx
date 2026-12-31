@@ -19,7 +19,8 @@ import { formatWeekdayDayMonth } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
 import type { Translate } from '@/lib/i18n/translate';
 import { useNavigate, useIsNavigating } from '@/lib/navigation-context';
-import { DEFAULT_SHIFTS } from '@/lib/shifts';
+import { useFactoryRefsOptional } from '@/lib/factory-refs-context';
+import { shiftsOf } from '@/lib/shifts';
 import { sortByMachineName } from '@/lib/machine-sort';
 import { cn } from '@/lib/utils';
 import { lineLabel } from '@/lib/lines';
@@ -152,6 +153,7 @@ function SchedulingFilterBar({
         <Calendar className="h-4 w-4 shrink-0 text-muted" />
         <input
           type="date"
+          aria-label={t('Date')}
           value={dateFilter}
           onChange={(e) => applyDate(e.target.value)}
           className="bg-transparent text-sm font-medium text-foreground outline-none [color-scheme:light]"
@@ -301,8 +303,10 @@ export function SchedulingPanel({
     return (id: string) => map.get(id) ?? id;
   }, [machines]);
 
+  // the factory's own shifts, by their names and hours
+  const shifts = shiftsOf(useFactoryRefsOptional()?.shifts);
   const shiftName = (shiftId: string) => {
-    const name = DEFAULT_SHIFTS.find((s) => s.shift_id === shiftId)?.name;
+    const name = shifts.find((s) => s.shift_id === shiftId)?.name;
     return name ? t(name) : t('Shift {id}', { id: shiftId });
   };
 
@@ -491,8 +495,7 @@ export function SchedulingPanel({
     return {
       total: schedules.length,
       active: active.length,
-      dayShift: active.filter((s) => s.shift_id === 'A').length,
-      nightShift: active.filter((s) => s.shift_id === 'B').length,
+      inShift: (shiftId: string) => active.filter((s) => s.shift_id === shiftId).length,
     };
   }, [schedules]);
 
@@ -501,8 +504,7 @@ export function SchedulingPanel({
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <StatCard label={t('Total assignments')} value={String(stats.total)} />
         <StatCard label={t('Active (open)')} value={String(stats.active)} />
-        <StatCard label={t('Day shift')} value={String(stats.dayShift)} sub="06:00 – 18:00" />
-        <StatCard label={t('Night shift')} value={String(stats.nightShift)} sub="18:00 – 06:00" />
+        {shifts.map((s) => <StatCard key={s.shift_id} label={t(s.name)} value={String(stats.inShift(s.shift_id))} sub={s.label} />)}
       </div>
 
       <SchedulingFilterBar machines={machines} lines={lines} />

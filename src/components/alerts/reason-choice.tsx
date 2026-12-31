@@ -11,6 +11,7 @@ import { reasonWords } from '@/lib/alerts-app/view';
 import { alertsQueryKeys } from '@/lib/alerts-queries';
 import { api } from '@/lib/api';
 import { useT } from '@/lib/i18n/context';
+import { reasonsOfMachine } from '@/lib/stop-reasons';
 import { stopSummaryAllKey } from '@/lib/stop-summary';
 import { cn } from '@/lib/utils';
 
@@ -90,7 +91,7 @@ export interface ReasonStop {
 
 /**
  * The reason for one stop, from a list of stops (the Stop summary, the dashboard's Alerts page): a sheet with the
- * factory's reasons and Submit. Given first somewhere else in the meantime (a worker's phone): it says so with
+ * machine's reasons and Submit. Given first somewhere else in the meantime (a worker's phone): it says so with
  * that reason, and nothing is changed.
  */
 export function GiveReasonSheet({ factoryId, stop, when, onClose }: {
@@ -105,7 +106,7 @@ export function GiveReasonSheet({ factoryId, stop, when, onClose }: {
   const reasons = useQuery({
     queryKey: alertsQueryKeys.downtimeReasons(factoryId),
     queryFn: ({ signal }) => api.downtimeReasons(factoryId, { signal }),
-    staleTime: Infinity,
+    staleTime: 60_000,   // a machine's reasons can be changed on its page
   });
   /** Every list that shows this stop, or the alerts asking its reason, is asked for again. */
   const refreshStops = () => {
@@ -124,7 +125,7 @@ export function GiveReasonSheet({ factoryId, stop, when, onClose }: {
     onError: refreshStops,
   });
   const machine = stop.machine_name ?? stop.machine_id;
-  const options: ReasonOption[] = (reasons.data?.reasons ?? []).map((r) => ({ id: r.code, label: r.title }));
+  const options: ReasonOption[] = reasonsOfMachine(reasons.data, stop.machine_id).map((r) => ({ id: r.code, label: r.title }));
   const given = alreadyGiven(give.error);
 
   return (

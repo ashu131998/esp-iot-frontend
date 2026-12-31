@@ -246,6 +246,29 @@ describe('several blocks on one trolley (the owner, 2026-12-29: "mark it in the 
     expect(words(table({ queue: [block(20, { n: 1, of: 3 })] }, 'gu'))).toContain('3 માંથી બ્લોક 1');
   });
 
+  it('how large they are together (the owner, 2026-12-31): once a trolley, in the queue and among the produced, on a computer and on a phone; opened, at each', () => {
+    const load = { length_mm: 2761, width_mm: 1430, about: false };
+    const html = table({
+      queue: [block(20, { n: 1, of: 2, load }), block(20, { n: 2, of: 2, load }), block(21, { load })],
+      produced: [1, 2].map((n) => made(19, '2026-12-28T12:00:00.000Z', { n, of: 2, load: { ...load, about: true } })), produced_total: 2,
+    });
+    const said = (r: string) => /Whole load: [^<]*/.exec(r)?.[0] ?? null;
+    expect(list(html).map(said)).toEqual(['Whole load: 108.7 × 56.3 in', null, null, 'Whole load: ≈ 108.7 × 56.3 in', null]);
+    const phone = html.slice(html.indexOf('</table>')).split('<button').filter((r) => r.includes('data-block='));
+    expect(phone.map(said)).toEqual(['Whole load: 108.7 × 56.3 in', null, null, 'Whole load: ≈ 108.7 × 56.3 in', null]);
+    // the first of them deleted: the next one says it
+    expect(list(table({ queue: [block(20, { n: 2, of: 2, load })] })).map(said)[0]).toBe('Whole load: 108.7 × 56.3 in');
+    // a server from before, or a size that is not known: nothing
+    expect(table({ queue: [1, 2].map((n) => block(20, { n, of: 2 })) })).not.toContain('Whole load');
+    expect(table({ queue: [1, 2].map((n) => block(20, { n, of: 2, load: null })) })).not.toContain('Whole load');
+    expect(words(table({ queue: [block(20, { n: 1, of: 2, load })] }, 'hi'))).toContain('पूरा लोड: 108.7 × 56.3 इंच');
+    expect(words(table({ queue: [block(20, { n: 1, of: 2, load })] }, 'gu'))).toContain('આખો લોડ: 108.7 × 56.3 ઇંચ');
+    const doing = { factoryId: F, canWrite: true, busy: null, change: () => {}, open: () => {}, addTo: () => {} };
+    const opened = (more: Partial<Block>) => words(render(<BlockDetails block={block(20, more)} place={2} doing={doing} error={null} />));
+    expect(opened({ n: 2, of: 2, load })).toContain('Whole load108.7 × 56.3 in');
+    expect(opened({ load })).not.toContain('Whole load');
+  });
+
   it('each row shows its own block, cut out of the trolley\'s picture; opened, the whole trolley is under it', () => {
     const joined = { ...photo(1, '2026-12-28T08:59:27.000Z'), width: 1800, height: 600, joined: true, corners: [[700, 100], [1100, 100], [1100, 400], [700, 400]] as [number, number][] };
     const one = block(20, { n: 2, of: 3, photo: joined, about: true, check: ['judge_not_sure'] });

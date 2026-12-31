@@ -15,6 +15,7 @@ import {
   type SensorProblem, type SensorRow, type SensorsBoard, type SensorsDetail,
 } from '@/lib/board-sensors';
 import { useLineName } from '@/lib/factory-refs-context';
+import { useT } from '@/lib/i18n/context';
 import type { NodeDetailResponse } from '@/lib/types';
 
 type Mode = 'admin' | 'factory';
@@ -57,6 +58,7 @@ export function DeviceSensorsEditor(props: DeviceSensorsEditorProps) {
 
 function SensorsDraft({ factoryId, deviceId, mode, canWrite, canHardware, onSaved }: DeviceSensorsEditorProps) {
   const qc = useQueryClient();
+  const { t } = useT();
   const lineName = useLineName();   // the staff console has no factory context: the line's ID then
   const queryKey = useMemo(() => ['node-detail', mode, factoryId, deviceId], [mode, factoryId, deviceId]);
   const detailQuery = useQuery({
@@ -115,7 +117,7 @@ function SensorsDraft({ factoryId, deviceId, mode, canWrite, canHardware, onSave
       void qc.invalidateQueries({ queryKey: ['admin-boards'] });
       setDraft(null);
       setServerProblems([]);
-      setNotice({ tone: 'good', text: res.sent ? 'Saved. The board was sent its new settings.' : 'Saved.' });
+      setNotice({ tone: 'good', text: res.sent ? t('Saved. The board was sent its new settings.') : t('Saved.') });
       onSaved?.();
     },
     onError: (err: Error) => {
@@ -138,10 +140,10 @@ function SensorsDraft({ factoryId, deviceId, mode, canWrite, canHardware, onSave
 
   if (detailQuery.isLoading) return <TableSkeleton rows={4} cols={7} />;
   if (detailQuery.isError || !detail) {
-    return <p className="text-sm text-red-600">{(detailQuery.error as Error)?.message ?? 'Device not found'}</p>;
+    return <p className="text-sm text-red-600">{(detailQuery.error as Error)?.message ?? t('Device not found')}</p>;
   }
   if (!current) {
-    return <p className="text-sm text-muted">This server does not list sensors this way yet. Reload the page in a minute.</p>;
+    return <p className="text-sm text-muted">{t('This server does not list sensors this way yet. Reload the page in a minute.')}</p>;
   }
 
   const choices = canWrite ? addChoices({ rows: current.rows, board, canHardware: hardware, discovered: detail.discovered_channels ?? [] }) : [];
@@ -152,26 +154,26 @@ function SensorsDraft({ factoryId, deviceId, mode, canWrite, canHardware, onSave
     <div>
       {board && !board.managed && (
         <p className="mb-3 rounded-md bg-amber-50 p-2 text-xs text-amber-800">
-          This board&apos;s channels were never set from FloorBeat: it runs its own (I1–I4 current, P1–P2 proximity).
-          Machines can be linked to them here; set its channels when you claim it on the Boards page.
+          {t('This board\'s channels were never set from FloorBeat: it runs its own (I1–I4 current, P1–P2 proximity). Machines can be linked to them here; set its channels when you claim it on the Boards page.')}
         </p>
       )}
       {board && (
         <p className="mb-2 text-xs text-muted">
-          Board {board.board_id}{board.firmware ? ` · firmware ${board.firmware}` : ''}. Names, on thresholds and channels are sent to the board when they change.
+          {board.firmware ? t('Board {board} · firmware {version}.', { board: board.board_id, version: board.firmware }) : t('Board {board}.', { board: board.board_id })}{' '}
+          {t('Names, on thresholds and channels are sent to the board when they change.')}
         </p>
       )}
 
       <Table className="border-0">
         <THead>
           <TR>
-            <TH>Slot</TH>
-            <TH>Sensor</TH>
-            <TH>Name</TH>
-            <TH>Machine</TH>
-            <TH>On above (A)</TH>
-            <TH>Calibration / option</TH>
-            <TH>On</TH>
+            <TH>{t('Slot')}</TH>
+            <TH>{t('Sensor')}</TH>
+            <TH>{t('Name')}</TH>
+            <TH>{t('Machine')}</TH>
+            <TH>{t('On above (A)')}</TH>
+            <TH>{t('Calibration / option')}</TH>
+            <TH>{t('On')}</TH>
             {canWrite && <TH />}
           </TR>
         </THead>
@@ -183,35 +185,35 @@ function SensorsDraft({ factoryId, deviceId, mode, canWrite, canHardware, onSave
             return [
               <TR key={r._key}>
                 <TD className="whitespace-nowrap font-mono text-xs">
-                  {r.slot || '(single)'}
-                  {notOnBoard && <Badge className="ml-1 bg-amber-100 text-amber-800">not on the board</Badge>}
+                  {r.slot || t('(single)')}
+                  {notOnBoard && <Badge className="ml-1 bg-amber-100 text-amber-800">{t('not on the board')}</Badge>}
                 </TD>
-                <TD className="whitespace-nowrap text-xs">{sensorLabel(r)}</TD>
+                <TD className="whitespace-nowrap text-xs">{t(sensorLabel(r))}</TD>
                 <TD>
                   <Input
-                    aria-label={`${r.slot || 'Sensor'} name`}
+                    aria-label={t('{slot} name', { slot: r.slot || t('Sensor') })}
                     value={r.name}
                     maxLength={NAME_MAX}
                     disabled={!editable(r)}
-                    title={r.board ? `The board keeps its first ${BOARD_NAME_MAX} characters` : undefined}
+                    title={r.board ? t('The board keeps its first {count} characters', { count: BOARD_NAME_MAX }) : undefined}
                     onChange={(e) => setRow(r._key, { name: e.target.value })}
                   />
                 </TD>
                 <TD>
                   <Select
-                    aria-label={`${r.slot || 'Sensor'} machine`}
+                    aria-label={t('{slot} machine', { slot: r.slot || t('Sensor') })}
                     value={r.machine_id ?? ''}
                     disabled={!editable(r)}
                     onChange={(e) => setRow(r._key, { machine_id: e.target.value || null })}
                   >
-                    <option value="">{r.board ? '— no machine —' : '— pick a machine —'}</option>
+                    <option value="">{r.board ? t('— no machine —') : t('— pick a machine —')}</option>
                     {machines.map((m) => <option key={m.machine_id} value={m.machine_id}>{machineOption(m)}</option>)}
                   </Select>
                 </TD>
                 <TD>
                   {r.sensor_type === 'current' ? (
                     <Input
-                      aria-label={`${r.slot || 'Sensor'} on threshold`}
+                      aria-label={t('{slot} on threshold', { slot: r.slot || t('Sensor') })}
                       type="number" step="0.01" min={0}
                       value={r.on_threshold_a ?? ''}
                       disabled={!editable(r)}
@@ -221,20 +223,20 @@ function SensorsDraft({ factoryId, deviceId, mode, canWrite, canHardware, onSave
                 </TD>
                 <TD>
                   {kind === 'current' && (hardware
-                    ? <Input aria-label={`${r.slot} calibration`} type="number" step="0.1" value={r.cal ?? ''} title="CT turns / burden scale (30 for SCT-013-030)" onChange={(e) => setRow(r._key, { cal: e.target.value === '' ? undefined : Number(e.target.value) })} />
+                    ? <Input aria-label={t('{slot} calibration', { slot: r.slot })} type="number" step="0.1" value={r.cal ?? ''} title={t('CT turns / burden scale (30 for SCT-013-030)')} onChange={(e) => setRow(r._key, { cal: e.target.value === '' ? undefined : Number(e.target.value) })} />
                     : <span className="text-xs text-muted">{r.cal ?? '—'}</span>)}
                   {kind === 'proximity' && (hardware
-                    ? <Input aria-label={`${r.slot} debounce`} type="number" placeholder="debounce µs (10000)" value={r.debounce_us ?? ''} title="The sensor must be clear this long (µs) before the next object counts. Default 10000 (10 ms). Firmware 2.3.2+" onChange={(e) => setRow(r._key, { debounce_us: e.target.value === '' ? undefined : Number(e.target.value) })} />
+                    ? <Input aria-label={t('{slot} debounce', { slot: r.slot })} type="number" placeholder={t('debounce µs (10000)')} value={r.debounce_us ?? ''} title={t('The sensor must be clear this long (µs) before the next object counts. Default 10000 (10 ms). Firmware 2.3.2+')} onChange={(e) => setRow(r._key, { debounce_us: e.target.value === '' ? undefined : Number(e.target.value) })} />
                     : <span className="text-xs text-muted">{r.debounce_us !== undefined ? `${r.debounce_us} µs` : '—'}</span>)}
                   {kind === 'ds18b20' && (hardware
-                    ? <Input aria-label={`${r.slot} ROM`} placeholder="sensor ROM (optional)" value={r.rom ?? ''} onChange={(e) => setRow(r._key, { rom: e.target.value || undefined })} />
+                    ? <Input aria-label={`${r.slot} ROM`} placeholder={t('sensor ROM (optional)')} value={r.rom ?? ''} onChange={(e) => setRow(r._key, { rom: e.target.value || undefined })} />
                     : <span className="text-xs text-muted">{r.rom ?? '—'}</span>)}
                   {!kind && <span className="text-xs text-muted">—</span>}
                 </TD>
                 <TD>
                   <input
                     type="checkbox"
-                    aria-label={`${r.slot || 'Sensor'} on`}
+                    aria-label={t('{slot} on', { slot: r.slot || t('Sensor') })}
                     checked={r.enabled}
                     disabled={!editable(r) || !r.machine_id}
                     onChange={(e) => setRow(r._key, { enabled: e.target.checked })}
@@ -243,7 +245,7 @@ function SensorsDraft({ factoryId, deviceId, mode, canWrite, canHardware, onSave
                 {canWrite && (
                   <TD>
                     {(!r.board || hardware) && (
-                      <Button size="sm" variant="ghost" onClick={() => setRemoving(r)}>Remove</Button>
+                      <Button size="sm" variant="ghost" onClick={() => setRemoving(r)}>{t('Remove')}</Button>
                     )}
                   </TD>
                 )}
@@ -256,7 +258,7 @@ function SensorsDraft({ factoryId, deviceId, mode, canWrite, canHardware, onSave
             ];
           })}
           {current.rows.length === 0 && (
-            <TR><td colSpan={canWrite ? 8 : 7} className="px-2 py-3 text-sm text-muted sm:px-3">No sensors yet.</td></TR>
+            <TR><td colSpan={canWrite ? 8 : 7} className="px-2 py-3 text-sm text-muted sm:px-3">{t('No sensors yet.')}</td></TR>
           )}
         </TBody>
       </Table>
@@ -264,14 +266,14 @@ function SensorsDraft({ factoryId, deviceId, mode, canWrite, canHardware, onSave
       {canWrite && choices.length > 0 && (
         <div className="mt-2 flex items-center gap-2">
           <Select
-            aria-label="Add a sensor"
+            aria-label={t('Add a sensor')}
             value=""
             onChange={(e) => {
               const choice = choices.find((c) => c.key === e.target.value);
               if (choice) edit((d) => ({ ...d, rows: [...d.rows, { ...choice.row, _key: `new-${++newKeys}` }] }));
             }}
           >
-            <option value="">Add a sensor…</option>
+            <option value="">{t('Add a sensor…')}</option>
             {choices.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
           </Select>
         </div>
@@ -279,13 +281,13 @@ function SensorsDraft({ factoryId, deviceId, mode, canWrite, canHardware, onSave
 
       {hardware && current.thresholds && (
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <Field label="Machine on above (A), board-wide">
+          <Field label={t('Machine on above (A), board-wide')}>
             <Input
               type="number" step="0.01" value={current.thresholds.on_amps}
               onChange={(e) => edit((d) => ({ ...d, thresholds: { ...d.thresholds!, on_amps: Number(e.target.value) } }))}
             />
           </Field>
-          <Field label="Samples to confirm a change">
+          <Field label={t('Samples to confirm a change')}>
             <Input
               type="number" value={current.thresholds.confirm_samples}
               onChange={(e) => edit((d) => ({ ...d, thresholds: { ...d.thresholds!, confirm_samples: Number(e.target.value) } }))}
@@ -301,20 +303,20 @@ function SensorsDraft({ factoryId, deviceId, mode, canWrite, canHardware, onSave
       {canWrite && (
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <Button disabled={!dirty || blocked || save.isPending} onClick={() => save.mutate()}>
-            {save.isPending ? 'Saving…' : 'Save'}
+            {save.isPending ? t('Saving…') : t('Save')}
           </Button>
           {dirty && !save.isPending && (
-            <Button variant="secondary" onClick={() => { setDraft(null); setServerProblems([]); setNotice(null); }}>Discard changes</Button>
+            <Button variant="secondary" onClick={() => { setDraft(null); setServerProblems([]); setNotice(null); }}>{t('Discard changes')}</Button>
           )}
-          {dirty && blocked && <span className="text-xs text-red-700">Fix the problems shown to save.</span>}
-          {dirty && !blocked && !save.isPending && <span className="text-xs text-muted">Unsaved changes.</span>}
+          {dirty && blocked && <span className="text-xs text-red-700">{t('Fix the problems shown to save.')}</span>}
+          {dirty && !blocked && !save.isPending && <span className="text-xs text-muted">{t('Unsaved changes.')}</span>}
         </div>
       )}
       {notice && (
         <p className={`mt-2 text-sm ${notice.tone === 'good' ? 'text-emerald-700' : 'text-red-700'}`} role="status">
           {notice.text}
           {notice.stale && (
-            <Button size="sm" variant="secondary" className="ml-2" onClick={() => void reload()}>Reload</Button>
+            <Button size="sm" variant="secondary" className="ml-2" onClick={() => void reload()}>{t('Reload')}</Button>
           )}
         </p>
       )}
@@ -322,10 +324,10 @@ function SensorsDraft({ factoryId, deviceId, mode, canWrite, canHardware, onSave
       <Modal
         open={removing !== null}
         onClose={() => setRemoving(null)}
-        title={`Remove ${removing?.slot || 'this sensor'}?`}
+        title={removing?.slot ? t('Remove {slot}?', { slot: removing.slot }) : t('Remove this sensor?')}
         description={removing?.board
-          ? 'The board stops measuring this channel once you save, and its machine link goes with it.'
-          : 'Its machine stops getting these readings once you save.'}
+          ? t('The board stops measuring this channel once you save, and its machine link goes with it.')
+          : t('Its machine stops getting these readings once you save.')}
       >
         <div className="flex gap-2">
           <Button
@@ -336,9 +338,9 @@ function SensorsDraft({ factoryId, deviceId, mode, canWrite, canHardware, onSave
               if (key) edit((d) => ({ ...d, rows: d.rows.filter((r) => r._key !== key) }));
             }}
           >
-            Remove
+            {t('Remove')}
           </Button>
-          <Button variant="secondary" onClick={() => setRemoving(null)}>Cancel</Button>
+          <Button variant="secondary" onClick={() => setRemoving(null)}>{t('Cancel')}</Button>
         </div>
       </Modal>
     </div>

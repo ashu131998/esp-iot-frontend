@@ -20,6 +20,8 @@ export const blocks: Messages = {
   'No block was seen on this trolley. If it was empty, delete this row.': 'इस ट्रॉली पर कोई ब्लॉक नहीं दिखा। अगर यह ख़ाली थी, तो इसे यहाँ से हटाएँ।',
   'The whole trolley': 'पूरी ट्रॉली',
   'Block {n} of {count}': '{count} में से ब्लॉक {n}',
+  'Whole load: {size}': 'पूरा लोड: {size}',
+  'Whole load': 'पूरा लोड',
   'Please check': 'कृपया जाँचें',
   'Block or cut marble?': 'ब्लॉक है या कटा हुआ मार्बल?',
   'Cut marble': 'कटा हुआ मार्बल',

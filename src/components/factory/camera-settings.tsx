@@ -3,10 +3,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
+import { CameraUseField } from '@/components/factory/camera-use-field';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/input';
 import { Sheet } from '@/components/ui/sheet';
 import { api } from '@/lib/api';
+import type { CameraUse } from '@/lib/camera-use';
 import {
   GATE_INWARDS, GATE_WALLS, MEASURED_THINGS, PICTURE_EVERY, cameraTitle, camerasQueryKey, canCalibrate, canSetWhite, gateInwardsWord, gateWallWord,
   inToMm, measureOf, measuredThingWord, mmToIn, pictureEveryWord, sizeWord, whiteFixed, whiteOf, whiteWords, type Camera, type GateInwards,
@@ -17,10 +19,11 @@ import { formatDateTime } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
 
 /**
- * A camera's settings (the factory's admins): the machine it is at (alerts name it), whether a truck it sees raises
- * an alert, how it is mounted, how often it sends a picture; and measuring: whether it measures what lies under it,
- * what that is, the distance to it, and the scale (set once from a thing of known length). Saved in one go, but for
- * the scale and the white (its colours, set once from a white sheet), each set on its own.
+ * A camera's settings (the factory's admins): what it is for (lib/camera-use.ts: a gangsaw's trolleys or trucks, and only
+ * what goes with that is asked), the machine it is at (alerts name it), whether a truck it sees raises an alert, how
+ * it is mounted, how often it sends a picture; and measuring: whether it measures what lies under it, what that is, the
+ * distance to it, and the scale (set once from a thing of known length). Saved in one go, but for the scale and the
+ * white (its colours, set once from a white sheet), each set on its own.
  *
  * Above a gate (the owner, 2026-12-29: "this should on the dashboard"): a monitor on the wall above a gate, looking
  * straight down, is said to be one here, with the side of the picture the wall is on and its laser's reading of the
@@ -41,7 +44,8 @@ export function CameraSettingsForm({ factoryId, camera, onClose }: { factoryId: 
   const { t, tn } = useT();
   const queryClient = useQueryClient();
   const { machines } = useFactoryRefs();
-  const stored = measureOf(camera);
+  const stored = measureOf({ measure: camera.measure });   // kept while it is for trucks, for the day it is not
+  const [use, setUse] = useState<CameraUse | null>(camera.use ?? null);
   const [machineId, setMachineId] = useState(camera.machine_id ?? '');
   const [viewAlert, setViewAlert] = useState(camera.view_alert);
   const [flip, setFlip] = useState(camera.settings.flip);
@@ -62,10 +66,14 @@ export function CameraSettingsForm({ factoryId, camera, onClose }: { factoryId: 
       cam: { flip, mirror, pic_every_s: every, exposure: camera.settings.exposure, gain: camera.settings.gain },
       machine_id: machineId || null,
       view_alert: viewAlert,
-      measure: {
-        on: measuring, thing, distance_mm: inToMm(distance, stored.distance_mm), mount_mm: inToMm(mount, stored.mount_mm),
-        gate: gate ? { wall, inwards } : null,
-      },
+      use,
+      // for trucks it measures nothing: what was set of it stays as it is
+      ...(use === 'truck' ? {} : {
+        measure: {
+          on: measuring, thing, distance_mm: inToMm(distance, stored.distance_mm), mount_mm: inToMm(mount, stored.mount_mm),
+          gate: gate ? { wall, inwards } : null,
+        },
+      }),
     }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: camerasQueryKey(factoryId) });
@@ -77,15 +85,18 @@ export function CameraSettingsForm({ factoryId, camera, onClose }: { factoryId: 
 
   return (
     <div className="space-y-5 text-sm">
-      <label className="flex items-start gap-3">
-        <input type="checkbox" className="mt-1" checked={viewAlert} onChange={(e) => setViewAlert(e.target.checked)} />
-        <span>
-          <span className="font-medium">{t('Alert when it sees a truck')}</span>
-          <span className="block text-xs text-muted">
-            {t('An AI model looks at its pictures of whatever moves: a truck at the gate. The factory\'s admins get it in the app and by email, with the picture.')}
+      <CameraUseField value={use} onChange={setUse} t={t} />
+      {use !== 'trolley' && (
+        <label className="flex items-start gap-3">
+          <input type="checkbox" className="mt-1" checked={viewAlert} onChange={(e) => setViewAlert(e.target.checked)} />
+          <span>
+            <span className="font-medium">{t('Alert when it sees a truck')}</span>
+            <span className="block text-xs text-muted">
+              {t('An AI model looks at its pictures of whatever moves: a truck at the gate. The factory\'s admins get it in the app and by email, with the picture.')}
+            </span>
           </span>
-        </span>
-      </label>
+        </label>
+      )}
       <Field label={t('Machine it is at')}>
         <Select value={machineId} onChange={(e) => setMachineId(e.target.value)}>
           <option value="">{t('No machine')}</option>
@@ -110,7 +121,7 @@ export function CameraSettingsForm({ factoryId, camera, onClose }: { factoryId: 
           {t('Mirrored')}
         </label>
       </div>
-      <div className="space-y-3 border-t border-gray-200 pt-4">
+      {use !== 'truck' && <div className="space-y-3 border-t border-gray-200 pt-4">
         <label className="flex items-start gap-3">
           <input type="checkbox" className="mt-1" checked={measuring} onChange={(e) => setMeasuring(e.target.checked)} />
           <span>
@@ -176,13 +187,13 @@ export function CameraSettingsForm({ factoryId, camera, onClose }: { factoryId: 
             )}
           </>
         )}
-      </div>
+      </div>}
       {save.isError && <p className="text-red-600">{(save.error as Error).message}</p>}
       <div className="flex gap-2">
         <Button disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? t('Sending…') : t('Save')}</Button>
         <Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button>
       </div>
-      {stored.on && <ScaleForm factoryId={factoryId} camera={camera} />}
+      {measureOf(camera).on && use !== 'truck' && <ScaleForm factoryId={factoryId} camera={camera} />}
       <WhiteForm factoryId={factoryId} camera={camera} />
     </div>
   );

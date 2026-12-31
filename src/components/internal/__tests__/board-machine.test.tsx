@@ -128,6 +128,20 @@ describe('the Claim and Move windows', () => {
     expect(button(gate, 'Move board')).not.toContain('disabled=""');
   });
 
+  it('a camera is asked what it is for, a gangsaw\'s trolleys or trucks (the owner, 2026-12-31), and is not sent until it is said', () => {
+    const cam = (over: Partial<AdminBoard> = {}) => dialog(board({ board_id: 'cam-478998', kind: 'cam', machines: [], ...over }));
+    const asked = (html: string) => optionsOf(html, 'What this camera is for');
+    expect(asked(cam()).map(([name]) => name)).toEqual(['Choose…', 'Gangsaw trolley', 'Truck']);
+    expect(button(cam(), 'Move camera')).toContain('disabled=""');
+    const truck = cam({ settings: { cam: {}, use: 'truck' } as never });
+    expect(asked(truck).find(([, on]) => on)).toEqual(['Truck', true]);
+    expect(textOf(truck)).toContain('It tells when a truck comes in. It never counts blocks.');
+    expect(button(truck, 'Move camera')).not.toContain('disabled=""');
+    // a new one: its factory first, too
+    expect(button(cam({ factory_id: 'unclaimed' }), 'Claim camera')).toContain('disabled=""');
+    expect(textOf(dialog(board()))).not.toContain('What this camera is for');
+  });
+
   it('a server from before the question: the board is claimed as it was then', () => {
     const html = dialog(board({ machines: undefined }), (c) => {
       seed(c);

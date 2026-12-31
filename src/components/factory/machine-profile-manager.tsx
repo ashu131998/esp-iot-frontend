@@ -14,6 +14,7 @@ import { TBody, TD, THead, TH, TR, Table } from '@/components/ui/table';
 import { useAuth } from '@/lib/auth-context';
 import { api } from '@/lib/api';
 import { useFactoryRefsOptional } from '@/lib/factory-refs-context';
+import { useT } from '@/lib/i18n/context';
 import { filterMachinesByScope, useFactoryDateRange } from '@/lib/use-factory-date-range';
 import { formatDate } from '@/lib/utils';
 import type {
@@ -45,6 +46,7 @@ function ProfileForm({
   isSaving: boolean;
   error?: string;
 }) {
+  const { t } = useT();
   const [form, setForm] = useState<FormState>({
     machine_id: initial?.machine_id ?? machines[0]?.machine_id ?? '',
     name: initial?.name ?? '',
@@ -74,10 +76,10 @@ function ProfileForm({
     form.parameters.every((p) => p.key.trim() && p.value !== '');
 
   return (
-    <Sheet title={initial?.name ? 'Edit Profile' : 'New Configuration Profile'} onClose={onCancel}>
+    <Sheet title={initial?.name ? t('Edit the saved setting') : t('New saved setting')} onClose={onCancel}>
 
       <div className="mb-4 grid gap-4 sm:grid-cols-2">
-        <Field label="Machine">
+        <Field label={t('Machine')}>
           <Select
             value={form.machine_id}
             disabled={lockMachine}
@@ -90,44 +92,48 @@ function ProfileForm({
             ))}
           </Select>
         </Field>
-        <Field label="Name">
+        <Field label={t('Name')}>
           <Input
-            placeholder="e.g. Product A — High Speed"
+            placeholder={t('e.g. Product A — High Speed')}
             value={form.name}
             onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
           />
         </Field>
       </div>
 
-      <p className="mb-2 text-xs font-medium text-muted">Settings</p>
+      <p className="mb-2 text-xs font-medium text-muted">{t('Settings')}</p>
       <div className="mb-3 space-y-2">
         {form.parameters.map((param, idx) => (
           <div key={idx} className="grid grid-cols-[1fr_1fr_auto_2fr_auto] gap-2 items-end">
-            <Field label={idx === 0 ? 'Key' : undefined}>
+            <Field label={idx === 0 ? t('Setting name') : undefined}>
               <Input
-                placeholder="e.g. spindle_rpm"
+                placeholder={t('e.g. spindle_rpm')}
+                aria-label={t('Setting name')}
                 value={param.key}
                 onChange={(e) => updateParam(idx, 'key', e.target.value)}
               />
             </Field>
-            <Field label={idx === 0 ? 'Value' : undefined}>
+            <Field label={idx === 0 ? t('Value') : undefined}>
               <Input
-                placeholder="e.g. 1200"
+                placeholder={t('e.g. 1200')}
+                aria-label={t('Value')}
                 value={String(param.value)}
                 onChange={(e) => updateParam(idx, 'value', e.target.value)}
               />
             </Field>
-            <Field label={idx === 0 ? 'Unit' : undefined}>
+            <Field label={idx === 0 ? t('Unit') : undefined}>
               <Input
                 placeholder="rpm"
+                aria-label={t('Unit')}
                 className="w-20"
                 value={param.unit ?? ''}
                 onChange={(e) => updateParam(idx, 'unit', e.target.value)}
               />
             </Field>
-            <Field label={idx === 0 ? 'Description' : undefined}>
+            <Field label={idx === 0 ? t('Note') : undefined}>
               <Input
-                placeholder="optional"
+                placeholder={t('optional')}
+                aria-label={t('Note')}
                 value={param.description ?? ''}
                 onChange={(e) => updateParam(idx, 'description', e.target.value)}
               />
@@ -137,6 +143,7 @@ function ProfileForm({
                 variant="ghost"
                 size="sm"
                 className="text-red-500"
+                aria-label={t('Remove')}
                 onClick={() => removeParam(idx)}
                 disabled={form.parameters.length === 1}
               >
@@ -148,15 +155,15 @@ function ProfileForm({
       </div>
 
       <Button variant="ghost" size="sm" onClick={addParam} className="mb-4">
-        + Add a setting
+        {t('+ Add a setting')}
       </Button>
 
       <div className="flex items-center gap-2">
         <Button onClick={() => onSave(form)} disabled={isSaving || !canSave}>
-          {isSaving ? 'Saving…' : 'Save'}
+          {isSaving ? t('Saving…') : t('Save')}
         </Button>
         <Button variant="ghost" onClick={onCancel}>
-          Cancel
+          {t('Cancel')}
         </Button>
         {error && <p className="text-sm text-red-600">{error}</p>}
       </div>
@@ -176,6 +183,7 @@ export function MachineProfileManager({
   lastAppliedAt?: Record<string, string>;
 }) {
   const router = useRouter();
+  const { t, tn, locale } = useT();
   const { canWriteFactory } = useAuth();
   const { machineId, lineId } = useFactoryDateRange();
   const [newProfileMachineId, setNewProfileMachineId] = useState<string | null>(null);
@@ -238,20 +246,20 @@ export function MachineProfileManager({
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-lg font-semibold text-foreground">Saved settings</h2>
+        <h2 className="text-lg font-semibold text-foreground">{t('Saved settings')}</h2>
         <p className="mt-1 text-sm text-muted">
-          Ready-made settings for each machine. Workers pick one when their shift starts.
+          {t('Ready-made settings for each machine. Workers pick one when their shift starts.')}
         </p>
       </div>
 
       {machines.length === 0 ? (
         <Card>
-          <p className="py-6 text-center text-sm text-muted">No machines added yet.</p>
+          <p className="py-6 text-center text-sm text-muted">{t('No machines added yet.')}</p>
         </Card>
       ) : machinesSorted.length === 0 ? (
         <Card>
           <p className="py-6 text-center text-sm text-muted">
-            No machines match this line or machine.
+            {t('No machines match this line or machine.')}
           </p>
         </Card>
       ) : (
@@ -262,8 +270,8 @@ export function MachineProfileManager({
 
           const profileCountLabel =
             machineProfiles.length === 0
-              ? 'None yet'
-              : `${machineProfiles.length} saved`;
+              ? t('None yet')
+              : t('{count} saved', { count: machineProfiles.length });
 
           return (
             <Card key={machine.machine_id}>
@@ -284,7 +292,7 @@ export function MachineProfileManager({
                         setNewProfileMachineId(machine.machine_id);
                       }}
                     >
-                      + Add
+                      {t('+ Add')}
                     </Button>
                   ) : undefined
                 }
@@ -315,7 +323,7 @@ export function MachineProfileManager({
               )}
 
               {machineProfiles.length === 0 ? (
-                <p className="text-sm text-muted">No saved settings for this machine yet.</p>
+                <p className="text-sm text-muted">{t('No saved settings for this machine yet.')}</p>
               ) : (
                 <div className="space-y-4">
                   {machineProfiles.map((profile, profileIndex) => (
@@ -331,20 +339,19 @@ export function MachineProfileManager({
                         <div className="flex flex-wrap items-center gap-2">
                           {machineProfiles.length > 1 && (
                             <span className="text-xs font-medium text-muted">
-                              {profileIndex + 1} of {machineProfiles.length}
+                              {t('{n} of {total}', { n: profileIndex + 1, total: machineProfiles.length })}
                             </span>
                           )}
                           <span className="font-semibold text-sm">{profile.name}</span>
                           <Badge className="bg-blue-50 text-blue-700 text-xs">
-                            {profile.parameters.length} setting
-                            {profile.parameters.length !== 1 ? 's' : ''}
+                            {tn(profile.parameters.length, '{count} setting', '{count} settings')}
                           </Badge>
                           {lastAppliedAt[profile.profile_id] ? (
                             <span className="text-xs text-muted">
-                              Last used: {formatDate(lastAppliedAt[profile.profile_id])}
+                              {t('Last used: {date}', { date: formatDate(lastAppliedAt[profile.profile_id], locale) })}
                             </span>
                           ) : (
-                            <span className="text-xs text-muted">Not used yet</span>
+                            <span className="text-xs text-muted">{t('Not used yet')}</span>
                           )}
                         </div>
                         {canWriteFactory && (
@@ -357,7 +364,7 @@ export function MachineProfileManager({
                                 setEditingId(profile.profile_id);
                               }}
                             >
-                              Edit
+                              {t('Edit')}
                             </Button>
                             <Button
                               variant="ghost"
@@ -365,7 +372,7 @@ export function MachineProfileManager({
                               className="text-red-600"
                               onClick={() => setProfilePendingDelete(profile)}
                             >
-                              Delete
+                              {t('Delete')}
                             </Button>
                           </div>
                         )}
@@ -375,10 +382,10 @@ export function MachineProfileManager({
                         <Table className="border-0 bg-transparent">
                           <THead>
                             <TR>
-                              <TH>Setting</TH>
-                              <TH>Value</TH>
-                              <TH>Unit</TH>
-                              <TH>Note</TH>
+                              <TH>{t('Setting')}</TH>
+                              <TH>{t('Value')}</TH>
+                              <TH>{t('Unit')}</TH>
+                              <TH>{t('Note')}</TH>
                             </TR>
                           </THead>
                           <TBody>
@@ -404,13 +411,13 @@ export function MachineProfileManager({
 
       <Modal
         open={profilePendingDelete !== null}
-        title="Delete this saved setting?"
+        title={t('Delete this saved setting?')}
         description={
           profilePendingDelete
-            ? `Remove "${profilePendingDelete.name}" for ${
-                machineById[profilePendingDelete.machine_id]?.name ??
-                profilePendingDelete.machine_id
-              }? Workers will no longer be able to pick it. Settings already on the machine stay.`
+            ? t('Remove "{name}" for {machine}? Workers will no longer be able to pick it. Settings already on the machine stay.', {
+                name: profilePendingDelete.name,
+                machine: machineById[profilePendingDelete.machine_id]?.name ?? profilePendingDelete.machine_id,
+              })
             : undefined
         }
         onClose={() => {
@@ -424,7 +431,7 @@ export function MachineProfileManager({
             disabled={deleteMutation.isPending}
             onClick={() => setProfilePendingDelete(null)}
           >
-            Cancel
+            {t('Cancel')}
           </Button>
           <Button
             type="button"
@@ -434,7 +441,7 @@ export function MachineProfileManager({
               if (profilePendingDelete) deleteMutation.mutate(profilePendingDelete.profile_id);
             }}
           >
-            {deleteMutation.isPending ? 'Deleting…' : 'Delete'}
+            {deleteMutation.isPending ? t('Deleting…') : t('Delete')}
           </Button>
         </div>
         {deleteMutation.isError && (

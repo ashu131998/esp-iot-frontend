@@ -9,6 +9,9 @@
  *    the person's own factory once signed in (DASHBOARD_APP_HOST for a local run);
  *  - ims.floorbeat.in: FloorBeat IMS, the stock app (pallets, locations, stock), the person's own
  *    factory once signed in (IMS_APP_HOST for a local run);
+ *  - link.floorbeat.in: the small pages behind a WhatsApp message's button, for anybody who has the link, with no
+ *    sign-in (LINK_HOST for a local run). An address the FloorBeat app does not claim: on a phone that has the app
+ *    these still open as a web page (lib/link-pages);
  *  - app, ops, www, api and every stage- / dev- address: FloorBeat's own, never a factory.
  * The backend keeps the same reserved list (query-api/src/factory-host.js) for new factory IDs.
  */
@@ -22,7 +25,7 @@ export const RESERVED_SUBDOMAINS: ReadonlySet<string> = new Set([
   'sales', 'hello', 'billing', 'pay', 'payments', 'shop', 'store', 'partners',
   'cdn', 'static', 'assets', 'media', 'files', 'img', 'images', 'download', 'downloads',
   'mqtt', 'broker', 'emqx', 'ota', 'firmware', 'boards', 'grafana', 'metrics', 'monitor', 'monitoring',
-  'webhook', 'webhooks', 'hooks', 'push', 'alerts', 'ims', 'm', 'mobile',
+  'webhook', 'webhooks', 'hooks', 'push', 'alerts', 'ims', 'm', 'mobile', 'link', 'links',
   'dev', 'stage', 'staging', 'test', 'testing', 'sandbox', 'beta', 'preview', 'demo-app', 'localhost',
 ]);
 
@@ -160,4 +163,17 @@ export function isImsAppHost(hostname: string | null | undefined, suffix: string
   if (named && host === named) return true;
   const derived = imsAppHost(suffix);
   return derived !== null && host === derived;
+}
+
+/** The pages behind a WhatsApp message's button live at link.<suffix>: link.floorbeat.in, link.stage.floorbeat.in. */
+export const LINK_LABEL = 'link';
+
+/** Whether this address is theirs: link.<suffix>, or the address named in LINK_HOST (a local run: link.localhost). A port does not matter. */
+export function isLinkHost(hostname: string | null | undefined, suffix: string | null | undefined, explicit?: string | null): boolean {
+  if (!hostname) return false;
+  const host = bare(hostname);
+  const named = bare(explicit ?? '');
+  if (named && host === named) return true;
+  const s = (suffix ?? '').trim().toLowerCase();
+  return s !== '' && host === `${LINK_LABEL}${s.startsWith('.') ? s : `.${s}`}`;
 }

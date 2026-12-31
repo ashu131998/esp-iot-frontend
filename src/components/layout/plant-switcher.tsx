@@ -85,7 +85,8 @@ export function PlantSwitcher({
 
   const name = (
     <span className="block min-w-0 text-left">
-      <span className={cn('block truncate text-sm font-semibold leading-tight', s.name)}>{factoryName}</span>
+      {/* whole in the sidebar, on two lines when it takes them; the phone's bar has room for one */}
+      <span className={cn('text-sm font-semibold leading-tight', tone === 'dark' ? 'line-clamp-2' : 'block truncate', s.name)}>{factoryName}</span>
       {subtitle && <span className={cn('mt-0.5 block truncate text-xs leading-tight', s.sub)}>{subtitle}</span>}
     </span>
   );

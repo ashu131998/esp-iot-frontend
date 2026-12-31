@@ -8,7 +8,7 @@ import { cfAccessBlockMessage, cfAccessOk } from '@/lib/cf-access';
 import { PLAIN_LINKS_HEADER } from '@/lib/factory-links';
 import { STAFF_FACTORY_HEADER } from '@/lib/staff-factory';
 import {
-  dashboardAppHost, factoryFromHost, isAlertsAppHost, isDashboardAppHost, isFactorySubdomain, isImsAppHost, parseStaffHostRoles, staffHostForRole,
+  dashboardAppHost, factoryFromHost, isAlertsAppHost, isDashboardAppHost, isFactorySubdomain, isImsAppHost, isLinkHost, parseStaffHostRoles, staffHostForRole,
   staffRoleAllowedOnHost,
 } from '@/lib/hosts';
 import { factoryAddressTarget, imsAddressTarget } from '@/lib/one-app';
@@ -106,7 +106,28 @@ function isInternalWritePath(pathname: string): boolean {
   );
 }
 
+/**
+ * The pages behind a WhatsApp message's button (link.floorbeat.in/stop/<link>, /truck/<link> and its photo: lib/link-pages):
+ * served from the app's /link/… inside, with nobody signed in and no cookie set or read; they carry their own headers.
+ * Nothing else is at that address (the website instead), and they are at no other.
+ */
+function linkAddress(req: NextRequest): NextResponse | null {
+  const { pathname } = req.nextUrl;
+  if (isLinkHost(requestHost(req), process.env.FACTORY_HOST_SUFFIX, process.env.LINK_HOST)) {
+    const url = req.nextUrl.clone();
+    if (/^\/(stop\/[^/]+|truck\/[^/]+(\/photo)?)\/?$/.test(pathname)) {
+      url.pathname = `/link${pathname}`;
+      return NextResponse.rewrite(url);
+    }
+    const website = process.env.MARKETING_URL?.trim();
+    return website ? NextResponse.redirect(website) : new NextResponse('Not found', { status: 404 });
+  }
+  return /^\/link(\/|$)/.test(pathname) ? new NextResponse('Not found', { status: 404 }) : null;
+}
+
 export async function middleware(req: NextRequest) {
+  const linked = linkAddress(req);
+  if (linked) return linked;
   const { pathname } = req.nextUrl;
   // The factory whose own address this is (<factory>.floorbeat.in), if any.
   const hostFactory = factoryFromHost(requestHost(req), process.env.FACTORY_HOST_SUFFIX);

@@ -6,6 +6,7 @@ import { UptimeTimeSeriesChart, type SegmentDetail, type UptimeSegmentPoint } fr
 import { AppLink } from '@/components/ui/app-link';
 import { MachineStatusBadge } from '@/components/ui/badge';
 import { Card, CardHeader } from '@/components/ui/card';
+import { reasonWords } from '@/lib/alerts-app/view';
 import { api } from '@/lib/api';
 import { UPTIME_TIMELINE_HOURS } from '@/lib/date-range';
 import { formatDateTime } from '@/lib/format';
@@ -54,7 +55,7 @@ function buildSegmentDetails(
       return since < segTo && until > segFrom;
     });
     if (report?.reason_label) {
-      details.push({ label: t('Reason'), value: report.reason_label });
+      details.push({ label: t('Reason'), value: reasonWords(report.reason_label, t) });
       if (report.reported_by_name) {
         details.push({
           label: t('Told by'),

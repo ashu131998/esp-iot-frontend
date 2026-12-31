@@ -47,6 +47,7 @@ describe('formatAlertVia', () => {
     (v) => expect(formatAlertVia(v)).toBe('mobile app'),
   );
   it('maps "dashboard" → "dashboard"', () => expect(formatAlertVia('dashboard')).toBe('dashboard'));
+  it('a reason given on the page behind a WhatsApp message', () => expect(formatAlertVia('whatsapp_link')).toBe('WhatsApp'));
   it('passes through unknown values', () => expect(formatAlertVia('sms')).toBe('sms'));
 });
 

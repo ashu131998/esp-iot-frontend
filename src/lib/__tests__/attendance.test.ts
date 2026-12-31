@@ -11,7 +11,7 @@ import {
   LABEL_MAX, NEW_WORD, NO_ANSWER_MS, NO_FILTER, PROFILE_OPTIONS, REQUEST_POLL_MS, STATUS_ORDER, STATUS_TONE, TODAY_REFRESH_MS,
   attendanceKeys, canCancel, canRegisterFinger, choiceForMonth, clockHours, countStatuses, dayKeyAt, defaultDayIn, departmentsOf, rolesOf,
   detailsBody, detailsFormOf, detailsValid, factoryMoment, filterOn, filterWorkers, fingerCounts, fingerNumber, fingersBeingRemoved, firstStatus, presenceWindow, remindMinutes,
-  hasPenalties, hasSimulatedTerminal, hoursText, isActive, isMonthKey, machineMessageNote, machineName, machinePhoneNotes, monthCsvHeaders, monthCsvName, monthCsvRows, monthKeyAt, monthName, monthOfChoice, newWorkerBody,
+  hasPenalties, hasSimulatedTerminal, hoursText, isActive, isMonthKey, machineMessageNote, machineName, monthCsvHeaders, monthCsvName, monthCsvRows, monthKeyAt, monthName, monthOfChoice, newWorkerBody,
   notComeTone, onAnotherDay, penaltyText, phoneNote, phoneNotes, refusalOf, registrationPhase, reminderOn, reminderReach, reminderWaits, retryAttendance,
   shiftBySun, shiftMark, shiftMonth, shiftsInUse, shiftsToday, HALF_HOURS, definedTimesList, shiftTimes, splitTimes, timesProblem, timesText, statusCountTone, subscriptionEnded, todayHeadline, totalHoursText,
   validFilter, wordChoices, wordPicked, workerEditBody, type MonthSheet, type PunchReminder, type ShiftToday, type TeamWorker, type Terminal,
@@ -452,22 +452,11 @@ describe('a worker\'s machine, of the list every client has (the owner, 2026-12-
     expect(machineName({ machine_kind: 'gangsaw' }, undefined)).toBeNull();
   });
 
-  it('what the form says of the message: during their shift; at any hour with no shift; or that there is no number for it', () => {
+  it('the form says where a machine\'s WhatsApp alerts are given out (its own page), once one is chosen and where any go out', () => {
     const form = { role: 'Helper', department: '', shift_id: 'B', machine_kind: 'cutter' };
-    expect(machineMessageNote(form, '98765 43210', true)).toBe('shift');
-    expect(machineMessageNote({ ...form, shift_id: '' }, '98765 43210', true)).toBe('always');
-    expect(machineMessageNote(form, '  ', true)).toBe('no_number');
-    // no machine chosen, or nothing is sent from this server: nothing is promised
-    for (const none of ['', undefined]) expect(machineMessageNote({ ...form, machine_kind: none }, '98765 43210', true)).toBeNull();
-    for (const off of [false, undefined]) expect(machineMessageNote(form, '98765 43210', off)).toBeNull();
-  });
-
-  it('whose rows say something of their number: those with a machine whose number WhatsApp cannot dial, and only where messages go', () => {
-    const w = (worker_id: string, over: Partial<TeamWorker>) => ({ worker_id, status: 'active', machine_kind: 'cutter', number_ok: false, ...over }) as TeamWorker;
-    const workers = [w('none', {}), w('fine', { number_ok: true }), w('no machine', { machine_kind: null }), w('left', { status: 'left' }), w('old server', { number_ok: undefined }), w('unset', { machine_kind: undefined })];
-    expect([...machinePhoneNotes({ workers, machine_messages: true })]).toEqual(['none']);
-    expect([...machinePhoneNotes({ workers, machine_messages: false })]).toEqual([]);
-    expect([...machinePhoneNotes({ workers })]).toEqual([]);
+    expect(machineMessageNote(form, true)).toBe(true);
+    for (const none of ['', undefined]) expect(machineMessageNote({ ...form, machine_kind: none }, true)).toBe(false);
+    for (const off of [false, undefined]) expect(machineMessageNote(form, off)).toBe(false);
   });
 });
 

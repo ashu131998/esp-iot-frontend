@@ -8,6 +8,7 @@ import { StatCard, MachineStatusBadge } from '@/components/ui/badge';
 import { Card, CardHeader } from '@/components/ui/card';
 import { MiniTimeline } from '@/components/ui/mini-timeline';
 import { MachineAvailabilityTrends } from '@/components/factory/machine-availability-trends';
+import { reasonWords } from '@/lib/alerts-app/view';
 import { api } from '@/lib/api';
 import { resolveDateRange } from '@/lib/date-range';
 import { noEnergy, noProduction } from '@/lib/display';
@@ -216,7 +217,7 @@ export function MachineStatusClient({
                     {streamNarrative.state === 'down' && openReport && (
                       <p className="mt-1 text-muted">
                         {openReport.reason_label
-                          ? t('Reported reason: {reason}', { reason: openReport.reason_label }) +
+                          ? t('Reported reason: {reason}', { reason: reasonWords(openReport.reason_label, t) }) +
                             (openReport.reported_by_name
                               ? ` (${t('{name} via {via}', { name: openReport.reported_by_name, via: t(formatAlertVia(openReport.reported_via)) })})`
                               : '')
@@ -226,7 +227,7 @@ export function MachineStatusClient({
                     {streamNarrative.isRunning && latestReport?.resolved_at && latestReport.reason_label && (
                       <p className="mt-1 text-muted">
                         {t('Last stoppage: {reason}{by}, resolved at {time}.', {
-                          reason: latestReport.reason_label,
+                          reason: reasonWords(latestReport.reason_label, t),
                           by: latestReport.reported_by_name ? ` (${t('reported by {name}', { name: latestReport.reported_by_name })})` : '',
                           time: formatTime(latestReport.resolved_at, locale),
                         })}

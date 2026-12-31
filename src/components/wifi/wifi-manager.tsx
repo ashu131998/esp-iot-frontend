@@ -16,10 +16,11 @@ import { api } from '@/lib/api';
 import type { Tone } from '@/lib/board-status';
 import { boardName } from '@/lib/board-wifi';
 import { useT } from '@/lib/i18n/context';
+import type { Translate } from '@/lib/i18n/translate';
 import { formatDate } from '@/lib/utils';
 import {
   MAX_NETWORKS, boardsOn, editableNetworks, listChanged, listProblem, listStatus, networkProblem, onlineSummary, readiness,
-  rescueCoverage, signal, type NamedNetwork, type RescueBox, type WifiBoard, type WifiNetwork, type WifiPage,
+  rescueCoverage, type NamedNetwork, type RescueBox, type WifiBoard, type WifiNetwork, type WifiPage,
 } from '@/lib/wifi';
 
 const dotTone = (t: Tone): DotTone => (t === 'neutral' ? 'idle' : t);
@@ -34,14 +35,23 @@ function ToneText({ label, tone, title }: { label: string; tone: Tone; title?: s
 }
 
 /** A secret shown as dots until asked for. */
+/** What is wrong with a network or the list (lib/wifi.ts names it in English), in the person's language. */
+export function problemText(t: Translate, problem: string): string {
+  const twice = /^(.+) is already in the list$/.exec(problem);
+  if (twice) return t('{network} is already in the list', { network: twice[1] });
+  const most = /^At most (\d+) networks$/.exec(problem);
+  return most ? t('At most {count} networks', { count: Number(most[1]) }) : t(problem);
+}
+
 function Secret({ value, label }: { value: string; label: string }) {
+  const { t } = useT();
   const [show, setShow] = useState(false);
   return (
     <span className="inline-flex items-center gap-1 font-mono text-sm">
       {show ? value : '••••••••'}
       <button
         type="button"
-        aria-label={show ? `Hide ${label}` : `Show ${label}`}
+        aria-label={show ? t('Hide {what}', { what: label }) : t('Show {what}', { what: label })}
         className="rounded p-1 text-muted hover:text-foreground"
         onClick={() => setShow(!show)}
       >
@@ -142,7 +152,7 @@ function BoardRow({ board: b, onOpen }: { board: WifiBoard; onOpen: () => void }
           <span className="block truncate text-xs text-muted">
             {b.online && b.ssid
               ? `${b.ssid} · ${signalText(t, b.rssi)}`
-              : b.ssid ? t('Offline · last on {network}', { network: b.ssid }) : t('Offline')}
+              : b.online ? t('Online') : b.ssid ? t('Offline · last on {network}', { network: b.ssid }) : t('Offline')}
           </span>
         </span>
         {b.list === 'waiting' && <Badge className="bg-amber-50 text-amber-800">{t('Getting the new list')}</Badge>}
@@ -237,7 +247,7 @@ function SavedNetworks({ factoryId, page }: { factoryId: string; page: WifiPage 
             {save.isPending ? t('Sending…') : t('Save and send to boards')}
           </Button>
           <Button variant="ghost" onClick={() => setDraft(null)} disabled={save.isPending}>{t('Undo changes')}</Button>
-          {problem && <p className="text-sm text-red-600">{problem}</p>}
+          {problem && <p className="text-sm text-red-600">{problemText(t, problem)}</p>}
           {save.isError && <p className="text-sm text-red-600">{(save.error as Error).message}</p>}
         </div>
       )}
@@ -260,37 +270,33 @@ function RescueCard({ page }: { page: WifiPage }) {
       <details>
       <summary className="cursor-pointer text-base font-semibold tracking-tight">{t('Rescue boxes ({count})', { count: boxes.length })}</summary>
       <p className="mb-4 mt-2 text-sm text-muted">
-        If the router is changed before the list above has the new network, boards cannot connect. A rescue box hands them
-        the latest list, and they move to the new network by themselves. They keep everything they measure meanwhile.
+        {t('If the router is changed before the list above has the new network, boards cannot connect. A rescue box hands them the latest list, and they move to the new network by themselves. They keep everything they measure meanwhile.')}
       </p>
       {boxes.length === 0 ? (
-        <SummaryCard tone="idle" icon={<LifeBuoy className="h-5 w-5" />} title="No rescue box in this factory yet"
-          subtitle="Ask FloorBeat for one: a small box that keeps your boards reachable if the WiFi changes unexpectedly." />
+        <SummaryCard tone="idle" icon={<LifeBuoy className="h-5 w-5" />} title={t('No rescue box in this factory yet')}
+          subtitle={t('Ask FloorBeat for one: a small box that keeps your boards reachable if the WiFi changes unexpectedly.')} />
       ) : (
         <>
           {coverage.looked > 0 && (
             <p className={`mb-4 text-sm ${coverage.uncovered.length ? 'text-amber-700' : 'text-emerald-700'}`}>
               {coverage.uncovered.length
-                ? `${coverage.covered} of ${coverage.looked} boards hear a rescue box. Not in range: ${coverage.uncovered.join(', ')}. Move a box closer to them, or add one.`
-                : `All ${coverage.looked} boards hear a rescue box.`}
+                ? t('{covered} of {count} boards hear a rescue box. Not in range: {names}. Move a box closer to them, or add one.', { covered: coverage.covered, count: coverage.looked, names: coverage.uncovered.join(', ') })
+                : t('All {count} boards hear a rescue box.', { count: coverage.looked })}
             </p>
           )}
           <BoxesTable boxes={boxes} boards={page.boards} />
           {page.rescue && (
             <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg bg-slate-50 px-3 py-3 text-sm">
-              <span>Box WiFi names start with <span className="font-mono">{page.rescue.ssid_prefix}</span></span>
-              <span className="inline-flex items-center gap-2">Password <Secret value={page.rescue.password} label="password" /></span>
+              <span>{t('Box WiFi names start with')} <span className="font-mono">{page.rescue.ssid_prefix}</span></span>
+              <span className="inline-flex items-center gap-2">{t('Password')} <Secret value={page.rescue.password} label={t('Password')} /></span>
             </div>
           )}
-          <h4 className="mt-5 text-sm font-semibold">If boards lost their WiFi (the router was changed first)</h4>
+          <h4 className="mt-5 text-sm font-semibold">{t('If boards lost their WiFi (the router was changed first)')}</h4>
           <ol className="mt-2 list-decimal space-y-2 pl-5 text-sm">
-            <li>Add the new network under <strong>Networks</strong> above and press <strong>Save and send to boards</strong>.</li>
-            <li>
-              Go near a rescue box with your phone and join its WiFi (the name and password are above). Its page opens by
-              itself; if not, open <span className="font-mono">192.168.4.1</span>.
-            </li>
-            <li>Enter the box&apos;s PIN and the new WiFi&apos;s name and password. The box joins it and gets the new list.</li>
-            <li>Within about 5 minutes, every board near the box takes the list and joins the new network.</li>
+            <li>{t('Add the new network under Saved networks above and press Save and send to boards.')}</li>
+            <li>{t('Go near a rescue box with your phone and join its WiFi (the name and password are above). Its page opens by itself; if not, open 192.168.4.1.')}</li>
+            <li>{t('Enter the box\'s PIN and the new WiFi\'s name and password. The box joins it and gets the new list.')}</li>
+            <li>{t('Within about 5 minutes, every board near the box takes the list and joins the new network.')}</li>
           </ol>
         </>
       )}
@@ -300,41 +306,41 @@ function RescueCard({ page }: { page: WifiPage }) {
 }
 
 function BoxesTable({ boxes, boards }: { boxes: RescueBox[]; boards: WifiBoard[] }) {
+  const { t, tn, locale } = useT();
   return (
     <Table>
       <THead>
         <TR>
-          <TH>Box</TH>
-          <TH className={PHONE_HIDDEN}>Status</TH>
-          <TH className={PHONE_HIDDEN}>Network</TH>
-          <TH>WiFi list</TH>
-          <TH className={PHONE_HIDDEN}>Nearest box for</TH>
+          <TH>{t('Box')}</TH>
+          <TH className={PHONE_HIDDEN}>{t('Status')}</TH>
+          <TH className={PHONE_HIDDEN}>{t('Network')}</TH>
+          <TH>{t('WiFi list')}</TH>
+          <TH className={PHONE_HIDDEN}>{t('Nearest box for')}</TH>
           <TH>PIN</TH>
         </TR>
       </THead>
       <TBody>
         {boxes.map((x) => {
           const st = listStatus(x.list, x.online);
-          const sig = signal(x.online ? x.rssi : null);
           const inRange = boards.filter((b) => b.rescue?.box_id === x.box_id).length;
           return (
             <TR key={x.box_id}>
               <TD className="font-mono text-xs">{x.box_id}</TD>
               <TD className={PHONE_HIDDEN}>
                 <Badge className={x.online ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}>
-                  <span title={x.last_beat_at ? `Last heard ${formatDate(x.last_beat_at)}` : undefined}>
-                    {x.online ? 'Online' : 'Offline'}
+                  <span title={x.last_beat_at ? t('Last heard {date}', { date: formatDate(x.last_beat_at, locale) }) : undefined}>
+                    {x.online ? t('Online') : t('Offline')}
                   </span>
                 </Badge>
               </TD>
               <TD className={`text-sm ${PHONE_HIDDEN}`}>
                 {x.ssid ?? '—'}
-                {x.ssid && x.online && sig.label !== '—' && <span className="text-muted"> · {sig.label}</span>}
-                {x.ssid && !x.online && <span className="text-muted"> (last)</span>}
+                {x.ssid && x.online && x.rssi !== null && x.rssi < 0 && <span className="text-muted"> · {signalText(t, x.rssi)}</span>}
+                {x.ssid && !x.online && <span className="text-muted"> {t('(last)')}</span>}
               </TD>
-              <TD><ToneText label={st.label} tone={st.tone} /></TD>
+              <TD><ToneText label={t(st.label)} tone={st.tone} /></TD>
               <TD className={`text-sm ${PHONE_HIDDEN}`}>
-                {inRange} board{inRange === 1 ? '' : 's'}{x.on_it ? ` · ${x.on_it} on it now` : ''}
+                {tn(inRange, '{count} board', '{count} boards')}{x.on_it ? ` · ${t('{count} on it now', { count: x.on_it })}` : ''}
               </TD>
               <TD>{x.pin ? <Secret value={x.pin} label="PIN" /> : <span className="text-muted">—</span>}</TD>
             </TR>
@@ -425,7 +431,7 @@ function AddNetwork({
         <p className="text-xs text-muted">
           {t('A 2.4 GHz network. Names and passwords are case-sensitive: copy them exactly. Nothing is sent until you press Save and send to boards.')}
         </p>
-        {tried && problem && <p className="text-sm text-red-600">{problem}</p>}
+        {tried && problem && <p className="text-sm text-red-600">{problemText(t, problem)}</p>}
         <div className="flex gap-2">
           <Button onClick={() => (problem ? setTried(true) : onAdd(net))}>{t('Add to the list')}</Button>
           <Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button>

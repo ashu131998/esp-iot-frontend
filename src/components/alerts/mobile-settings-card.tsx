@@ -232,6 +232,7 @@ export function MobileSettingsCard({ factoryId }: { factoryId: string }) {
           </div>
           <Input
             type="number"
+            aria-label={t('Reminder before shift')}
             min={5}
             max={120}
             className="w-20 text-center tabular-nums"
@@ -381,6 +382,7 @@ function WaitRow({
       </div>
       <Input
         type="number"
+        aria-label={label}
         min={0}
         max={240}
         inputMode="numeric"

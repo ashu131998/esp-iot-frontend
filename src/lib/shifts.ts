@@ -27,6 +27,17 @@ export const DEFAULT_SHIFTS: Shift[] = [
   },
 ];
 
+/** A factory's own shifts; the usual two where it has set none. */
+export function shiftsOf(shifts: Shift[] | null | undefined): Shift[] {
+  return shifts?.length ? shifts : DEFAULT_SHIFTS;
+}
+
+/** When a shift starts and ends, as time fields take them: "08:00" and "20:00". */
+export function shiftClock(shift: Pick<Shift, 'start_hour' | 'end_hour'>): { start: string; end: string } {
+  const at = (hour: number) => `${String(hour % 24).padStart(2, '0')}:00`;
+  return { start: at(shift.start_hour), end: at(shift.end_hour) };
+}
+
 export interface ShiftWindow {
   shift: Shift;
   from: Date;

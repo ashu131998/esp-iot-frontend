@@ -44,7 +44,7 @@ export function FactoryShellFallback({
           <p className="min-w-0 flex-1 truncate text-sm font-semibold">{config.name}</p>
         </div>
         <div className="hidden lg:block">
-          <PageHeader title={config.name} description="Loading factory data…" />
+          <PageHeader title={config.name} description={'\u00a0'} />
         </div>
         <div className="flex-1">
           <FactoryPageSkeleton />

@@ -198,13 +198,13 @@ const LINE = 'px-4 py-3.5 lg:flex lg:items-center lg:gap-4';
 
 /** How much there is to put right, in one sentence. */
 function Headline({ fix }: { fix: ToFix }) {
-  const { t, tn } = useT();
+  const { t, tn, locale } = useT();
   return (
     <SummaryCard
       tone="warn"
       badge={fix.total}
       title={tn(fix.total, '{count} thing to fix', '{count} things to fix')}
-      subtitle={t('Since {date}. Wages are worked out from these days: complete each one.', { date: formatFullDate(dayKeyToDate(fix.from_day)) })}
+      subtitle={t('Since {date}. Wages are worked out from these days: complete each one.', { date: formatFullDate(dayKeyToDate(fix.from_day), locale) })}
     />
   );
 }

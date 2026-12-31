@@ -11,6 +11,7 @@ import { Card, CardHeader } from '@/components/ui/card';
 import { Field, Input, Select, Textarea } from '@/components/ui/input';
 import { TBody, TD, THead, TH, TR, Table } from '@/components/ui/table';
 import { api } from '@/lib/api';
+import { useT } from '@/lib/i18n/context';
 import type {
   CreateConfigurationInput,
   Machine,
@@ -29,6 +30,7 @@ function ApplyProfileSection({
   profiles: MachineConfigProfile[];
 }) {
   const router = useRouter();
+  const { t, tn } = useT();
   const [selectedProfileId, setSelectedProfileId] = useState(profiles[0]?.profile_id ?? '');
 
   const applyMutation = useMutation({
@@ -42,7 +44,7 @@ function ApplyProfileSection({
 
   return (
     <div className="mb-4 flex flex-wrap items-end gap-3 rounded-lg border bg-blue-50 px-4 py-3">
-      <Field label="Saved setting">
+      <Field label={t('Saved setting')}>
         <Select
           value={selectedProfileId}
           onChange={(e) => setSelectedProfileId(e.target.value)}
@@ -58,7 +60,7 @@ function ApplyProfileSection({
 
       {selected && (
         <p className="pb-1 text-xs text-muted">
-          {selected.parameters.length} setting{selected.parameters.length !== 1 ? 's' : ''}
+          {tn(selected.parameters.length, '{count} setting', '{count} settings')}
         </p>
       )}
 
@@ -68,12 +70,12 @@ function ApplyProfileSection({
           onClick={() => applyMutation.mutate()}
           disabled={applyMutation.isPending || !selectedProfileId}
         >
-          {applyMutation.isPending ? 'Saving…' : 'Use this'}
+          {applyMutation.isPending ? t('Saving…') : t('Use this')}
         </Button>
       </div>
 
       {applyMutation.isSuccess && (
-        <p className="pb-1 text-xs text-green-700">Setting in use.</p>
+        <p className="pb-1 text-xs text-green-700">{t('Setting in use.')}</p>
       )}
       {applyMutation.isError && (
         <p className="pb-1 text-xs text-red-600">{applyMutation.error?.message}</p>
@@ -94,6 +96,7 @@ export function LineMachineConfig({
   profiles?: MachineConfigProfile[];
 }) {
   const router = useRouter();
+  const { t, tn, locale } = useT();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<CreateConfigurationInput>({
     machine_id: machines[0]?.machine_id ?? '',
@@ -141,21 +144,21 @@ export function LineMachineConfig({
   return (
     <Card>
       <CardHeader
-        title="Machine settings"
-        description="Settings for each machine on this line. Workers pick a saved setting when their shift starts."
+        title={t('Machine settings')}
+        description={t('Settings for each machine on this line. Workers pick a saved setting when their shift starts.')}
         action={
           !open ? (
             <Button size="sm" onClick={() => setOpen(true)}>
-              + Add a setting
+              {t('+ Add a setting')}
             </Button>
           ) : undefined
         }
       />
 
       {open && (
-        <Sheet title="Add a setting" onClose={() => setOpen(false)}>
+        <Sheet title={t('Add a setting')} onClose={() => setOpen(false)}>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Machine">
+            <Field label={t('Machine')}>
               <Select
                 value={form.machine_id}
                 onChange={(e) => setForm((f) => ({ ...f, machine_id: e.target.value }))}
@@ -168,15 +171,15 @@ export function LineMachineConfig({
               </Select>
             </Field>
 
-            <Field label="Setting name">
+            <Field label={t('Setting name')}>
               <Input
-                placeholder="e.g. speed_rpm, feed_rate"
+                placeholder={t('e.g. speed_rpm, feed_rate')}
                 value={form.key}
                 onChange={(e) => setForm((f) => ({ ...f, key: e.target.value }))}
               />
             </Field>
 
-            <Field label="Value">
+            <Field label={t('Value')}>
               <Input
                 value={String(form.value)}
                 onChange={(e) => {
@@ -190,19 +193,19 @@ export function LineMachineConfig({
               />
             </Field>
 
-            <Field label="Unit">
+            <Field label={t('Unit')}>
               <Input
-                placeholder="e.g. rpm, mm/s, bar"
+                placeholder={t('e.g. rpm, mm/s, bar')}
                 value={form.unit}
                 onChange={(e) => setForm((f) => ({ ...f, unit: e.target.value }))}
               />
             </Field>
 
             <div className="sm:col-span-2">
-              <Field label="Note">
+              <Field label={t('Note')}>
                 <Textarea
                   rows={2}
-                  placeholder="Optional notes for this setting"
+                  placeholder={t('Optional notes for this setting')}
                   value={form.description}
                   onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
                 />
@@ -215,10 +218,10 @@ export function LineMachineConfig({
               onClick={() => mutation.mutate()}
               disabled={mutation.isPending || !canSave}
             >
-              {mutation.isPending ? 'Saving…' : 'Save'}
+              {mutation.isPending ? t('Saving…') : t('Save')}
             </Button>
             <Button variant="ghost" onClick={() => setOpen(false)}>
-              Cancel
+              {t('Cancel')}
             </Button>
             {mutation.isError && (
               <p className="text-sm text-red-600">{mutation.error.message}</p>
@@ -228,7 +231,7 @@ export function LineMachineConfig({
       )}
 
       {machines.length === 0 ? (
-        <p className="py-4 text-center text-sm text-muted">No machines on this line.</p>
+        <p className="py-4 text-center text-sm text-muted">{t('No machines on this line.')}</p>
       ) : (
         <div className="space-y-6">
           {machines.map((machine) => {
@@ -240,7 +243,7 @@ export function LineMachineConfig({
                 <h4 className="mb-3 flex flex-wrap items-center gap-2 text-sm font-semibold">
                   {machine.name}
                   <Badge className="bg-slate-100 font-normal text-slate-700">
-                    {machineProfiles.length === 0 ? 'None saved yet' : `${machineProfiles.length} saved`}
+                    {machineProfiles.length === 0 ? t('None saved yet') : t('{count} saved', { count: machineProfiles.length })}
                   </Badge>
                 </h4>
 
@@ -251,17 +254,17 @@ export function LineMachineConfig({
                 />
 
                 {configs.length === 0 ? (
-                  <p className="text-xs text-muted">No settings in use on this machine yet.</p>
+                  <p className="text-xs text-muted">{t('No settings in use on this machine yet.')}</p>
                 ) : (
                   <Table className="border-0">
                     <THead>
                       <TR>
-                        <TH>Setting</TH>
-                        <TH>Value</TH>
-                        <TH>Unit</TH>
-                        <TH>From</TH>
-                        <TH>Note</TH>
-                        <TH>Changed</TH>
+                        <TH>{t('Setting')}</TH>
+                        <TH>{t('Value')}</TH>
+                        <TH>{t('Unit')}</TH>
+                        <TH>{t('From')}</TH>
+                        <TH>{t('Note')}</TH>
+                        <TH>{t('Changed')}</TH>
                       </TR>
                     </THead>
                     <TBody>
@@ -277,12 +280,12 @@ export function LineMachineConfig({
                               </Badge>
                             ) : (
                               <Badge className="bg-slate-100 text-slate-600 text-xs">
-                                {c.source === 'manual' ? 'Typed in' : c.source}
+                                {c.source === 'manual' ? t('Typed in') : c.source}
                               </Badge>
                             )}
                           </TD>
                           <TD className="text-muted">{c.description || '—'}</TD>
-                          <TD>{formatDate(c.updated_at)}</TD>
+                          <TD>{formatDate(c.updated_at, locale)}</TD>
                         </TR>
                       ))}
                     </TBody>

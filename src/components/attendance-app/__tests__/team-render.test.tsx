@@ -18,6 +18,7 @@ import {
   type PunchReminder, type ShiftToday, type Stay, type TeamShift, type TeamWorker, type Terminal, type ToFix, type TodayRow, type TodayStatus,
   type WorkerDays, type WorkerFilter,
 } from '@/lib/attendance';
+import { dayKeyToDate, formatFullDate } from '@/lib/format';
 import { LocaleProvider } from '@/lib/i18n/context';
 import { gu } from '@/lib/i18n/messages/gu';
 import { hi } from '@/lib/i18n/messages/hi';
@@ -2376,6 +2377,12 @@ describe('To fix', () => {
     expect(html).toContain('A finger no worker owned then (place 21 on the terminal).');
     expect(html).toContain('Time not certain');
     expect(html).toContain('Finger 2 is no longer on the terminal (since 15 Dec 2026).');
+  });
+
+  it('since when, in the person\'s language', () => {
+    const since = formatFullDate(dayKeyToDate(fix().from_day), 'hi');
+    expect(since).not.toBe(formatFullDate(dayKeyToDate(fix().from_day)));
+    expect(screen(fix(), hi)).toContain(since);
   });
 
   it('an admin has an action for each; anyone else reads the same lists without them', () => {

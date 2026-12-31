@@ -54,7 +54,7 @@ export function durationWords(minutes: number, t: Translator['t']): string {
 }
 
 /** A stop's reason in the person's language when it is one of our own; one somebody wrote for their machine, as written. */
-export function reasonWords(label: string, t: Translator['t']): string {
+export function reasonWords(label: string, t: (key: string) => string): string {
   switch (label) {
     case 'Yarn breakage': return t('Yarn breakage');
     case 'Mechanical fault': return t('Mechanical fault');

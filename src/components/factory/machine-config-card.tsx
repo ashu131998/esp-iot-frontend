@@ -262,7 +262,7 @@ export function MachineConfigCard({
                       </Badge>
                     ) : (
                       <Badge className="bg-slate-100 text-slate-600 text-xs">
-                        {c.source}
+                        {c.source === 'manual' ? t('Typed in') : c.source}
                       </Badge>
                     )}
                   </TD>

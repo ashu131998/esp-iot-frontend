@@ -130,7 +130,7 @@ export function AlertDetail({ id }: { id: string }) {
             {(alert.machine_name || alert.factory_name) && (
               <p className="mt-1 text-sm text-muted">{[alert.machine_name, alert.factory_name].filter(Boolean).join(' · ')}</p>
             )}
-            <p className="mt-0.5 text-sm text-muted">{formatFullDateTime(alert.created_at, 'en')}</p>
+            <p className="mt-0.5 text-sm text-muted">{formatFullDateTime(alert.created_at, tr.locale)}</p>
             <p className="mt-4 whitespace-pre-wrap text-[15px] leading-relaxed text-foreground">{words.body ?? alert.message}</p>
           </article>
 

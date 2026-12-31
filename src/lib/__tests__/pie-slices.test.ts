@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { SLICE_COLORS, sliceShares } from '@/components/charts/donut-chart';
+import { hi } from '@/lib/i18n/messages/hi';
+import { makeTranslator } from '@/lib/i18n/translate';
 import { lineEnergySlices, machineEnergySlices, reasonSlices, runShareSlices, timeSplitSlices } from '@/lib/pie-slices';
 
 const t = (key: string, vars?: Record<string, string | number>) => Object.entries(vars ?? {}).reduce((s, [k, v]) => s.replace(`{${k}}`, String(v)), key);
@@ -55,6 +57,12 @@ describe('the pies', () => {
     ]);
     expect(slices.at(-1)?.color).toBe(SLICE_COLORS.idle);
     expect(reasonSlices([], t)).toEqual([]);
+  });
+
+  it('stops by reason: our own reasons in the person\'s language, somebody\'s own as it was written', () => {
+    const { t: hindi } = makeTranslator(hi, 'hi');
+    const slices = reasonSlices([{ label: 'Block change', stops: 3 }, { label: 'Crane busy', stops: 2 }, { label: null, stops: 1 }], hindi);
+    expect(slices.map((s) => s.label)).toEqual([hi['Block change'], 'Crane busy', hi['No reason given']]);
   });
 
   it('shares add up to 100 and are 0 when nothing was measured', () => {

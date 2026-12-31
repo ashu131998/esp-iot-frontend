@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ALERTS_QUERY_KEY, PLANTS_QUERY_KEY, alertQueryKey } from '@/lib/alerts-app/model';
 import { RING_RULES_QUERY_KEY } from '@/lib/alerts-app/ring-rules';
 import type { MyAlert, MyAlertsPage } from '@/lib/alerts-app/types';
+import { formatFullDateTime } from '@/lib/format';
 import { LocaleProvider } from '@/lib/i18n/context';
 import { hi } from '@/lib/i18n/messages/hi';
 
@@ -240,6 +241,9 @@ describe('the inbox', () => {
     expect(detail).toContain('>धागा टूटना<');   // the reason, translated
     expect(detail).toContain(`>${hi.Submit}</button>`);
     expect(detail).not.toContain('Why is it down?');
+    // when it was, too
+    expect(detail).toContain(`>${formatFullDateTime(now, 'hi')}</p>`);
+    expect(formatFullDateTime(now, 'hi')).not.toBe(formatFullDateTime(now, 'en'));
   });
 });
 

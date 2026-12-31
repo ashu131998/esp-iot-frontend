@@ -68,7 +68,7 @@ export function MonthCalendar({
   /** The last day that may be picked (an ended subscription), when before today. */
   maxDate?: Date | null;
 }) {
-  const { locale } = useT();
+  const { t, locale } = useT();
   const today = useMemo(() => (maxDate && maxDate < new Date() ? maxDate : new Date()), [maxDate]);
   const cells = useMemo(() => buildGrid(month), [month]);
   const months = useMemo(() => monthNames(locale), [locale]);
@@ -79,11 +79,12 @@ export function MonthCalendar({
 
   const currentYear = today.getFullYear();
   const minYear = minDate ? minDate.getFullYear() : currentYear - 5;
+  // "To" opens on the month after this one: in December that is next year's, which has to be on the list to show
   const years: number[] = [];
-  for (let y = minYear; y <= currentYear; y++) years.push(y);
+  for (let y = Math.min(minYear, month.getFullYear()); y <= Math.max(currentYear, month.getFullYear()); y++) years.push(y);
 
   const canGoBack    = !(month.getFullYear() === minYear && month.getMonth() === 0);
-  const canGoForward = !(month.getFullYear() === currentYear && month.getMonth() === today.getMonth());
+  const canGoForward = isBefore(month, startOfMonth(today));   // nothing to pick after this month
 
   return (
     <div className="w-[260px] select-none">
@@ -92,6 +93,7 @@ export function MonthCalendar({
       <div className="flex items-center justify-between mb-3">
         <button
           type="button"
+          aria-label={t('Previous month')}
           onClick={() => canGoBack && onMonthChange(subMonths(month, 1))}
           disabled={!canGoBack}
           className="p-1 rounded hover:bg-gray-100 disabled:opacity-30 transition-colors"
@@ -101,6 +103,7 @@ export function MonthCalendar({
 
         <div className="flex items-center gap-0.5 text-sm font-medium text-gray-700">
           <select
+            aria-label={t('Month')}
             value={month.getMonth()}
             onChange={e => onMonthChange(new Date(month.getFullYear(), +e.target.value, 1))}
             className="appearance-none bg-transparent cursor-pointer pr-1 focus:outline-none"
@@ -109,6 +112,7 @@ export function MonthCalendar({
           </select>
           <ChevronDown className="h-3 w-3 text-gray-400 -ml-1 mr-1" />
           <select
+            aria-label={t('Year')}
             value={month.getFullYear()}
             onChange={e => onMonthChange(new Date(+e.target.value, month.getMonth(), 1))}
             className="appearance-none bg-transparent cursor-pointer pr-1 focus:outline-none"
@@ -120,6 +124,7 @@ export function MonthCalendar({
 
         <button
           type="button"
+          aria-label={t('Next month')}
           onClick={() => canGoForward && onMonthChange(addMonths(month, 1))}
           disabled={!canGoForward}
           className="p-1 rounded hover:bg-gray-100 disabled:opacity-30 transition-colors"

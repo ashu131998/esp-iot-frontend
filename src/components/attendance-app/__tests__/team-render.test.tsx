@@ -1459,6 +1459,7 @@ describe('Leaves', () => {
     ]);
     expect(html).toMatch(/<button[^>]*data-leave-back[^>]*>Take this leave back<\/button>/);
     expect(textOf(html)).toContain('Taken back, they are expected and reminded again on these days.');
+    for (const made_by of ['owner@example.in', null]) expect(textOf(render(<LeaveSheet leave={{ ...sita, made_by }} today={TODAY} canWrite onClose={noop} />))).toContain('Put down byAdmin · 17 Dec');
     const read = render(<LeaveSheet leave={sita} today={TODAY} canWrite={false} onClose={noop} />);
     expect(read).not.toContain('data-leave-back');
     const over = render(<LeaveSheet leave={answer().leaves[0]} today={TODAY} canWrite onClose={noop} />);
@@ -1779,7 +1780,7 @@ describe('presence punches (the owner, 2026-12-24: "multiple punces within shift
       expect(textOf(reader)).toContain('A penalty runs from when the punch was due until the worker touches the terminal again. It is only shown: the hours do not change.');
       expect(textOf(reader)).not.toContain('Shown only:');
       expect(reader).not.toContain('<button');                                  // somebody who only reads
-      const admin = render(<PresenceList checks={list} day={DAY} minutes={15} onPresent={noop} />);
+      const admin = render(<PresenceList checks={list} day={DAY} minutes={15} onDecide={noop} />);
       expect([...admin.matchAll(/data-was-present="([^"]+)"/g)].map((m) => m[1])).toEqual(['12:00', '16:00', '19:00'].map((c) => ist(DAY, c)));   // not where there is no penalty
       const hindi = textOf(render(<PresenceList checks={list} day={DAY} minutes={15} />, () => {}, hi));
       expect(hindi).toContain('अब तक');
@@ -1791,6 +1792,31 @@ describe('presence punches (the owner, 2026-12-24: "multiple punces within shift
       const rows = [...html.matchAll(/<li class="[^"]*" data-presence-row="([a-z]+)">([\s\S]*?)<\/li>/g)].map((m) => [m[1], textOf(m[2])]);
       expect(rows).toEqual([['made', '12:00 pmPresent at 12:00 pmBy hand'], ['missed', '02:00 pmNot present']]);
       expect(html.match(/data-by-hand="true"/g)).toHaveLength(1);
+    });
+
+    it('a penalty somebody took away is said: how late it was, who did, and it can be put back (the owner, 2026-12-31: "no penalty even after i punched at 11:43?")', () => {
+      const removed = (minutes: number, by: string | null) => ({ removed: { minutes, by, at: ist(DAY, '23:59') } });
+      const list = [
+        punch('11:00', 'made', '11:43', removed(43, null)),                                  // made late, by an admin who signs in with an email
+        punch('14:00', 'made', null, { by_hand: true, ...removed(180, 'Vikram Singh') }),    // missed at the gate
+        punch('16:00', 'made', '16:02'), punch('17:00', 'made', null, { by_hand: true, ...removed(0, null) }),
+      ];
+      const rows = (html: string) => [...html.matchAll(/<li class="[^"]*" data-presence-row="([a-z]+)">([\s\S]*?)<\/li>/g)].map((m) => textOf(m[2]));
+      const reader = render(<PresenceList checks={list} day={DAY} minutes={15} />);
+      expect(rows(reader)).toEqual([
+        '11:00 amPresent at 11:43 am43 m late, penalty removed by Admin', '02:00 pmPresent at 02:00 pmBy hand3 h penalty removed by Vikram Singh',
+        '04:00 pmPresent at 04:02 pm', '05:00 pmPresent at 05:00 pmBy hand',                 // it had cost nothing: nothing to say, nothing to put back
+      ]);
+      expect(reader).not.toContain('<button');
+      const admin = render(<PresenceList checks={list} day={DAY} minutes={15} onDecide={noop} />);
+      expect([...admin.matchAll(/data-put-back="([^"]+)">([^<]*)</g)].map((m) => [m[1], m[2]])).toEqual(['11:00', '14:00'].map((c) => [ist(DAY, c), 'Put the penalty back']));
+      expect(admin).not.toContain('data-was-present');
+      for (const [messages, locale] of [[hi, 'hi'], [gu, 'gu']] as const) {
+        const text = textOf(render(<PresenceList checks={list} day={DAY} minutes={15} onDecide={noop} />, () => {}, messages, locale));
+        expect(text).toContain(messages['Put the penalty back']);
+        expect(text).toContain(messages.Admin);
+        expect(text).not.toMatch(/penalty|Admin/i);
+      }
     });
 
     it('the sheet in Hindi', () => {
@@ -2310,7 +2336,7 @@ describe('corrections by hand', () => {
       const sheet = (day: Partial<DayRow>, canWrite = true, messages: Record<string, string> | null = null) => render(
         <DaySheet
           day={{ ...month().days[0], day: DAY, checks: [], stays: [stayOf(changed, one('out', '18:00'))], ...day }} name="Ravi" canWrite={canWrite}
-          onAdd={() => {}} onChange={() => {}} onTurn={() => {}} onCancel={() => {}} onPresent={() => {}} onClose={() => {}}
+          onAdd={() => {}} onChange={() => {}} onTurn={() => {}} onCancel={() => {}} onDecide={() => {}} onClose={() => {}}
         />, () => {}, messages);
 
       it('one that was changed says what it was, who changed it and why', () => {
@@ -2319,6 +2345,14 @@ describe('corrections by hand', () => {
         expect(text).toContain('meena: came at eight');
         expect(textOf(sheet({}, true, hi))).toContain(hi['Changed by hand, was {time}'].replace('{time}', '09:57 am'));
         expect(text.match(/From the terminal/g)).toHaveLength(1);   // the exit, as it was punched
+      });
+
+      it('nobody\'s email address is shown (the owner, 2026-12-31: "why my email is being shown?"): an admin, or the name the server knows', () => {
+        const by = (name: string | null) => textOf(sheet({ stays: [stayOf(one('in', '08:00', DAY, { by_hand: true, punch_id: null, correction_id: 7, reason: 'forgot', by: name }), null)] }));
+        expect(by('owner@example.in')).toContain('Admin: forgot');
+        expect(by('owner@example.in')).not.toContain('@');
+        expect(by(null)).toContain('Admin: forgot');
+        expect(by('Vikram Singh')).toContain('Vikram Singh: forgot');
       });
 
       it('the time of each entry and exit can be changed there, by those who can change things', () => {
@@ -2455,6 +2489,12 @@ describe('To fix', () => {
     // from a worker's day, one made late: it is made already, only its penalty goes
     expect(words(true, { late: true, penalty_min: 40 }, false)).toContain('The presence punch at 25 Dec, 11:00 am was made late. Its penalty is removed. Hours do not change.');
     expect(words(true, { late: true, penalty_min: 40 }, false)).not.toContain('It leaves this list');
+    // ...and put back there: one made late, and one missed at the gate
+    expect(words(false, { late: true, penalty_min: 43 }, false)).toContain('The presence punch at 25 Dec, 11:00 am was made late. Its penalty of 43 m counts again. Hours do not change.');
+    expect(words(false, { penalty_min: 180 }, false)).toContain('The presence punch at 25 Dec, 11:00 am will show as not present. Its penalty of 3 h counts again. Hours do not change.');
+    const back = render(<CheckReviewSheet item={{ ...item, penalty_min: 43, late: true }} present={false} listed={false} onClose={() => {}} />);
+    expect(back).toContain('data-sheet="Put the penalty back"');
+    expect(back).toMatch(/<button[^>]*>Put the penalty back<\/button>/);
   });
 
   it('the admin\'s word, in a sheet: what becomes of it, and that the hours do not change', () => {

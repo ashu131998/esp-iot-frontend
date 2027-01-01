@@ -21,7 +21,7 @@ import { ListEmpty, ListGroup, NumberTile, NumberTiles } from '@/components/ui/s
 import { TBody, TD, TH, THead, TR } from '@/components/ui/table';
 import { api } from '@/lib/api';
 import {
-  attendanceKeys, choiceForMonth, defaultDayIn, hasPenalties, hoursText, monthName, monthOfChoice, onAnotherDay, penaltyParts, penaltyText,
+  attendanceKeys, choiceForMonth, defaultDayIn, hasPenalties, hoursText, madeLateBy, monthName, monthOfChoice, onAnotherDay, penaltyParts, penaltyText,
   retryAttendance, totalHoursText, type DayRow, type MonthChoice, type PresencePunch, type PunchEvent, type Stay,
 } from '@/lib/attendance';
 import { teamHref } from '@/lib/attendance-app';
@@ -31,6 +31,7 @@ import { useT } from '@/lib/i18n/context';
 import { JUST_FETCHED_MS } from '@/lib/query-freshness';
 import { useComputerScreen } from '@/lib/use-wide-screen';
 import { cn } from '@/lib/utils';
+import { whoDid } from '@/lib/who';
 
 type Open =
   | { kind: 'day'; day: string }
@@ -38,7 +39,7 @@ type Open =
   | { kind: 'change'; event: PunchEvent }
   | { kind: 'turn'; event: PunchEvent; day: string }
   | { kind: 'cancel'; event: PunchEvent; day: string }
-  | { kind: 'present'; check: PresencePunch }
+  | { kind: 'decide'; check: PresencePunch; present: boolean }
   | null;
 
 /**
@@ -156,7 +157,7 @@ export function WorkerMonth({ workerId }: { workerId: string }) {
           onChange={(event) => setOpen({ kind: 'change', event })}
           onTurn={(event) => setOpen({ kind: 'turn', event, day: shown.day })}
           onCancel={(event) => setOpen({ kind: 'cancel', event, day: shown.day })}
-          onPresent={(check) => setOpen({ kind: 'present', check })}
+          onDecide={(check, present) => setOpen({ kind: 'decide', check, present })}
           onClose={() => setOpen(null)}
         />
       )}
@@ -170,8 +171,13 @@ export function WorkerMonth({ workerId }: { workerId: string }) {
         <TurnSheet event={open.event} name={worker.name} onClose={() => setOpen(null)} />
       )}
       {open?.kind === 'cancel' && <CancelSheet event={open.event} name={worker.name} onClose={() => setOpen(null)} />}
-      {open?.kind === 'present' && (
-        <CheckReviewSheet item={{ worker_id: worker.worker_id, name: worker.name, ...open.check }} present listed={false} onClose={() => setOpen(null)} />
+      {open?.kind === 'decide' && (
+        <CheckReviewSheet
+          item={{ worker_id: worker.worker_id, name: worker.name, due_at: open.check.due_at, late: madeLateBy(open.check) !== null, penalty_min: open.check.penalty_min ?? open.check.removed?.minutes }}
+          present={open.present}
+          listed={false}
+          onClose={() => setOpen(null)}
+        />
       )}
     </div>
   );
@@ -310,7 +316,7 @@ function EventLine({ event, day, canWrite, onChange, onTurn, onCancel }: {
 }) {
   const { t } = useT();
   const at = useTimeOn(day);
-  const why = event.reason ? (event.by ? t('{name}: {reason}', { name: event.by, reason: event.reason }) : event.reason) : null;
+  const why = event.reason ? t('{name}: {reason}', { name: whoDid(event.by, t) ?? t('Admin'), reason: event.reason }) : null;
   return (
     <div className="px-3 py-2.5" data-event={event.dir}>
       <p className="flex items-baseline justify-between gap-3 text-sm">
@@ -352,7 +358,7 @@ function StayState({ stay }: { stay: Stay }) {
 }
 
 /** A day opened: its stays, each with its entry and exit; what is missing can be added by an admin. */
-export function DaySheet({ day, name, presenceMinutes, canWrite, onAdd, onChange, onTurn, onCancel, onPresent, onClose }: {
+export function DaySheet({ day, name, presenceMinutes, canWrite, onAdd, onChange, onTurn, onCancel, onDecide, onClose }: {
   day: DayRow;
   name: string;
   /** How long a presence punch stays open at this factory; none where it has none. */
@@ -363,8 +369,8 @@ export function DaySheet({ day, name, presenceMinutes, canWrite, onAdd, onChange
   onChange: (event: PunchEvent) => void;
   onTurn: (event: PunchEvent) => void;
   onCancel: (event: PunchEvent) => void;
-  /** They were present at a presence punch made late or missed: its penalty is taken away. */
-  onPresent: (check: PresencePunch) => void;
+  /** They were present at a presence punch made late or missed: its penalty is taken away (true), or put back (false). */
+  onDecide: (check: PresencePunch, present: boolean) => void;
   onClose: () => void;
 }) {
   const { t, locale } = useT();
@@ -408,7 +414,7 @@ export function DaySheet({ day, name, presenceMinutes, canWrite, onAdd, onChange
             {parts && parts.presence > 0 && <PenaltyPart name={t('Presence punches')} minutes={parts.presence} />}
           </div>
         )}
-        <PresenceList checks={day.checks} day={day.day} minutes={presenceMinutes} onPresent={canWrite ? onPresent : undefined} />
+        <PresenceList checks={day.checks} day={day.day} minutes={presenceMinutes} onDecide={canWrite ? onDecide : undefined} />
         <div className="flex gap-2">
           {canWrite && <Button type="button" variant="secondary" className="h-11 flex-1" onClick={() => onAdd('in')}>{t('Add an entry or exit')}</Button>}
           <Button type="button" variant="ghost" className="h-11 border" onClick={onClose}>{t('Close')}</Button>

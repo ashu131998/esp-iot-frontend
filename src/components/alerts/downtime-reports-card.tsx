@@ -16,6 +16,7 @@ import { humanMinutes } from '@/lib/plain-words';
 import { JUST_FETCHED_MS } from '@/lib/query-freshness';
 import { useRefetchInterval } from '@/lib/refresh-context';
 import type { DowntimeReport } from '@/lib/types';
+import { whoDid } from '@/lib/who';
 import { useFactoryHref } from '@/lib/factory-links-context';
 
 const REFRESH_MS = 30_000;
@@ -106,11 +107,12 @@ export function DowntimeReportsCard({ factoryId }: { factoryId: string }) {
             const openRow = !r.resolved_at;
             const rowTone: Tone | undefined = openRow ? 'bad' : 'good';
             const timeLine = `${formatDateTime(r.down_since, locale)} · ${humanMinutes(downMinutes(r, dataUpdatedAt), t)}`;
+            const [giver, fixer] = [whoDid(r.reported_by_name, t), whoDid(r.fixed_by_name, t)];
             const reasonLine = r.reason_label
-              ? `${reasonWords(r.reason_label, t)}${r.reported_by_name ? ` · ${r.reported_by_name}` : ''}`
+              ? `${reasonWords(r.reason_label, t)}${giver ? ` · ${giver}` : ''}`
               : null;
             const fixedLine = r.fixed_at
-              ? (r.fixed_by_name ? t('Fixed by {name}', { name: r.fixed_by_name }) : t('Fixed'))
+              ? (fixer ? t('Fixed by {name}', { name: fixer }) : t('Fixed'))
               : null;
             const needsReason = !r.reason_label && canWriteFactory;
             const canMarkFixed = canWriteFactory && !r.fixed_at && !needsReason;

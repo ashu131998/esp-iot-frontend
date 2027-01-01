@@ -21,6 +21,7 @@ import {
   type TicketStatus, type TicketThread, type TicketTopic,
 } from '@/lib/support';
 import { cn } from '@/lib/utils';
+import { whoDid } from '@/lib/who';
 
 type T = ReturnType<typeof useT>['t'];
 
@@ -174,7 +175,7 @@ function TicketRow({ ticket, now, onOpen }: { ticket: SupportTicket; now: number
   const { t } = useT();
   // An admin sees everyone's: whose it is, when it is not their own.
   const detail = [
-    statusLabel(ticket.status, t), ticket.machine_name, ticket.mine ? null : ticket.raised_by,
+    statusLabel(ticket.status, t), ticket.machine_name, ticket.mine ? null : whoDid(ticket.raised_by, t),
     agoText(ticket.last_message_at ?? ticket.updated_at, now, t),
   ].filter(Boolean).join(' · ');
   return (
@@ -407,7 +408,7 @@ export function TicketConversation({ factoryId, ticketId, seesAll }: { factoryId
               </span>
               <span>· {topicLabel(ticket.topic, t)}</span>
               {ticket.machine_name && <span>· {ticket.machine_name}</span>}
-              {seesAll && !ticket.mine && <span>· {t('Raised by {name}', { name: ticket.raised_by })}</span>}
+              {seesAll && !ticket.mine && <span>· {t('Raised by {name}', { name: whoDid(ticket.raised_by, t) ?? t('Admin') })}</span>}
             </p>
           </div>
 
@@ -416,7 +417,7 @@ export function TicketConversation({ factoryId, ticketId, seesAll }: { factoryId
               <li key={m.message_id} className={cn('flex', m.from_staff ? 'justify-start' : 'justify-end')}>
                 <div className={cn('max-w-[85%] rounded-2xl px-3.5 py-2.5', m.from_staff ? 'bg-slate-100' : 'bg-blue-50')}>
                   <p className="text-xs font-semibold text-muted">
-                    {m.from_staff ? t('FloorBeat Support') : m.author}
+                    {m.from_staff ? t('FloorBeat Support') : whoDid(m.author, t)}
                     <span className="font-normal"> · {formatDateTime(m.created_at, locale)}</span>
                   </p>
                   <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-foreground">{m.body}</p>

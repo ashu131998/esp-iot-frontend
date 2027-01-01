@@ -19,6 +19,7 @@ import { runningShare } from '@/lib/plain-words';
 import { formatAlertVia, statusLabel } from '@/lib/utils';
 import { expandUptimeMachines } from '@/lib/uptime-streams';
 import type { ActiveAssignment, ConfigSelection, DowntimeReport, UptimeSegment } from '@/lib/types';
+import { whoDid } from '@/lib/who';
 import { useFactoryHref } from '@/lib/factory-links-context';
 
 const STATUS_TIMELINE_REFRESH_MS = 30_000;
@@ -56,10 +57,11 @@ function buildSegmentDetails(
     });
     if (report?.reason_label) {
       details.push({ label: t('Reason'), value: reasonWords(report.reason_label, t) });
-      if (report.reported_by_name) {
+      const giver = whoDid(report.reported_by_name, t);
+      if (giver) {
         details.push({
           label: t('Told by'),
-          value: t('{name} via {via}', { name: report.reported_by_name, via: t(formatAlertVia(report.reported_via)) }),
+          value: t('{name} via {via}', { name: giver, via: t(formatAlertVia(report.reported_via)) }),
         });
       }
     } else if (report) {
@@ -67,11 +69,12 @@ function buildSegmentDetails(
     }
   } else if (selection && new Date(selection.effective_from).getTime() <= segTo) {
     details.push({ label: t('Setting'), value: selection.profile_name ?? selection.profile_id });
-    if (selection.selected_by_name) {
+    const chooser = whoDid(selection.selected_by_name, t);
+    if (chooser) {
       details.push({
         label: t('Chosen by'),
         value: t('{name} via {via} · {time}', {
-          name: selection.selected_by_name,
+          name: chooser,
           via: t(formatAlertVia(selection.selected_via)),
           time: formatDateTime(selection.effective_from, locale),
         }),

@@ -10,12 +10,13 @@ import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/input';
 import { api } from '@/lib/api';
 import {
-  attendanceKeys, checkTimesValue, clockList, onAnotherDay, presenceCloses, presenceSummary, timesWord, type PresencePunch, type TeamWorker,
+  attendanceKeys, checkTimesValue, clockList, madeLateBy, onAnotherDay, presenceCloses, presenceSummary, timesWord, type PresencePunch, type TeamWorker,
 } from '@/lib/attendance';
 import { formatDateTime, formatInt, formatTime } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
 import { humanMinutes } from '@/lib/plain-words';
 import { cn } from '@/lib/utils';
+import { whoDid } from '@/lib/who';
 
 /**
  * Presence punches in the Team app (the owner, 2026-12-24: "owner wants multiple punces within shifts to determine
@@ -94,14 +95,15 @@ export function PresenceMarks({ checks, day, penalty, className }: {
 
 /**
  * A day's presence punches in full, for the day's sheet: each with when it was due, what became of it and, late or
- * missed, its penalty. `minutes`: how long one stays open (for "until"), where the factory still has them.
- * `onPresent`: for those who can say that the worker was present all the same, which takes the penalty away.
+ * missed, its penalty; or that it was taken away, and by whom. `minutes`: how long one stays open (for "until"), where
+ * the factory still has them. `onDecide`: for those who can say that the worker was present all the same, which takes the
+ * penalty away (true), or put it back (false).
  */
-export function PresenceList({ checks, day, minutes, onPresent }: {
+export function PresenceList({ checks, day, minutes, onDecide }: {
   checks: readonly PresencePunch[] | undefined;
   day: string;
   minutes?: number;
-  onPresent?: (check: PresencePunch) => void;
+  onDecide?: (check: PresencePunch, present: boolean) => void;
 }) {
   const { t } = useT();
   const at = useTimeOf(day);
@@ -133,8 +135,16 @@ export function PresenceList({ checks, day, minutes, onPresent }: {
             {(one.penalty_min ?? 0) > 0 && (
               <div className="mt-1.5 flex flex-wrap items-center justify-end gap-2">
                 <PenaltyMark minutes={one.penalty_min} running={one.running} />
-                {onPresent && (
-                  <Button type="button" variant="ghost" size="sm" className="h-8 border" onClick={() => onPresent(one)} data-was-present={one.due_at}>{t('Was present')}</Button>
+                {onDecide && (
+                  <Button type="button" variant="ghost" size="sm" className="h-8 border" onClick={() => onDecide(one, true)} data-was-present={one.due_at}>{t('Was present')}</Button>
+                )}
+              </div>
+            )}
+            {one.removed && one.removed.minutes > 0 && (
+              <div className="mt-1.5 flex flex-wrap items-center justify-end gap-2" data-removed={one.removed.minutes}>
+                <span className="text-xs text-muted"><Removed one={one} /></span>
+                {onDecide && (
+                  <Button type="button" variant="ghost" size="sm" className="h-8 border" onClick={() => onDecide(one, false)} data-put-back={one.due_at}>{t('Put the penalty back')}</Button>
                 )}
               </div>
             )}
@@ -148,6 +158,16 @@ export function PresenceList({ checks, day, minutes, onPresent }: {
       </p>
     </div>
   );
+}
+
+/** "43 m late, penalty removed by Admin"; of one missed at the gate, "3 h penalty removed by Admin". */
+function Removed({ one }: { one: PresencePunch }) {
+  const { t } = useT();
+  const name = whoDid(one.removed?.by, t) ?? t('Admin');
+  const late = madeLateBy(one);
+  return late === null
+    ? t('{time} penalty removed by {name}', { time: humanMinutes(one.removed?.minutes ?? 0, t), name })
+    : t('{time} late, penalty removed by {name}', { time: humanMinutes(late, t), name });
 }
 
 /**

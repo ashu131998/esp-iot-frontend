@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  attendanceKeys, checkTimesValue, clockList, presenceCloses, presenceSummary, timesWord,
+  attendanceKeys, checkTimesValue, clockList, madeLateBy, presenceCloses, presenceSummary, timesWord,
   type CheckChoices, type PresencePunch,
 } from '@/lib/attendance';
 import { englishTranslator } from '@/lib/i18n/translate';
@@ -63,5 +63,17 @@ describe('a worker\'s presence punches, in short', () => {
   it('when one that is open closes: the factory\'s minutes after it was due', () => {
     expect(presenceCloses(punch('14:00', 'open'), 15)).toBe(new Date('2026-12-18T14:15:00+05:30').toISOString());
     expect(presenceCloses(punch('23:50', 'open'), 45)).toBe(new Date('2026-12-19T00:35:00+05:30').toISOString());
+  });
+});
+
+describe('how late one was made', () => {
+  const at = (clock: string) => new Date(`2026-12-30T${clock}+05:30`).toISOString();
+  it('from when it was due, whether or not its penalty was taken away; null for one in time, or missed', () => {
+    const due_at = at('23:00:00');
+    expect(madeLateBy({ due_at, at: at('23:43:02'), late: true })).toBe(43);
+    expect(madeLateBy({ due_at, at: at('23:43:02'), removed: { minutes: 43, by: null, at: null } })).toBe(43);
+    expect(madeLateBy({ due_at, at: at('23:10:00') })).toBeNull();
+    expect(madeLateBy({ due_at, at: null, removed: { minutes: 180, by: null, at: null } })).toBeNull();
+    expect(madeLateBy({ due_at, at: null })).toBeNull();
   });
 });

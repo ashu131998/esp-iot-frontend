@@ -204,7 +204,15 @@ export interface TeamWorker extends WorkerDetails {
   work_times?: string | null;
   /** Whether WhatsApp can dial their number: without one nothing reaches them. A server from before this leaves it out. */
   number_ok?: boolean;
+  /**
+   * The language their WhatsApp messages come in (the owner, 2027-01-01: "can we have language selection at worker level?",
+   * "default hindi"); of one who was never asked, the factory's. A server from before this leaves it out.
+   */
+  language?: MessageLanguage;
 }
+
+/** The languages a worker's WhatsApp messages can come in (query-api languages.js). */
+export type MessageLanguage = 'hi' | 'gu' | 'en';
 
 export interface AttendanceWorkers {
   factory_id: string;
@@ -231,6 +239,11 @@ export interface AttendanceWorkers {
    * server from before this leaves it out: none are asked about then.
    */
   work_times_choices?: string[];
+  /**
+   * The languages a worker's WhatsApp messages can come in, the one a new worker starts with first (Hindi: the owner's
+   * default). A server from before this leaves it out: no language is asked about then.
+   */
+  languages?: MessageLanguage[];
   /** The days whose shift can be set now. A server from before this leaves it out: no day's shift can be set there. */
   shift_days?: ShiftDayRange;
   /** The factory's presence punches; null (or left out) where it has none: nobody's "punch alert" is asked about then. */
@@ -538,20 +551,16 @@ export type CorrectionBody =
   | { kind: 'cancel'; ref_id: number; reason: string }
   | { kind: 'assign'; punch_id: number; worker_id: string; reason: string };
 
-/** The languages the reminder to punch is written in (the WhatsApp template's). */
-export type ReminderLanguage = 'hi' | 'gu' | 'en';
-
 /**
  * The reminder to punch (the owner, 2026-12-24: "send remider to each worker 15/20 or maybe 30 min before to
- * punch"): a WhatsApp message to each worker of a shift a little before it starts (query-api
- * attendance-reminder.js). Off until an admin switches it on.
+ * punch"): a WhatsApp message to each worker of a shift a little before it starts, in the worker's own language
+ * (query-api attendance-reminder.js). Off until an admin switches it on.
  */
 export interface PunchReminder {
   factory_id: string;
   /** How long before each shift, in minutes; 0: it is off. */
   minutes: number;
-  language: ReminderLanguage;
-  choices: { minutes: number[]; languages: ReminderLanguage[] };
+  choices: { minutes: number[] };
   /** WhatsApp is set up on the server: without it nothing can be sent, whatever is switched on. */
   available: boolean;
   /**
@@ -987,25 +996,28 @@ export function wordChoices(first: readonly string[], inUse: readonly string[] |
 }
 
 /**
- * What a form holds of a worker's details: '' is "none" (of `work_times`: the whole shift). `machine_kind` and
- * `work_times` are there only where they can be chosen.
+ * What a form holds of a worker's details: '' is "none" (of `work_times`: the whole shift). `machine_kind`, `work_times` and
+ * `language` are there only where they can be chosen.
  */
-export interface DetailsForm { role: string; department: string; shift_id: string; machine_kind?: string; work_times?: string }
+export interface DetailsForm { role: string; department: string; shift_id: string; machine_kind?: string; work_times?: string; language?: MessageLanguage }
 
 /** The details as the API takes them. */
-export interface DetailsBody { role: string; department: string | null; shift_id: string | null; machine_kind?: string | null; work_times?: string | null }
+export interface DetailsBody {
+  role: string; department: string | null; shift_id: string | null; machine_kind?: string | null; work_times?: string | null; language?: MessageLanguage;
+}
 
 /**
  * A worker's details as a form starts with them; a new worker starts with the first of the usual profiles. A shift
  * that is not among `shifts` (the factory's, when they are known) is no shift, and a machine that is not on the list
- * (`kinds`) is no machine: neither could be saved again. Without the list no machine is asked about, and without
- * `times` (AttendanceWorkers.work_times_choices) no working hours.
+ * (`kinds`) is no machine: neither could be saved again. Without the list no machine is asked about, without `times`
+ * (AttendanceWorkers.work_times_choices) no working hours, and without `languages` no language; a new worker's is the first.
  */
 export function detailsFormOf(
-  worker?: (WorkerDetails & Pick<TeamWorker, 'machine_kind' | 'work_times'>) | null,
+  worker?: (WorkerDetails & Pick<TeamWorker, 'machine_kind' | 'work_times' | 'language'>) | null,
   shifts?: ReadonlyArray<Pick<TeamShift, 'shift_id'>>,
   kinds?: readonly MachineKind[],
   times?: readonly string[],
+  languages?: readonly MessageLanguage[],
 ): DetailsForm {
   const shift = worker?.shift_id ?? '';
   return {
@@ -1014,6 +1026,7 @@ export function detailsFormOf(
     shift_id: shifts && !shifts.some((s) => s.shift_id === shift) ? '' : shift,
     ...(kinds && kinds.length > 0 ? { machine_kind: kinds.find((k) => k.id === worker?.machine_kind)?.id ?? '' } : {}),
     ...(times ? { work_times: worker?.work_times ?? '' } : {}),
+    ...(languages && languages.length > 0 ? { language: languages.find((one) => one === worker?.language) ?? languages[0] } : {}),
   };
 }
 
@@ -1023,6 +1036,7 @@ export function detailsBody(form: DetailsForm): DetailsBody {
     role: form.role.trim(), department: form.department.trim() || null, shift_id: form.shift_id || null,
     ...(form.machine_kind === undefined ? {} : { machine_kind: form.machine_kind || null }),
     ...(form.work_times === undefined ? {} : { work_times: form.work_times || null }),
+    ...(form.language === undefined ? {} : { language: form.language }),
   };
 }
 
@@ -1075,6 +1089,15 @@ export function machineMessageNote(form: DetailsForm, messages: boolean | undefi
   return Boolean(messages && form.machine_kind);
 }
 
+/**
+ * Whether the form says that the worker is told on WhatsApp that they were added (the owner, 2027-01-01: "as soon as i add worker
+ * in teams app, i need to send them welcome whatsapp message"): where messages go out from, of somebody new, or of one who has
+ * had no mobile number (query-api notify/welcome-messages.js: once, when they have one).
+ */
+export function welcomeNote(here: Pick<AttendanceWorkers, 'languages' | 'machine_messages'>, worker?: Pick<TeamWorker, 'number_ok'> | null): boolean {
+  return Boolean(here.languages && here.machine_messages && !worker?.number_ok);
+}
+
 /** The last line of a list of words: a new one is typed. (No word is this: a word is saved without the space around it.) */
 export const NEW_WORD = ' new ';
 
@@ -1084,7 +1107,7 @@ export function wordPicked(picked: string): { typing: boolean; value: string } {
 }
 
 /**
- * A new worker as they are sent: their name and profile always; their code, phone and machine when given; their
+ * A new worker as they are sent: their name and profile always; their code, phone, machine and language when given; their
  * department, shift and working hours only when they are added at the plant the form is open in (`elsewhere` false). A
  * department and a shift are a plant's own (and working hours are of a shift), so a worker added at another plant is given
  * them there; the list of machines is every plant's.
@@ -1096,7 +1119,7 @@ export function newWorkerBody(
   operator: OperatorLogin | null = null,
 ): {
   name: string; role: string; employee_code?: string; phone?: string; department?: string; shift_id?: string; machine_kind?: string; work_times?: string;
-  login_role?: 'operator'; email?: string; password?: string;
+  language?: MessageLanguage; login_role?: 'operator'; email?: string; password?: string;
 } {
   const sent = detailsBody(details);
   const code = form.employee_code.trim();
@@ -1109,6 +1132,7 @@ export function newWorkerBody(
     ...(!elsewhere && sent.shift_id ? { shift_id: sent.shift_id } : {}),
     ...(!elsewhere && sent.work_times ? { work_times: sent.work_times } : {}),
     ...(sent.machine_kind ? { machine_kind: sent.machine_kind } : {}),
+    ...(sent.language ? { language: sent.language } : {}),
     ...(phone ? { phone } : {}),
     // the factory's operator: their sign-in is made with them (a worker is sent with none of this)
     ...(operator ? { login_role: 'operator' as const, email: operator.email.trim().toLowerCase(), password: operator.password } : {}),

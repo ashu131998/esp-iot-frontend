@@ -1126,6 +1126,55 @@ describe('Workers', () => {
       });
     });
 
+    describe('and the language of their WhatsApp messages (the owner, 2027-01-01: "can we have language selection at worker level?", "default hindi")', () => {
+      const talking = (over: Partial<AttendanceWorkers> = {}) => team({ languages: ['hi', 'gu', 'en'], machine_messages: true, ...over });
+      const gita = { ...ravi, language: 'gu' as const, phone: '+91 98765 43210', number_ok: true };
+      const edit = (w: TeamWorker, data = talking(), messages: Record<string, string> | null = null, locale: 'en' | 'hi' | 'gu' = messages ? 'hi' : 'en') => render(
+        <EditDetailsSheet worker={w} shifts={SHIFTS} messages={data.machine_messages} languages={data.languages} profiles={[]} departments={[]} onClose={noop} />, () => {}, messages, locale,
+      );
+      /** The languages to choose from: [what it stands for, its own name, whether it is the chosen one]. */
+      const spoken = (html: string) => [...html.matchAll(/<button type="button" lang="([a-z]+)" aria-pressed="(true|false)" data-language-choice="([a-z]+)"[^>]*>([^<]*)<\/button>/g)]
+        .map((m) => { expect(m[1]).toBe(m[3]); return [m[3], m[4], m[2] === 'true'] as const; });
+      const noteOf = (html: string) => /data-welcome-note="true">([^<]*)</.exec(html)?.[1] ?? null;
+
+      it('adding a worker asks for it under the phone it goes to: Hindi chosen; and says that they are told they were added', () => {
+        const html = render(<AddWorkerSheet here={talking()} onClose={noop} />);
+        expect(spoken(html)).toEqual([['hi', 'हिन्दी', true], ['gu', 'ગુજરાતી', false], ['en', 'English', false]]);
+        expect(textOf(html)).toContain('Language of WhatsApp messages');
+        expect(html.indexOf('data-language-choice')).toBeGreaterThan(html.indexOf('>Phone<'));
+        expect(html.indexOf('data-language-choice')).toBeLessThan(html.indexOf('aria-label="Profile"'));
+        expect(noteOf(html)).toBe('With a mobile number, they get a WhatsApp message that they have been added.');
+        // where nothing goes out from (WhatsApp not set up, a demo plant) nothing is promised; a server from before it asks nothing
+        expect(noteOf(render(<AddWorkerSheet here={talking({ machine_messages: false })} onClose={noop} />))).toBeNull();
+        const old = render(<AddWorkerSheet here={team({ machine_messages: true })} onClose={noop} />);
+        expect([spoken(old), noteOf(old)]).toEqual([[], null]);
+      });
+
+      it('changing them: theirs chosen, under their mobile number; the note only of one who has had no number to be told on', () => {
+        const html = edit(gita);
+        expect(spoken(html).filter((l) => l[2]).map((l) => l[0])).toEqual(['gu']);
+        expect(html.indexOf('data-language-choice')).toBeGreaterThan(html.indexOf('aria-label="Mobile number"'));
+        expect(noteOf(html)).toBeNull();
+        expect(noteOf(edit({ ...gita, phone: null, number_ok: false }))).toBe('With a mobile number, they get a WhatsApp message that they have been added.');
+        expect(spoken(edit(gita, talking({ languages: undefined })))).toEqual([]);
+      });
+
+      it('the Manage tab says it last, by its own name; nothing from a server that does not say it', () => {
+        const manage = (w: TeamWorker, messages: Record<string, string> | null = null) => render(<ManageWorkerSheet worker={w} shifts={SHIFTS} simulated={false} onEdit={noop} onRegister={noop} onClose={noop} />, () => {}, messages);
+        expect(detailRows(manage(gita)).at(-1)).toEqual(['Language of WhatsApp messages', null, 'ગુજરાતી']);
+        expect(detailRows(manage(gita, hi)).at(-1)).toEqual(['WhatsApp संदेशों की भाषा', null, 'ગુજરાતી']);
+        expect(detailRows(manage(ravi)).map((r) => r[0])).toEqual(['Profile', 'Department', 'Shift']);
+      });
+
+      it('in Hindi and Gujarati', () => {
+        const bare = { ...gita, phone: null, number_ok: false };
+        expect(textOf(edit(bare, talking(), hi))).toContain('WhatsApp संदेशों की भाषा');
+        expect(noteOf(edit(bare, talking(), hi))).toBe('मोबाइल नंबर हो तो उन्हें WhatsApp पर संदेश जाता है कि उन्हें जोड़ लिया गया है।');
+        expect(textOf(edit(bare, talking(), gu, 'gu'))).toContain('WhatsApp સંદેશાની ભાષા');
+        expect(noteOf(edit(bare, talking(), gu, 'gu'))).toBe('મોબાઇલ નંબર હોય તો તેમને WhatsApp પર સંદેશ જાય છે કે તેમને ઉમેરી લેવાયા છે.');
+      });
+    });
+
     it('anyone else reads the details on the rows and has no way to change them', () => {
       const viewer = asViewer(() => screen(team()));
       expect(textOf(viewer)).toContain('Machine Operator · Cutting');
@@ -1136,7 +1185,7 @@ describe('Workers', () => {
 
   describe('the reminder to punch (the owner, 2026-12-24: "send remider to each worker 15/20 or maybe 30 min before to punch")', () => {
     const reminder = (over: Partial<PunchReminder> = {}): PunchReminder => ({
-      factory_id: F, minutes: 0, language: 'hi', choices: { minutes: [15, 20, 30], languages: ['hi', 'gu', 'en'] }, available: true,
+      factory_id: F, minutes: 0, choices: { minutes: [15, 20, 30] }, available: true,
       reach: { on_shift: 0, reachable: 0, missing: [] }, last: null, ...over,
     });
     const withReminder = (set: PunchReminder | null, data: AttendanceWorkers = workers(), messages: Record<string, string> | null = null) =>
@@ -1146,7 +1195,6 @@ describe('Workers', () => {
       render(<ReminderSheet reminder={set} onClose={noop} />, () => {}, messages, locale);
     /** The buttons of a sheet: [what it stands for, its words, whether it is the chosen one]. */
     const waits = (html: string) => [...html.matchAll(/<button type="button" aria-pressed="(true|false)" data-reminder-wait="(\d+)"[^>]*>([^<]*)<\/button>/g)].map((m) => [Number(m[2]), m[3], m[1] === 'true'] as const);
-    const languages = (html: string) => [...html.matchAll(/<button type="button" aria-pressed="(true|false)" data-reminder-language="([a-z]+)"[^>]*>([^<]*)<\/button>/g)].map((m) => [m[2], m[3], m[1] === 'true'] as const);
     const notes = (html: string) => textOf(/<div class="[^"]*" data-reminder-notes="true">([\s\S]*?)<\/div>/.exec(html)?.[1].replace(/<\/p>|<span/g, (tag) => (tag === '</p>' ? '</p>\n' : '\n<span')) ?? '').trim().split('\n');
 
     it('for an admin, one quiet line under the workers: off until somebody switches it on', () => {
@@ -1192,16 +1240,14 @@ describe('Workers', () => {
       expect(rowsOf(open).filter((r) => r.html.includes('data-phone-note')).map((r) => r.id)).toEqual(['gita']);
     });
 
-    it('the sheet: Off and the three waits, the one in force chosen; the language is asked only once it is on', () => {
+    it('the sheet: Off and the three waits, the one in force chosen; no language: each worker has their own', () => {
       const off = sheetOf(reminder());
       expect(off).toContain('data-sheet="Reminder to punch"');
-      expect(off).toContain('Each worker gets a WhatsApp message before their shift starts, to remind them to punch in at the gate.');
+      expect(off).toContain('Each worker gets a WhatsApp message in their own language before their shift starts, to remind them to punch in at the gate.');
       expect(waits(off)).toEqual([[0, 'Off', true], [15, '15 min before', false], [20, '20 min before', false], [30, '30 min before', false]]);
-      expect(languages(off)).toEqual([]);
-      expect(off).not.toContain('Language of the message');
-      const on = sheetOf(reminder({ minutes: 20, language: 'gu' }));
+      const on = sheetOf(reminder({ minutes: 20 }));
       expect(waits(on).filter((w) => w[2]).map((w) => w[0])).toEqual([20]);
-      expect(languages(on)).toEqual([['hi', 'हिन्दी', false], ['gu', 'ગુજરાતી', true], ['en', 'English', false]]);
+      for (const html of [off, on]) expect(html).not.toMatch(/English|ગુજરાતી/);
       expect(on).toMatch(/<button(?![^>]*disabled="")[^>]*>Save<\/button>/);
       expect(on).toContain('>Cancel<');
     });
@@ -1229,12 +1275,12 @@ describe('Workers', () => {
       expect(sheetOf(reminder())).not.toContain('data-reminder-unavailable');
     });
 
-    it('in Hindi and Gujarati: the line, the waits and the sentences; each language under its own name', () => {
-      const on = reminder({ minutes: 15, language: 'hi', reach: { on_shift: 20, reachable: 17, missing: ['gita'] }, last: { shift_start: ist('2026-12-18', '08:00'), sent: 17, failed: 3, error: null } });
+    it('in Hindi and Gujarati: the line, the waits and the sentences', () => {
+      const on = reminder({ minutes: 15, reach: { on_shift: 20, reachable: 17, missing: ['gita'] }, last: { shift_start: ist('2026-12-18', '08:00'), sent: 17, failed: 3, error: null } });
       const hindi = sheetOf(on, hi);
       expect(hindi).toContain('data-sheet="पंच का रिमाइंडर"');
       expect(waits(hindi).map((w) => w[1])).toEqual(['बंद', '15 मिनट पहले', '20 मिनट पहले', '30 मिनट पहले']);
-      expect(languages(hindi).map((l) => l[1])).toEqual(['हिन्दी', 'ગુજરાતી', 'English']);
+      expect(hindi).toContain('हर कारीगर को शिफ्ट शुरू होने से पहले उसकी अपनी भाषा में WhatsApp पर संदेश जाता है कि गेट पर पंच करना न भूलें।');
       expect(notes(hindi)[0]).toBe('शिफ्ट वाले 20 कारीगरों में से 17 के पास मोबाइल नंबर है। बाकी को तब तक कुछ नहीं जाएगा जब तक उनका नंबर न जोड़ा जाए।');
       expect(notes(hindi)[1]).toMatch(/की शिफ्ट के लिए: 17 भेजे गए, 3 नहीं गए।$/);
       const gujarati = sheetOf(reminder({ minutes: 30, reach: { on_shift: 2, reachable: 2, missing: [] } }), gu, 'gu');

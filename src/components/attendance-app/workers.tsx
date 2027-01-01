@@ -13,7 +13,7 @@ import { ReminderLine, ReminderSheet } from '@/components/attendance-app/reminde
 import { WorkHoursLine, WorkHoursSheet } from '@/components/attendance-app/work-hours';
 import { ListSkeleton } from '@/components/attendance-app/skeletons';
 import { useTeam } from '@/components/attendance-app/team-context';
-import { DetailsFields, DetailsLine, EditDetailsSheet, ShiftValue } from '@/components/attendance-app/worker-details';
+import { DetailsFields, DetailsLine, EditDetailsSheet, LanguageField, ShiftValue, WelcomeNote } from '@/components/attendance-app/worker-details';
 import { WorkerFilters } from '@/components/attendance-app/worker-filters';
 import { PlantField } from '@/components/factory/plant-field';
 import { AppLink } from '@/components/ui/app-link';
@@ -35,6 +35,7 @@ import { workerHref } from '@/lib/attendance-app';
 import { useAuth } from '@/lib/auth-context';
 import { formatDateTime, formatFullDate, formatInt } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
+import { LOCALE_NAMES } from '@/lib/i18n/locale';
 import { generatePassword } from '@/lib/onboarding';
 import { telHref } from '@/lib/plants';
 import { JUST_FETCHED_MS } from '@/lib/query-freshness';
@@ -397,7 +398,8 @@ export function TerminalCard({ terminals }: { terminals: Terminal[] }) {
 }
 
 /**
- * Add a worker: their name, and what the factory keeps of them (code, phone, profile, department, machine, shift, working hours).
+ * Add a worker: their name, and what the factory keeps of them (code, phone, the language of their WhatsApp messages, profile,
+ * department, machine, shift, working hours). With a phone they are told on WhatsApp, within seconds, that they were added.
  * The same call the dashboard's Team page makes (one list of people); a login for the alerts is given there, a worker
  * needs none to punch. `here`: this plant's shifts and the words it uses, and the list of machines.
  */
@@ -406,7 +408,7 @@ export function AddWorkerSheet({ here, onClose }: { here: AttendanceWorkers; onC
   const { t } = useT();
   const queryClient = useQueryClient();
   const [form, setForm] = useState({ name: '', employee_code: '', phone: '' });
-  const [details, setDetails] = useState<DetailsForm>(() => detailsFormOf(null, undefined, here.machine_kinds, here.work_times_choices));
+  const [details, setDetails] = useState<DetailsForm>(() => detailsFormOf(null, undefined, here.machine_kinds, here.work_times_choices, here.languages));
   // what they are in the app: a worker, or the factory's operator (who needs a sign-in: their email and a password)
   const [appRole, setAppRole] = useState<AppRole>('employee');
   const [login, setLogin] = useState({ email: '', password: '' });
@@ -435,8 +437,10 @@ export function AddWorkerSheet({ here, onClose }: { here: AttendanceWorkers; onC
           </Field>
           <Field label={t('Phone')}>
             <Input placeholder={t('+91 …')} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+            <WelcomeNote here={here} />
           </Field>
         </div>
+        <LanguageField form={details} onChange={setDetails} languages={here.languages} />
         <DetailsFields
           form={details}
           onChange={setDetails}
@@ -624,6 +628,7 @@ export function ManageWorkerSheet({ worker, shifts, kinds, shiftDays, presence =
             {detail(t('Shift'), shift ? <ShiftValue mark={shift} /> : null)}
             {worker.work_times !== undefined && detail(t('Working hours'), hours === null ? t('Whole shift') : timesText(hours, t, locale))}
             {worker.login_role === 'operator' && detail(t('Role'), t('Factory operator'))}
+            {worker.language && detail(t('Language of WhatsApp messages'), LOCALE_NAMES[worker.language])}
           </dl>
         </div>
 
@@ -745,6 +750,7 @@ export function WorkerManagePanel({ workerId }: { workerId: string }) {
           kinds={data.machine_kinds}
           hours={data.work_times_choices}
           messages={data.machine_messages}
+          languages={data.languages}
           profiles={data.profiles}
           departments={data.departments}
           onClose={() => setOpen(null)}

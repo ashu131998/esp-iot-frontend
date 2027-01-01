@@ -66,7 +66,7 @@ import { livePath, type LiveScope, type LiveStart, type LiveStatus } from '@/lib
 import type { ResultsResponse, ResultsSettings, SetupProgress, StopFollowUp } from '@/lib/results';
 import type { StopSummary } from '@/lib/stop-summary';
 import type {
-  AttendanceToday, AttendanceWorkers, CheckChoices, CheckReviewBody, CorrectionBody, Leave, Leaves, MonthSheet, PresenceChecks, PunchReminder, ReminderLanguage, TerminalRequest, ToFix,
+  AttendanceToday, AttendanceWorkers, CheckChoices, CheckReviewBody, CorrectionBody, Leave, Leaves, MonthSheet, PresenceChecks, PunchReminder, TerminalRequest, ToFix,
   WorkerDays, WorkerShiftDays,
   WorkerFinger,
 } from '@/lib/attendance';
@@ -919,7 +919,7 @@ export const api = {
     request<PunchReminder>(`/v1/factories/${factoryId}/attendance/reminder`, options),
 
   /** Set it: how long before each shift (0: off) and in which language. Only what is sent changes. */
-  attendanceSetReminder: (factoryId: string, body: { minutes?: number; language?: ReminderLanguage }, options?: ApiRequestOptions) =>
+  attendanceSetReminder: (factoryId: string, body: { minutes: number }, options?: ApiRequestOptions) =>
     request<PunchReminder>(`/v1/factories/${factoryId}/attendance/reminder`, {
       method: 'PUT', body: JSON.stringify(body), ...options,
     }),

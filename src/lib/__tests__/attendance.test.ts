@@ -14,7 +14,7 @@ import {
   hasPenalties, hasSimulatedTerminal, hoursText, isActive, isMonthKey, machineMessageNote, machineName, monthCsvHeaders, monthCsvName, monthCsvRows, monthKeyAt, monthName, monthOfChoice, newWorkerBody,
   notComeTone, onAnotherDay, penaltyText, phoneNote, phoneNotes, refusalOf, registrationPhase, reminderOn, reminderReach, reminderWaits, retryAttendance,
   shiftBySun, shiftMark, shiftMonth, shiftsInUse, shiftsToday, HALF_HOURS, definedTimesList, shiftTimes, splitTimes, timesProblem, timesText, statusCountTone, subscriptionEnded, todayHeadline, totalHoursText,
-  validFilter, wordChoices, wordPicked, workerEditBody, type MonthSheet, type PunchReminder, type ShiftToday, type TeamWorker, type Terminal,
+  validFilter, welcomeNote, wordChoices, wordPicked, workerEditBody, type MonthSheet, type PunchReminder, type ShiftToday, type TeamWorker, type Terminal,
   type TerminalRequest, type TodayStatus,
 } from '@/lib/attendance';
 import {
@@ -501,16 +501,42 @@ describe('a worker\'s own working hours, from and to (the owner, 2026-12-29)', (
   });
 });
 
+describe('the language of a worker\'s WhatsApp messages (the owner, 2027-01-01: "can we have language selection at worker level?", "default hindi")', () => {
+  const L = ['hi', 'gu', 'en'] as const;
+
+  it('the form starts with theirs; somebody new, or one nobody asked, with Hindi; with no list, no language is asked about', () => {
+    expect(detailsFormOf({ role: 'Manager', language: 'gu' }, undefined, undefined, undefined, L)).toEqual({ role: 'Manager', department: '', shift_id: '', language: 'gu' });
+    for (const nobody of [null, undefined, { role: 'Manager' }]) expect(detailsFormOf(nobody, undefined, undefined, undefined, L).language).toBe('hi');
+    for (const none of [undefined, []]) expect(detailsFormOf({ role: 'Manager', language: 'gu' }, undefined, undefined, undefined, none)).not.toHaveProperty('language');
+  });
+
+  it('it is sent with the details, of a new worker at another plant too; not asked about, nothing is sent', () => {
+    const form = { role: 'Helper', department: '', shift_id: 'A', language: 'gu' as const };
+    expect(workerEditBody(form, '')).toEqual({ role: 'Helper', department: null, shift_id: 'A', language: 'gu', phone: null });
+    expect(detailsBody({ role: 'Helper', department: '', shift_id: 'A' })).not.toHaveProperty('language');
+    const who = { name: 'Mohan Lal', employee_code: '', phone: '98000 00001' };
+    expect(newWorkerBody(who, form, false)).toEqual({ name: 'Mohan Lal', role: 'Helper', shift_id: 'A', language: 'gu', phone: '98000 00001' });
+    expect(newWorkerBody(who, form, true)).toEqual({ name: 'Mohan Lal', role: 'Helper', language: 'gu', phone: '98000 00001' });
+  });
+
+  it('that they are told on WhatsApp that they were added: of somebody new, or of one with no number yet; only where messages go from', () => {
+    const here = { languages: [...L], machine_messages: true };
+    expect([welcomeNote(here), welcomeNote(here, null), welcomeNote(here, { number_ok: false }), welcomeNote(here, { number_ok: true })]).toEqual([true, true, true, false]);
+    // WhatsApp not set up, or a demo plant; a server that does not send it yet
+    expect([welcomeNote({ ...here, machine_messages: false }), welcomeNote({ machine_messages: true })]).toEqual([false, false]);
+  });
+});
+
 describe('the reminder to punch (the owner, 2026-12-24: "send remider to each worker 15/20 or maybe 30 min before to punch")', () => {
   const reminder = (over: Partial<PunchReminder> = {}): PunchReminder => ({
-    factory_id: 'inani-marbles', minutes: 0, language: 'hi', choices: { minutes: [15, 20, 30], languages: ['hi', 'gu', 'en'] }, available: true,
+    factory_id: 'inani-marbles', minutes: 0, choices: { minutes: [15, 20, 30] }, available: true,
     reach: { on_shift: 0, reachable: 0, missing: [] }, last: null, ...over,
   });
 
   it('what an admin chooses between: off first, then the waits the server offers', () => {
     expect(reminderWaits(reminder())).toEqual([0, 15, 20, 30]);
-    expect(reminderWaits({ choices: { minutes: [10, 0, 45], languages: ['hi'] } })).toEqual([0, 10, 45]);
-    expect(reminderWaits({ choices: { minutes: [], languages: [] } })).toEqual([0]);
+    expect(reminderWaits({ choices: { minutes: [10, 0, 45] } })).toEqual([0, 10, 45]);
+    expect(reminderWaits({ choices: { minutes: [] } })).toEqual([0]);
   });
 
   it('on once a wait is set; off at 0, and before the server has said', () => {

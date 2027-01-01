@@ -16,7 +16,7 @@ const { workerEditBody } = await import('@/lib/attendance');
 
 const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const REMINDER = {
-  factory_id: 'inani-marbles', minutes: 20, language: 'gu', choices: { minutes: [15, 20, 30], languages: ['hi', 'gu', 'en'] }, available: true,
+  factory_id: 'inani-marbles', minutes: 20, choices: { minutes: [15, 20, 30] }, available: true,
   reach: { on_shift: 10, reachable: 7, missing: ['d2', 'd5', 'n2'] }, last: null,
 };
 
@@ -34,16 +34,16 @@ describe('the reminder to punch', () => {
     expect(init.body).toBeUndefined();
   });
 
-  it('is set with what was chosen and nothing else: how long before, and the language', async () => {
+  it('is set with what was chosen and nothing else: how long before (each worker\'s language is their own)', async () => {
     fetchWithSignal.mockImplementation(async () => answer(200, REMINDER));   // an answer can be read once: a new one each call
-    expect(await api.attendanceSetReminder('inani-marbles', { minutes: 20, language: 'gu' })).toEqual(REMINDER);
+    expect(await api.attendanceSetReminder('inani-marbles', { minutes: 20 })).toEqual(REMINDER);
     const [url, init] = fetchWithSignal.mock.calls[0];
     expect(url).toBe('/api/v1/factories/inani-marbles/attendance/reminder');
     expect(init.method).toBe('PUT');
-    expect(JSON.parse(init.body)).toEqual({ minutes: 20, language: 'gu' });
-    // switched off: 0, the language as it was
-    await api.attendanceSetReminder('inani-marbles', { minutes: 0, language: 'gu' });
-    expect(JSON.parse(fetchWithSignal.mock.calls[1][1].body)).toEqual({ minutes: 0, language: 'gu' });
+    expect(JSON.parse(init.body)).toEqual({ minutes: 20 });
+    // switched off: 0
+    await api.attendanceSetReminder('inani-marbles', { minutes: 0 });
+    expect(JSON.parse(fetchWithSignal.mock.calls[1][1].body)).toEqual({ minutes: 0 });
   });
 
   it('a refusal comes back with the server\'s own words and number', async () => {

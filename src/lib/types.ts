@@ -1,3 +1,4 @@
+import type { MessageLanguage } from './attendance';
 import type { SensorsDetail } from './board-sensors';
 
 export interface Shift {
@@ -461,6 +462,8 @@ export interface CreateWorkerInput {
   machine_kind?: string | null;
   /** From when until when they work, "09:00-17:00" (the owner, 2026-12-29); null: the whole shift. */
   work_times?: string | null;
+  /** The language their WhatsApp messages come in (the owner, 2027-01-01); Hindi where none is chosen. */
+  language?: MessageLanguage;
   skills?: string[];
   /** null takes it away again. */
   phone?: string | null;

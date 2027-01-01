@@ -9,17 +9,17 @@ import { useTeam } from '@/components/attendance-app/team-context';
 import { Button } from '@/components/ui/button';
 import { Sheet } from '@/components/ui/sheet';
 import { api } from '@/lib/api';
-import { attendanceKeys, reminderOn, reminderReach, reminderWaits, type PunchReminder, type ReminderLanguage } from '@/lib/attendance';
+import { attendanceKeys, reminderOn, reminderReach, reminderWaits, type PunchReminder } from '@/lib/attendance';
 import { formatDateTime, formatInt } from '@/lib/format';
 import { useT } from '@/lib/i18n/context';
-import { LOCALE_NAMES } from '@/lib/i18n/locale';
 import { cn } from '@/lib/utils';
 
 /**
  * The reminder to punch (the owner, 2026-12-24: "i need to send remider to each worker 15/20 or maybe 30 min
  * before to punch"): each worker of a shift gets a WhatsApp message a little before it starts. Here an admin
- * switches it on: how long before (15, 20 or 30 minutes) and in which language (lib/attendance.ts PunchReminder;
- * the sending is the server's: query-api attendance-reminder.js). Off until somebody does.
+ * switches it on: how long before (15, 20 or 30 minutes; lib/attendance.ts PunchReminder; the sending is the
+ * server's: query-api attendance-reminder.js). Off until somebody does. It comes in each worker's own language, set with their
+ * details (worker-details.tsx LanguageField; the owner, 2027-01-01).
  */
 
 /** How long before a shift, in words: "Off", "15 min before". */
@@ -49,9 +49,9 @@ export function ReminderLine({ reminder, onOpen }: { reminder: PunchReminder; on
 }
 
 /**
- * Setting it: how long before each shift (one tap: Off, 15, 20, 30 minutes), then the message's language. Under
- * them, in one sentence, whom it reaches (a worker with no mobile number gets nothing), how the last one went,
- * and, on a server with no WhatsApp, that nothing can be sent from it.
+ * Setting it: how long before each shift (one tap: Off, 15, 20, 30 minutes). Under it, in one sentence, whom it reaches (a
+ * worker with no mobile number gets nothing), how the last one went, and, on a server with no WhatsApp, that nothing can be
+ * sent from it.
  */
 export function ReminderSheet({ reminder, onClose }: { reminder: PunchReminder; onClose: () => void }) {
   const { factoryId } = useTeam();
@@ -59,9 +59,8 @@ export function ReminderSheet({ reminder, onClose }: { reminder: PunchReminder; 
   const wait = useWaitWords();
   const queryClient = useQueryClient();
   const [minutes, setMinutes] = useState(reminder.minutes);
-  const [language, setLanguage] = useState<ReminderLanguage>(reminder.language);
   const save = useMutation({
-    mutationFn: () => api.attendanceSetReminder(factoryId, { minutes, language }),
+    mutationFn: () => api.attendanceSetReminder(factoryId, { minutes }),
     onSuccess: (saved) => {
       queryClient.setQueryData(attendanceKeys.reminder(factoryId), saved);
       onClose();
@@ -76,7 +75,7 @@ export function ReminderSheet({ reminder, onClose }: { reminder: PunchReminder; 
   return (
     <Sheet title={t('Reminder to punch')} onClose={onClose}>
       <div className="space-y-5">
-        <p className="text-sm text-muted">{t('Each worker gets a WhatsApp message before their shift starts, to remind them to punch in at the gate.')}</p>
+        <p className="text-sm text-muted">{t('Each worker gets a WhatsApp message in their own language before their shift starts, to remind them to punch in at the gate.')}</p>
 
         <div role="group" aria-label={t('Reminder to punch')} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {reminderWaits(reminder).map((one) => (
@@ -85,19 +84,6 @@ export function ReminderSheet({ reminder, onClose }: { reminder: PunchReminder; 
             </button>
           ))}
         </div>
-
-        {minutes > 0 && (
-          <div>
-            <p className="mb-2 text-sm font-medium text-foreground">{t('Language of the message')}</p>
-            <div role="group" aria-label={t('Language of the message')} className="flex flex-wrap gap-2">
-              {reminder.choices.languages.map((one) => (
-                <button key={one} type="button" aria-pressed={one === language} data-reminder-language={one} className={choice(one === language)} onClick={() => setLanguage(one)}>
-                  {LOCALE_NAMES[one]}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
 
         <div className="space-y-1.5 text-sm text-muted" data-reminder-notes>
           <p data-reminder-reach={reach.kind}>

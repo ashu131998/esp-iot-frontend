@@ -12,9 +12,11 @@ import { Sheet } from '@/components/ui/sheet';
 import { api } from '@/lib/api';
 import {
   LABEL_MAX, NEW_WORD, PROFILE_OPTIONS, attendanceKeys, detailsFormOf, detailsValid, machineMessageNote, machineName, shiftMark, wordChoices,
-  wordPicked, workerEditBody, shiftTimes, timesText, type DetailsForm, type ShiftMark, type TeamShift, type TeamWorker, type WorkerDetails,
+  welcomeNote, wordPicked, workerEditBody, shiftTimes, timesText, type AttendanceWorkers, type DetailsForm, type MessageLanguage, type ShiftMark, type TeamShift,
+  type TeamWorker, type WorkerDetails,
 } from '@/lib/attendance';
 import { useT } from '@/lib/i18n/context';
+import { LOCALE_NAMES } from '@/lib/i18n/locale';
 import type { MachineKind } from '@/lib/machine-kinds';
 import { cn } from '@/lib/utils';
 
@@ -28,7 +30,8 @@ import { cn } from '@/lib/utils';
  * client (query-api machine-kinds.js); it puts them first where a machine's WhatsApp alerts are given out, on its own page
  * (components/factory/whatsapp-alerts.tsx). Their working hours (the owner, 2026-12-29: "one employe having 8 hour,
  * other 12 hours", "shift belongs to factory, work hour belong to worker") are from one time to another, chosen from
- * those the factory defined; the shift itself stays the factory's.
+ * those the factory defined; the shift itself stays the factory's. And the language their WhatsApp messages come in (the
+ * owner, 2027-01-01: "can we have language selection at worker level?", "default hindi"), beside the number they go to.
  *
  * A worker's shift is shown by a sun (a day shift) or a moon (a night shift), not by its name (the owner,
  * 2026-12-24: "except in the shifts above dont use the words Day shift, Night shift, only tell sun moon"): the
@@ -269,20 +272,62 @@ export function DetailsFields({ form, onChange, shifts, kinds, hours, messages, 
   );
 }
 
+/** What is said under a mobile number (lib/attendance.ts welcomeNote): that the worker is told on WhatsApp that they were added. */
+export function WelcomeNote({ here, worker = null }: { here: Pick<AttendanceWorkers, 'languages' | 'machine_messages'>; worker?: TeamWorker | null }) {
+  const { t } = useT();
+  return welcomeNote(here, worker)
+    ? <p className="text-xs text-muted" data-welcome-note>{t('With a mobile number, they get a WhatsApp message that they have been added.')}</p>
+    : null;
+}
+
+/** The language a worker's WhatsApp messages come in, chosen with one tap: each under its own name. */
+export function LanguageField({ form, onChange, languages }: {
+  form: DetailsForm;
+  onChange: (form: DetailsForm) => void;
+  languages: readonly MessageLanguage[] | undefined;
+}) {
+  const { t } = useT();
+  if (form.language === undefined || !languages) return null;
+  return (
+    <Field label={t('Language of WhatsApp messages')}>
+      <div role="group" aria-label={t('Language of WhatsApp messages')} className="flex flex-wrap gap-2">
+        {languages.map((one) => (
+          <button
+            key={one}
+            type="button"
+            lang={one}
+            aria-pressed={one === form.language}
+            data-language-choice={one}
+            className={cn(
+              'inline-flex h-11 items-center rounded-lg border px-3 text-sm font-medium transition-colors',
+              one === form.language ? 'border-primary text-foreground ring-1 ring-primary' : 'border-gray-200 text-muted hover:text-foreground',
+            )}
+            onClick={() => onChange({ ...form, language: one })}
+          >
+            {LOCALE_NAMES[one]}
+          </button>
+        ))}
+      </div>
+    </Field>
+  );
+}
+
 /**
- * A worker's profile, department, machine, shift, working hours and mobile number, changed by the factory's admins. Saved together;
- * what was not touched is sent as it is, so nothing else of the worker changes. The number is where the reminder to
- * punch (components/attendance-app/reminder.tsx) and a machine's WhatsApp alerts go.
+ * A worker's profile, department, machine, shift, working hours, mobile number and the language of their messages, changed by the
+ * factory's admins. Saved together; what was not touched is sent as it is, so nothing else of the worker changes. The number is
+ * where the reminder to punch (components/attendance-app/reminder.tsx) and a machine's WhatsApp alerts go.
  */
-export function EditDetailsSheet({ worker, shifts, kinds, hours, messages, profiles, departments, onClose }: {
+export function EditDetailsSheet({ worker, shifts, kinds, hours, messages, languages, profiles, departments, onClose }: {
   worker: TeamWorker;
   shifts: readonly TeamShift[] | undefined;
   /** The list of machines (AttendanceWorkers.machine_kinds); none: no machine is asked about. */
   kinds?: readonly MachineKind[];
   /** The working hours that can be given (AttendanceWorkers.work_times_choices). */
   hours?: readonly string[];
-  /** Whether a machine's stops can be told on WhatsApp from here (AttendanceWorkers.machine_messages). */
+  /** Whether WhatsApp messages go to the workers from here (AttendanceWorkers.machine_messages). */
   messages?: boolean;
+  /** The languages those can come in (AttendanceWorkers.languages); none: no language is asked about. */
+  languages?: MessageLanguage[];
   profiles: readonly string[] | undefined;
   departments: readonly string[] | undefined;
   onClose: () => void;
@@ -290,7 +335,7 @@ export function EditDetailsSheet({ worker, shifts, kinds, hours, messages, profi
   const { factoryId } = useTeam();
   const { t } = useT();
   const queryClient = useQueryClient();
-  const [form, setForm] = useState<DetailsForm>(() => detailsFormOf(worker, shifts, kinds, hours));
+  const [form, setForm] = useState<DetailsForm>(() => detailsFormOf(worker, shifts, kinds, hours, languages));
   const [phone, setPhone] = useState(worker.phone ?? '');
   const save = useMutation({
     mutationFn: () => api.updateWorker(factoryId, worker.worker_id, workerEditBody(form, phone)),
@@ -316,7 +361,9 @@ export function EditDetailsSheet({ worker, shifts, kinds, hours, messages, profi
         />
         <Field label={t('Mobile number')}>
           <Input type="tel" inputMode="tel" autoComplete="off" aria-label={t('Mobile number')} placeholder={t('+91 …')} value={phone} onChange={(e) => setPhone(e.target.value)} />
+          <WelcomeNote here={{ languages, machine_messages: messages }} worker={worker} />
         </Field>
+        <LanguageField form={form} onChange={setForm} languages={languages} />
         {save.isError && <p className="text-sm text-red-600" role="alert">{failureWords(save.error, t('Could not save it. Try again.'))}</p>}
         <div className="flex gap-2">
           <Button type="button" className="h-12 flex-1 text-base" disabled={!detailsValid(form) || save.isPending} onClick={() => save.mutate()}>

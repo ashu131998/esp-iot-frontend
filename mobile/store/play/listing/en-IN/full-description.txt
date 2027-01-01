@@ -1,0 +1,37 @@
+FloorBeat shows your factory's machines live on your phone, and tells you the moment one stops.
+
+FloorBeat is a machine-monitoring service for factories. A small FloorBeat board fitted on each machine reports whether it is running, idle or off, and how much it makes. This app is where your team sees it and acts on it, for any machine: CNC machines, presses, moulding machines, pumps, compressors and more.
+
+You sign in with the account that comes with your factory's FloorBeat service. To bring FloorBeat to your factory, visit floorbeat.in.
+
+ALERTS THAT REACH THE RIGHT PERSON
+• Machine stopped, machine running again, and shift reminders, as they happen
+• Choose which alerts ring, and only between the hours you set
+• Answer an alert in one tap: why the machine stopped, and when it is fixed
+• Camera alerts arrive with their picture, with a live view of the camera (where cameras are fitted)
+• Stop summary: every stop of the day, how long it lasted and why
+
+YOUR FACTORY AT A GLANCE
+• How much of this shift each machine ran
+• Availability, production, performance, quality and energy, by machine and by line
+• Each machine's status through the day
+• Maintenance and machine health (where sensors are fitted)
+
+STOCK
+• Available stock, and adding new items from the floor (where your factory uses it)
+
+TEAM ATTENDANCE (with a FloorBeat fingerprint terminal at the gate)
+• Who has come in today and who has not, shift by shift
+• Each worker's month, and punches that need fixing
+• Workers with their shift and department
+
+EVERY PLANT IN ONE APP
+• One account for every plant of your company: open any plant, or see them all together
+
+MADE FOR THE FACTORY FLOOR
+• In English, हिन्दी and ગુજરાતી
+• Sign in with your mobile number and a code on WhatsApp, or with email and password
+• Works on Android 7 and later
+• Each person sees only what their role allows, and every connection is encrypted
+
+Privacy policy: https://floorbeat.in/privacy

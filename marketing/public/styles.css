@@ -450,6 +450,7 @@ img { max-width: 100%; }
 .legal-toc a:hover { color: var(--accent-text); }
 .legal-body { min-width: 0; }
 .legal-body h2 { font-size: 1.35rem; font-weight: 720; letter-spacing: -0.015em; margin: 44px 0 14px; }
+.legal-body h3 { font-size: 1.08rem; font-weight: 680; margin: 28px 0 10px; }
 .legal-body a { color: var(--accent-text); font-weight: 600; text-decoration: none; }
 .legal-body a:hover { text-decoration: underline; }
 .legal-list, .legal-summary ul { display: grid; gap: 10px; margin: 0 0 1em; }

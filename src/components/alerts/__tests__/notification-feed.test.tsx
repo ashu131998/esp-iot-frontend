@@ -57,6 +57,12 @@ describe('the WhatsApp messages of a machine in the alert log', () => {
     expect(feed([sent({ type: 'whatsapp_truck_entry' })], hi)).toContain('WhatsApp · ट्रक एंट्री');
   });
 
+  it('somebody new, told that they were added', () => {
+    expect(feed([sent({ type: 'whatsapp_worker_added', machine_id: null, message: 'Told that they were added: Ravi.' })])).toContain('WhatsApp · worker added');
+    expect(feed([sent({ type: 'whatsapp_worker_added' })], hi)).toContain('WhatsApp · कारीगर जोड़ा गया');
+    expect(feed([sent({ type: 'whatsapp_worker_added' })], gu, 'gu')).toContain('WhatsApp · કારીગર ઉમેરાયા');
+  });
+
   it('in Hindi and Gujarati', () => {
     expect(feed([sent({})], hi)).toContain('WhatsApp · मशीन रुकी');
     expect(feed([sent({ type: 'whatsapp_machine_running' })], gu, 'gu')).toContain('WhatsApp · મશીન ફરી ચાલુ');

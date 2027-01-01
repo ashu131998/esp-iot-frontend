@@ -46,7 +46,7 @@ export function MachineAlertsButton({ factoryId, machineId, machine, alerts }: {
       {open && (
         <WhatsAppAlertsSheet
           title={t('WhatsApp alerts for {machine}', { machine })}
-          when={t('When this machine stops for 2 minutes, and when it runs again. The message has a link to give the reason.')}
+          when={t('When this machine stops for 2 minutes, and when it runs again. The worker can give the reason from the message itself.')}
           alerts={now}
           save={(form) => api.setMachineAlerts(factoryId, machineId, form)}
           onSaved={(next) => { setSaved(next); setOpen(false); }}

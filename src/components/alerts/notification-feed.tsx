@@ -23,6 +23,7 @@ const TYPE_LABEL: Record<string, string> = {
   whatsapp_machine_stopped: 'WhatsApp · machine stopped',
   whatsapp_machine_running: 'WhatsApp · machine running again',
   whatsapp_truck_entry: 'WhatsApp · truck entry',
+  whatsapp_worker_added: 'WhatsApp · worker added',
   owner_machine_up: 'Owner · machine running',
   downtime_reason_reply: 'Reason from worker',
   config_selection_reply: 'Config from worker',

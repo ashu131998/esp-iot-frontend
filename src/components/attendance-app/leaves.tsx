@@ -21,6 +21,7 @@ import { dayKeyToDate, formatDayMonth, formatFullDate, formatInt, formatWeekdayD
 import { useT } from '@/lib/i18n/context';
 import { JUST_FETCHED_MS } from '@/lib/query-freshness';
 import { cn } from '@/lib/utils';
+import { whoDid } from '@/lib/who';
 
 /**
  * Leaves (the Team app's fifth tab; the owner, 2026-12-24: "add one more tab: Leaves, this can be accessed by
@@ -279,7 +280,7 @@ export function LeaveSheet({ leave, today, canWrite, onClose }: { leave: Leave; 
           {detail(t('Days'), <>{days(leave.from_day, leave.to_day)}{leave.days > 1 && <span className="font-normal text-muted"> · {tn(leave.days, '{count} day', '{count} days')}</span>}</>)}
           {detail(t('Status'), state)}
           {leave.note && detail(t('Why'), leave.note)}
-          {leave.made_by && leave.made_at && detail(t('Put down by'), `${leave.made_by} · ${formatDayMonth(leave.made_at, locale)}`)}
+          {leave.made_at && detail(t('Put down by'), `${whoDid(leave.made_by, t) ?? t('Admin')} · ${formatDayMonth(leave.made_at, locale)}`)}
         </dl>
         {canWrite && (
           <>

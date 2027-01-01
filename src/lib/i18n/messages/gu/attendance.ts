@@ -324,6 +324,12 @@ export const attendance: Messages = {
   'The presence punch at {time} was made late.': '{time} વાળો હાજરીનો પંચ મોડો થયો હતો.',
   'Its penalty is removed.': 'તેની પેનલ્ટી દૂર થશે.',
   'Its penalty stays.': 'તેની પેનલ્ટી રહેશે.',
+  // a penalty somebody took away, and putting it back (2026-12-31)
+  '{time} late, penalty removed by {name}': '{time} મોડું, પેનલ્ટી હટાવી: {name}',
+  '{time} penalty removed by {name}': '{time} પેનલ્ટી હટાવી: {name}',
+  'Put the penalty back': 'પેનલ્ટી પાછી લગાવો',
+  'The presence punch at {time} will show as not present.': '{time} વાળો હાજરીનો પંચ છૂટેલો દેખાશે.',
+  'Its penalty of {time} counts again.': 'તેની {time} ની પેનલ્ટી ફરીથી ગણાશે.',
   // an entry or exit changed in its place, and what a day's penalty is made of (2026-12-31)
   'Add one more entry': 'બીજું આવવું ઉમેરો',
   'Add one more exit': 'બીજું જવું ઉમેરો',

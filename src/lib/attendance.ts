@@ -338,6 +338,17 @@ export interface PresencePunch {
   penalty_to?: string;
   /** It still counts: they are in and have not touched since. */
   running?: boolean;
+  /**
+   * An admin said they were present, so it costs nothing (2026-12-31, of one made at 11:43 for 11: "no penalty even after
+   * i punched at 11:43?"): what it had cost, in minutes, who took that away and when.
+   */
+  removed?: { minutes: number; by: string | null; at: string | null };
+}
+
+/** How late one made late was made, in whole minutes: also when its penalty was taken away. null for any other. */
+export function madeLateBy(one: Pick<PresencePunch, 'due_at' | 'at' | 'late' | 'removed'>): number | null {
+  if (one.at === null || !(one.late || one.removed)) return null;
+  return Math.max(0, Math.floor((Date.parse(one.at) - Date.parse(one.due_at)) / 60_000));
 }
 
 /**

@@ -41,6 +41,7 @@ import { JUST_FETCHED_MS } from '@/lib/query-freshness';
 import type { MachineKind } from '@/lib/machine-kinds';
 import { useComputerScreen } from '@/lib/use-wide-screen';
 import { cn } from '@/lib/utils';
+import { whoDid } from '@/lib/who';
 
 /** Nobody's row says anything of their number (the reminder is off, or not known yet). */
 const NOBODY: ReadonlySet<string> = new Set();
@@ -566,6 +567,7 @@ export function ManageWorkerSheet({ worker, shifts, kinds, shiftDays, presence =
     onSuccess: () => { setTimeout(() => void refresh(), 2500); },
   });
   const { registered } = fingerCounts(worker);
+  const consentBy = whoDid(worker.consent?.by, t);
 
   const leftSheet = asking?.kind === 'left' ? (
       <Sheet title={t('Mark {name} as left?', { name: worker.name })} onClose={closeAsking}>
@@ -659,8 +661,8 @@ export function ManageWorkerSheet({ worker, shifts, kinds, shiftDays, presence =
           )}
           <p className="mt-2 text-xs text-muted">
             {worker.consent
-              ? (worker.consent.by
-                ? t('Consent recorded on {date} by {name}', { date: formatFullDate(worker.consent.at, locale), name: worker.consent.by })
+              ? (consentBy
+                ? t('Consent recorded on {date} by {name}', { date: formatFullDate(worker.consent.at, locale), name: consentBy })
                 : t('Consent recorded on {date}', { date: formatFullDate(worker.consent.at, locale) }))
               : t('No consent on record yet: it is asked before the first finger is registered.')}
           </p>

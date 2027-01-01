@@ -23,6 +23,7 @@ import {
   stopSummaryAllKey, stopSummaryKey, type DayChoice, type StopRow, type StopSummary,
 } from '@/lib/stop-summary';
 import { cn } from '@/lib/utils';
+import { whoDid } from '@/lib/who';
 
 /**
  * Stop summary (the owner, 2026-12-18: "create new tab, Stop summary, showing the stops, also give filter for
@@ -287,7 +288,8 @@ function StopItem({ factoryId, stop, day, canWrite, onAsk, tr }: {
       void queryClient.invalidateQueries({ queryKey: alertsQueryKeys.stopFollowUpAll(factoryId) });
     },
   });
-  const fixedLine = stop.fixed_at ? (stop.fixed_by_name ? t('Fixed by {name}', { name: stop.fixed_by_name }) : t('Fixed')) : null;
+  const [giver, fixer] = [whoDid(stop.reported_by_name, t), whoDid(stop.fixed_by_name, t)];
+  const fixedLine = stop.fixed_at ? (fixer ? t('Fixed by {name}', { name: fixer }) : t('Fixed')) : null;
 
   return (
     <div className="flex items-start gap-3 px-4 py-3.5">
@@ -304,7 +306,7 @@ function StopItem({ factoryId, stop, day, canWrite, onAsk, tr }: {
         {stop.reason_label ? (
           <p className="mt-1 text-sm text-foreground">
             {reasonWords(stop.reason_label, t)}
-            {stop.reported_by_name && <span className="text-muted"> · {stop.reported_by_name}</span>}
+            {giver && <span className="text-muted"> · {giver}</span>}
             {fixedLine && <span className="text-muted"> · {fixedLine}</span>}
           </p>
         ) : (

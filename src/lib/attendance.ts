@@ -1092,7 +1092,7 @@ export function machineMessageNote(form: DetailsForm, messages: boolean | undefi
 /**
  * Whether the form says that the worker is told on WhatsApp that they were added (the owner, 2027-01-01: "as soon as i add worker
  * in teams app, i need to send them welcome whatsapp message"): where messages go out from, of somebody new, or of one who has
- * had no mobile number (query-api notify/welcome-messages.js: once, when they have one).
+ * had no mobile number (query-api notify/welcome-messages.js: once on each number, while they are new).
  */
 export function welcomeNote(here: Pick<AttendanceWorkers, 'languages' | 'machine_messages'>, worker?: Pick<TeamWorker, 'number_ok'> | null): boolean {
   return Boolean(here.languages && here.machine_messages && !worker?.number_ok);

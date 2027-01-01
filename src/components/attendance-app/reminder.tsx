@@ -49,8 +49,9 @@ export function ReminderLine({ reminder, onOpen }: { reminder: PunchReminder; on
 }
 
 /**
- * Setting it: how long before each shift (one tap: Off, 15, 20, 30 minutes). Under it, in one sentence, whom it reaches (a worker with no mobile number gets nothing), how the last one went,
- * and, on a server with no WhatsApp, that nothing can be sent from it.
+ * Setting it: how long before each shift (one tap: Off, 15, 20, 30 minutes). Under it, in one sentence, whom it reaches (a
+ * worker with no mobile number gets nothing), how the last one went, and, on a server with no WhatsApp, that nothing can be
+ * sent from it.
  */
 export function ReminderSheet({ reminder, onClose }: { reminder: PunchReminder; onClose: () => void }) {
   const { factoryId } = useTeam();

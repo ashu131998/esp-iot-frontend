@@ -918,7 +918,7 @@ export const api = {
   attendanceReminder: (factoryId: string, options?: ApiRequestOptions) =>
     request<PunchReminder>(`/v1/factories/${factoryId}/attendance/reminder`, options),
 
-  /** Set it: how long before each shift (0: off) and in which language. Only what is sent changes. */
+  /** Set it: how long before each shift (0: off). Each worker gets it in their own language. */
   attendanceSetReminder: (factoryId: string, body: { minutes: number }, options?: ApiRequestOptions) =>
     request<PunchReminder>(`/v1/factories/${factoryId}/attendance/reminder`, {
       method: 'PUT', body: JSON.stringify(body), ...options,

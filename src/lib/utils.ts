@@ -81,7 +81,7 @@ export function formatDate(iso: string, locale: Locale = 'en'): string {
 /** Human label for how a downtime reason or config was reported (legacy values included). */
 export function formatAlertVia(via: string | null | undefined): string {
   if (!via || via === 'whatsapp' || via === 'mobile' || via === 'app') return 'mobile app';
-  if (via === 'whatsapp_link') return 'WhatsApp';   // the page behind a message's button (lib/link-pages)
+  if (via === 'whatsapp_link') return 'WhatsApp';   // in the chat itself, or on the page behind a message's button (lib/link-pages)
   if (via === 'dashboard') return 'dashboard';
   return via;
 }

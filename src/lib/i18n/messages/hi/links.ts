@@ -19,7 +19,7 @@ export const links: Messages = {
   'WhatsApp alerts': 'WhatsApp अलर्ट',
   'WhatsApp alerts for {machine}': '{machine} के WhatsApp अलर्ट',
   'Send WhatsApp alerts': 'WhatsApp अलर्ट भेजें',
-  'When this machine stops for 2 minutes, and when it runs again. The message has a link to give the reason.': 'जब यह मशीन 2 मिनट तक रुकी रहे, और जब फिर चले। संदेश में कारण बताने का लिंक होता है।',
+  'When this machine stops for 2 minutes, and when it runs again. The worker can give the reason from the message itself.': 'जब यह मशीन 2 मिनट तक रुकी रहे, और जब फिर चले। कारीगर संदेश से ही कारण बता सकते हैं।',
   'Who gets them': 'किसे मिलें',
   'Each one gets them only during their own shift.': 'हर एक को ये सिर्फ़ अपनी शिफ्ट के दौरान मिलते हैं।',
   'Works on this machine': 'इस मशीन पर काम करते हैं',
